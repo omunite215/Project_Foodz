@@ -43,30 +43,31 @@ export function HeroBowl({ src, className }: { src: string; className?: string }
     { scope: settleRef },
   );
 
+  // The shadow sits on a wrapper that never turns, so it stays below the dish.
   return (
     <div
-      ref={settleRef}
-      data-hero-dish
       aria-hidden
       className={cn(
-        'relative aspect-square w-[202px] md:w-[260px] lg:w-[326px] xl:w-[480px] min-[90rem]:w-[553px]',
+        'relative aspect-square w-[202px] drop-shadow-plate md:w-[260px] lg:w-[326px] xl:w-[480px] min-[90rem]:w-[553px]',
         className,
       )}
     >
-      <div ref={turnRef} className="absolute inset-0">
-        {failed ? (
-          <PlaceholderPlate className="size-full" />
-        ) : (
-          <Image
-            src={src}
-            alt=""
-            fill
-            preload
-            sizes={SIZES}
-            onError={() => setFailed(true)}
-            className="object-contain"
-          />
-        )}
+      <div ref={settleRef} data-hero-dish className="absolute inset-0">
+        <div ref={turnRef} className="absolute inset-0">
+          {failed ? (
+            <PlaceholderPlate className="size-full" />
+          ) : (
+            <Image
+              src={src}
+              alt=""
+              fill
+              preload
+              sizes={SIZES}
+              onError={() => setFailed(true)}
+              className="object-contain"
+            />
+          )}
+        </div>
       </div>
     </div>
   );

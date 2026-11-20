@@ -151,14 +151,17 @@ describe('menu reads', () => {
     expect(dish).toMatchObject({
       title: 'Bánh Khọt',
       cuisine: 'VIETNAMESE',
-      image: '/Menu/Vietnamese/BanhKhot.svg',
-      images: ['/Menu/Vietnamese/BanhKhot.svg'],
+      image: '/dishes/banh-khot.webp',
+      images: ['/dishes/banh-khot.webp'],
       flavors: seeded?.flavors,
       prepMinutes: seeded?.prepMinutes,
       description: seeded?.description,
     });
 
-    expect(await getDishBySlug('bulgogi')).toMatchObject({ image: null, images: [] });
+    expect(await getDishBySlug('korean-bbq')).toMatchObject({
+      image: '/dishes/samgyeopsal.webp',
+      images: ['/dishes/samgyeopsal.webp'],
+    });
   });
 
   it.each(['does-not-exist', 'BULGOGI', 'x'.repeat(300), '\u0000', '../admin', 'pad thai'])(

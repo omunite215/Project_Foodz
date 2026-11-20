@@ -33,6 +33,8 @@ const nextConfig: NextConfig = {
     root: process.cwd(),
   },
   serverExternalPackages: ['pino', 'pino-pretty'],
+  // Dish photos are large transparent cut-outs: AVIF where the browser takes it, else WebP.
+  images: { formats: ['image/avif', 'image/webp'] },
   async headers() {
     return [
       { source: '/:path*', headers: securityHeaders },

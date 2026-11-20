@@ -77,7 +77,7 @@ export function DishPlate({ src, sizes, className, soldOut, preload, eager }: Di
         onLoad={() => setState('loaded')}
         onError={() => setState('failed')}
         className={cn(
-          'object-contain transition-opacity duration-200',
+          'object-contain drop-shadow-plate transition-opacity duration-200',
           state === 'loading' && !preload ? 'opacity-0' : 'opacity-100',
         )}
       />

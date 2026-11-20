@@ -89,6 +89,8 @@
   --shadow-soft: 0 4px 48px 0 rgb(0 0 0 / 0.02);
   --shadow-card: 0 3px 9px 0 rgb(1 5 20 / 0.05);
   --shadow-raised: 0 10px 27px 0 rgb(53 53 53 / 0.05);
+  /* Under a dish cut-out, following its outline: lifts white plates off white cards. */
+  --drop-shadow-plate: 0 6px 10px rgb(1 5 20 / 0.12);
 
   /* Skeleton pulse: opacity 1 to .55, 600 ms each way. Static under reduced motion. */
   --animate-skeleton: skeleton 600ms ease-in-out infinite alternate;
