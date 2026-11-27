@@ -5,6 +5,8 @@ import { logger } from '@/server/logger';
 import { deleteObject } from '@/server/storage/s3';
 import { listMyCredits } from './help';
 import * as repo from './repo';
+import type { DeletionWarnings } from './schema';
+import { deletionWarningWords } from './text';
 
 /*
  * F2's hooks for F10 (contract §14, U21, Q9.2): what "Download my data" adds, the warning before
@@ -40,12 +42,11 @@ export async function removeErasedUploads(rows: readonly ErasedUpload[]): Promis
 }
 
 /** S8.8: "You have $33.67 of store credit and an open request." */
-export async function deletionWarnings(
-  actor: UserActor,
-): Promise<{ creditCents: number; openRequests: number }> {
+export async function deletionWarnings(actor: UserActor): Promise<DeletionWarnings> {
   const credits = await listMyCredits(actor).catch(() => null);
   const open = await runAs(actor, (ctx) => repo.countOpenRequests(ctx, actor.userId));
-  return { creditCents: credits?.availableCents ?? 0, openRequests: open };
+  const creditCents = credits?.availableCents ?? 0;
+  return { creditCents, openRequests: open, words: deletionWarningWords(creditCents, open) };
 }
 
 /** S8.8: her requests, messages, reports (never the decision about the courier) and credits. */

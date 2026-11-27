@@ -278,6 +278,15 @@ export const sayLateInput = z
   .strict();
 export const orderHelpInput = z.object({ orderId: z.uuid() }).strict();
 export const listCreditsInput = z.object({}).strict();
+export const deletionWarningsInput = z.object({}).strict();
+
+/** S8.8: what deleting the account would remove, for the account page's delete dialog. */
+export interface DeletionWarnings {
+  creditCents: number;
+  openRequests: number;
+  /** "You have $33.67 of store credit and an open request. Deleting your account removes them." */
+  words: string | null;
+}
 
 // ------------------------------------------------------------------ partner inputs (§5.3)
 

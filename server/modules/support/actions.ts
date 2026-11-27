@@ -1,6 +1,7 @@
 'use server';
 
 import { userAction } from '@/server/action';
+import { deletionWarnings } from './account';
 import {
   addHelpMessage,
   askToCancel,
@@ -14,6 +15,7 @@ import {
 } from './help';
 import {
   askToCancelInput,
+  deletionWarningsInput,
   helpMessageInput,
   helpQuoteInput,
   listCreditsInput,
@@ -75,3 +77,9 @@ export const listMyCreditsAction = userAction
   .metadata({ name: 'support.credits', rateLimit: 'help.read' })
   .inputSchema(listCreditsInput)
   .action(async ({ ctx }) => listMyCredits(ctx.actor));
+
+/** S8.8: the account page's delete dialog, before she confirms. */
+export const deletionWarningsAction = userAction
+  .metadata({ name: 'support.deletion-warnings', rateLimit: 'help.read' })
+  .inputSchema(deletionWarningsInput)
+  .action(async ({ ctx }) => deletionWarnings(ctx.actor));

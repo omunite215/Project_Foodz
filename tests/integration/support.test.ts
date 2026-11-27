@@ -687,8 +687,10 @@ describe('disputes, order help and couriers (M8, A75, A79)', () => {
       }).format(new Date()),
     );
     const opens = hour <= 20 ? hour + 2 : 2;
-    const pad = (value: number) => String(value).padStart(2, '0');
-    const window = { open: `${pad(opens)}:00`, close: `${pad(opens + 1)}:00` };
+    const window = {
+      open: `${String(opens).padStart(2, '0')}:00`,
+      close: `${String(opens + 1).padStart(2, '0')}:00`,
+    };
     await migrator.siteSettings.update({
       where: { id: 1 },
       data: {

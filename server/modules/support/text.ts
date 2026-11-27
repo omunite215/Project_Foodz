@@ -516,6 +516,21 @@ export function accountAgeWords(joinedAt: Date, now: Date): string {
   return `${years} ${years === 1 ? 'year' : 'years'}`;
 }
 
+/** S8.8: the delete dialog's line; null when there is nothing to lose. */
+export function deletionWarningWords(creditCents: number, openRequests: number): string | null {
+  const parts = [
+    ...(creditCents > 0 ? [`${formatPrice(creditCents)} of store credit`] : []),
+    ...(openRequests === 1
+      ? ['an open request']
+      : openRequests > 1
+        ? [`${openRequests} open requests`]
+        : []),
+  ];
+  if (parts.length === 0) return null;
+  const them = parts.length > 1 || openRequests > 1 ? 'them' : 'it';
+  return `You have ${parts.join(' and ')}. Deleting your account removes ${them}.`;
+}
+
 export const FLAG_WORDS: Record<QueueFlag, string> = {
   'frequent-requests': 'Frequent requests',
   'high-refunds': 'High refunds',

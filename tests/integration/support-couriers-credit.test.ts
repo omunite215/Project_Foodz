@@ -613,6 +613,12 @@ describe('the no-reply clock, deletion and retention (A74.4, U21, G4)', () => {
         uploadIds: [],
       }),
     );
+    const warned = await call(leaving, () => actions.deletionWarningsAction({}));
+    expect(warned?.data).toEqual({
+      creditCents: 0,
+      openRequests: 1,
+      words: 'You have an open request. Deleting your account removes it.',
+    });
     const rows = await runAs(leaving.actor, (ctx) => supportAccount.eraseSupportIn(ctx));
     expect(rows).toEqual([]);
     const found = await migrator.supportCase.findFirstOrThrow({ where: { orderId: delivered.id } });

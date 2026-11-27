@@ -24,6 +24,8 @@ import {
 import { decideRefundInput, requestHelpInput } from './schema';
 import {
   requestCardWords,
+  caseOutcomeWords,
+  deletionWarningWords,
   dishLineWords,
   dueWords,
   expiresOnWords,
@@ -540,5 +542,31 @@ describe('words', () => {
     expect(reasonsWords('FROM_COURIER', ['food-not-ready'], 'Luis Moreno')).toBe(
       'From Luis M. · Waited too long for the food',
     );
+  });
+});
+
+describe('the delete dialog and the case page words (S8.8, U11)', () => {
+  it('says what deleting the account removes', () => {
+    expect(deletionWarningWords(3367, 1)).toBe(
+      'You have $33.67 of store credit and an open request. Deleting your account removes them.',
+    );
+    expect(deletionWarningWords(800, 0)).toBe(
+      'You have $8.00 of store credit. Deleting your account removes it.',
+    );
+    expect(deletionWarningWords(0, 2)).toBe(
+      'You have 2 open requests. Deleting your account removes them.',
+    );
+    expect(deletionWarningWords(0, 0)).toBeNull();
+  });
+
+  it('words an earlier request with its money', () => {
+    expect(caseOutcomeWords('APPROVED', { totalCents: 1390, route: 'credit' })).toBe(
+      'Approved · $13.90 as credit',
+    );
+    expect(caseOutcomeWords('PART_APPROVED', { totalCents: 500, route: 'card' })).toBe(
+      'Partly approved · $5.00 to the card',
+    );
+    expect(caseOutcomeWords('REJECTED', { totalCents: 0, route: 'none' })).toBe('Rejected');
+    expect(caseOutcomeWords('WITHDRAWN', null)).toBe('Withdrawn');
   });
 });
