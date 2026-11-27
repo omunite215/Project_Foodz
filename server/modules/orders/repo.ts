@@ -866,3 +866,12 @@ export async function findPricingFacts(
     address: address[0] ?? null,
   };
 }
+
+/** F10: card refunds support decisions made on this order (pending or done), in cents. */
+export async function caseRefundCents(ctx: DbContext, orderId: string): Promise<number> {
+  const sum = await db(ctx).refundPayment.aggregate({
+    where: { orderId, kind: 'case', status: { in: ['PENDING', 'SUCCEEDED'] } },
+    _sum: { amountCents: true },
+  });
+  return sum._sum.amountCents ?? 0;
+}

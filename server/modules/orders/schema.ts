@@ -1,3 +1,4 @@
+import type { OrderSummaryHelp } from '@/server/modules/support/schema';
 import { z } from 'zod';
 import { DEFAULT_PHONE_COUNTRY, parsePhone } from '@/lib/phone';
 import { DisputeStatus, OrderStatus, PaymentStatus } from '@/server/db/enums';
@@ -374,6 +375,8 @@ export interface OrderSummary extends OrderSummaryProgress {
    * anything is. Optional so older fixtures still type-check; the server always sends it.
    */
   rating?: 'rate' | 'rated' | null;
+  /** F10 (S1.6): the help word beside the total; when set, it replaces `moneyFlag` on the row. */
+  help?: OrderSummaryHelp;
 }
 
 export interface OrdersPage {

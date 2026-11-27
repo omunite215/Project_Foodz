@@ -1,3 +1,4 @@
+import type { OrderHelpView } from '@/server/modules/support/schema';
 import type { CustomerDispatchView } from '@/server/modules/delivery/schema';
 import type { OrderRatingView } from '@/server/modules/ratings/schema';
 import type { CustomerTracking } from '@/server/modules/tracking/schema';
@@ -164,6 +165,8 @@ export interface OrderProgress {
   tracking?: CustomerTracking | null;
   /** F9 (B4): the rating card; `state: 'none'` until delivery and for a cancelled order. */
   rating?: OrderRatingView | null;
+  /** F10 (contract §4.2): what "Get help" offers now, and her request, report and pings. */
+  help?: OrderHelpView | null;
   /** The server's clock when this was built; the page words every time from it. */
   asOf: string;
   /** The order's version: compare with `order.status-changed` events (S3.7). */
@@ -208,7 +211,9 @@ export type OrderNoticeStatus =
   | 'pickedUp'
   | 'delivered'
   | 'cancelled'
-  | 'rate';
+  | 'rate'
+  // F10: a support answer about the order, kept off its help page like the others.
+  | 'help';
 
 // ------------------------------------------------------------------ order again (S7.5, B23)
 

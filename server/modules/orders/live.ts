@@ -5,6 +5,7 @@ import { runAsSystem } from '@/server/db/context';
 import type { OrderStatus } from '@/server/db/enums';
 import { isBoardStatus } from '@/server/modules/board/schema';
 import { publish } from '@/server/realtime/pusher';
+import { announceCaseChangesForOrder } from '@/server/modules/support/live';
 import { findOrderChange, isDemoRunOrder } from './repo';
 
 /*
@@ -53,4 +54,6 @@ export async function publishOrderChange(note: OrderChangeNote) {
       ? [publish(await staffChannelOf(order.id), 'order.board-changed', event)]
       : []),
   ]);
+  // F10: support cases the database moved with this change (dispute, the order moving on).
+  await announceCaseChangesForOrder(order.id, new Date(note.at));
 }

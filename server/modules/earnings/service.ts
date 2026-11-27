@@ -857,10 +857,17 @@ function overLimit(outcome: repo.StaffEntryOutcome, name: string, money: MoneyVa
   }
 }
 
+/**
+ * F10 (A80.3): a report's close that commits with the entry, in its transaction, given the new
+ * entry's id; with it the partner hears one notice from support instead of this one.
+ */
+export type WithinEntry = (ctx: DbContext, entryId: string) => Promise<void>;
+
 async function moneyAction(
   actor: UserActor,
   money: MoneyValues,
   now: Date,
+  within?: WithinEntry,
 ): Promise<MoneyActionResult> {
   await staffViewer(actor, DIALOG_PERMISSION[money.kind], true);
   if (money.kind !== 'cash') {
@@ -875,6 +882,8 @@ async function moneyAction(
     if (!partner || partner.isDemo) throw partnerNotFound();
     const clock = await repo.storeClock(ctx);
     const outcome = await repo.recordStaffEntry(ctx, { ...call, partnerId: partner.id });
+    if (outcome.outcome === 'recorded' && within && outcome.entryId)
+      await within(ctx, outcome.entryId);
     if (outcome.outcome === 'recorded') {
       await audit(ctx, {
         action: AUDIT_ACTION[money.kind],
@@ -938,15 +947,15 @@ async function moneyAction(
   }
   const kind = outcome.kind ?? call.kind;
   const amountCents = outcome.amountCents ?? 0;
-  if (outcome.outcome === 'recorded') {
+  if (outcome.outcome === 'recorded' && !within) {
     await notifyPartnerOfEntry(partner.userId, {
       kind,
       amountCents,
       message: call.message,
       method: call.method,
     });
-    await announceEarnings(partner.id);
   }
+  if (outcome.outcome === 'recorded') await announceEarnings(partner.id);
   return {
     entryId: outcome.entryId ?? '',
     kind,
@@ -963,8 +972,18 @@ export function recordCashHandIn(actor: UserActor, input: unknown, now = new Dat
   return moneyAction(actor, { kind: 'cash', values: recordCashInput.parse(input) }, now);
 }
 
-export function adjustEarnings(actor: UserActor, input: unknown, now = new Date()) {
-  return moneyAction(actor, { kind: 'adjust', values: adjustEarningsInput.parse(input) }, now);
+export function adjustEarnings(
+  actor: UserActor,
+  input: unknown,
+  now = new Date(),
+  within?: WithinEntry,
+) {
+  return moneyAction(
+    actor,
+    { kind: 'adjust', values: adjustEarningsInput.parse(input) },
+    now,
+    within,
+  );
 }
 
 export function recordPayout(actor: UserActor, input: unknown, now = new Date()) {

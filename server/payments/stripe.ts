@@ -96,6 +96,10 @@ export interface RefundRecord {
   id: string;
   amountCents: number;
   status: 'pending' | 'requires_action' | 'succeeded' | 'failed' | 'canceled';
+  /** F10: our refund_payments row, from the refund's metadata; null for anyone else's refund. */
+  refundPaymentId?: string | null;
+  /** Stripe's failure reason code, when it failed. */
+  failureCode?: string | null;
 }
 
 export interface PaymentGateway {
@@ -110,7 +114,13 @@ export interface PaymentGateway {
     reason: string;
     orderId: string;
     idempotencyKey: string;
+    /** F10: the case and our refund row, so a refund can be found again by its metadata. */
+    metadata?: { caseId?: string; refundPaymentId?: string };
   }): Promise<RefundRecord>;
+  /** F10: every refund on a payment, newest first (refundable now, M2; look before creating, M3). */
+  listRefunds(paymentIntentId: string): Promise<RefundRecord[]>;
+  /** F10: one refund as Stripe holds it now; null when it doesn't exist. */
+  retrieveRefund(refundId: string): Promise<RefundRecord | null>;
   createCustomer(input: {
     userId: string;
     instance: string;
@@ -257,6 +267,16 @@ const REFUND_STATUSES: readonly RefundRecord['status'][] = [
 const refundStatus = (value: string | null): RefundRecord['status'] =>
   REFUND_STATUSES.find((status) => status === value) ?? 'pending';
 
+function refundRecord(refund: Stripe.Refund): RefundRecord {
+  return {
+    id: refund.id,
+    amountCents: refund.amount,
+    status: refundStatus(refund.status),
+    refundPaymentId: refund.metadata?.refundPaymentId ?? null,
+    failureCode: refund.failure_reason ?? null,
+  };
+}
+
 /** A status this code doesn't know yet is treated as still waiting. */
 export const intentStatus = (value: string): IntentStatus =>
   STATUSES.find((status) => status === value) ?? 'requires_confirmation';
@@ -362,11 +382,39 @@ function stripeGateway(stripe: Stripe): PaymentGateway {
             payment_intent: input.paymentIntentId,
             amount: input.amountCents,
             reason: 'requested_by_customer',
-            metadata: { orderId: input.orderId, reason: input.reason },
+            metadata: {
+              orderId: input.orderId,
+              reason: input.reason,
+              ...(input.metadata?.caseId && { caseId: input.metadata.caseId }),
+              ...(input.metadata?.refundPaymentId && {
+                refundPaymentId: input.metadata.refundPaymentId,
+              }),
+            },
           },
           { idempotencyKey: input.idempotencyKey },
         );
-        return { id: refund.id, amountCents: refund.amount, status: refundStatus(refund.status) };
+        return refundRecord(refund);
+      }),
+
+    listRefunds: (paymentIntentId) =>
+      call('refund list', async () => {
+        const list = await stripe.refunds.list({ payment_intent: paymentIntentId, limit: 100 });
+        return list.data.map(refundRecord);
+      }),
+
+    retrieveRefund: (refundId) =>
+      call('refund', async () => {
+        try {
+          return refundRecord(await stripe.refunds.retrieve(refundId));
+        } catch (error) {
+          if (
+            error instanceof Stripe.errors.StripeInvalidRequestError &&
+            error.code === 'resource_missing'
+          ) {
+            return null;
+          }
+          throw error;
+        }
       }),
 
     createCustomer: (input) =>

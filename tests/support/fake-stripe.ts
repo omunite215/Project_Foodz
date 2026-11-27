@@ -38,6 +38,9 @@ export interface FakeRefund extends RefundRecord {
   reason: string;
 }
 
+/** How the next refunds answer: accepted, refused at once, or accepted and failing later. */
+export type RefundBehaviour = 'succeed' | 'fail-now' | 'pending';
+
 export class FakeStripe implements PaymentGateway {
   readonly intents = new Map<string, IntentState>();
   readonly customers = new Set<string>();
@@ -47,6 +50,8 @@ export class FakeStripe implements PaymentGateway {
   readonly calls: { method: string; input?: unknown }[] = [];
   /** Methods that answer as if Stripe were unreachable. */
   readonly down = new Set<keyof PaymentGateway>();
+  /** F10: how new refunds answer. */
+  refundBehaviour: RefundBehaviour = 'succeed';
 
   private readonly keys = new Map<string, string>();
   private counter = 0;
@@ -138,6 +143,7 @@ export class FakeStripe implements PaymentGateway {
     reason: string;
     orderId: string;
     idempotencyKey: string;
+    metadata?: { caseId?: string; refundPaymentId?: string };
   }) {
     this.track('refund', input);
     const existing = this.keys.get(input.idempotencyKey);
@@ -146,17 +152,78 @@ export class FakeStripe implements PaymentGateway {
       if (refund) return { id: refund.id, amountCents: refund.amountCents, status: refund.status };
     }
     const intent = this.intentOf(input.paymentIntentId);
+    if (input.amountCents > intent.amountReceivedCents - intent.refundedCents) {
+      throw new PaymentProviderError('Stripe refund failed', 'invalid');
+    }
+    const status =
+      this.refundBehaviour === 'fail-now'
+        ? 'failed'
+        : this.refundBehaviour === 'pending'
+          ? 'pending'
+          : 'succeeded';
     const refund: FakeRefund = {
       id: this.next('re'),
       amountCents: input.amountCents,
-      status: 'succeeded',
+      status,
       paymentIntentId: input.paymentIntentId,
       reason: input.reason,
+      refundPaymentId: input.metadata?.refundPaymentId ?? null,
+      failureCode: status === 'failed' ? 'expired_or_canceled_card' : null,
     };
-    intent.refundedCents += input.amountCents;
+    if (status !== 'failed') intent.refundedCents += input.amountCents;
     this.refunds.push(refund);
     this.keys.set(input.idempotencyKey, refund.id);
-    return { id: refund.id, amountCents: refund.amountCents, status: refund.status };
+    return this.refundCopy(refund);
+  }
+
+  private refundCopy(refund: FakeRefund): RefundRecord {
+    return {
+      id: refund.id,
+      amountCents: refund.amountCents,
+      status: refund.status,
+      refundPaymentId: refund.refundPaymentId ?? null,
+      failureCode: refund.failureCode ?? null,
+    };
+  }
+
+  async listRefunds(paymentIntentId: string) {
+    this.track('listRefunds', paymentIntentId);
+    return this.refunds
+      .filter((refund) => refund.paymentIntentId === paymentIntentId)
+      .toReversed()
+      .map((refund) => this.refundCopy(refund));
+  }
+
+  async retrieveRefund(refundId: string) {
+    this.track('retrieveRefund', refundId);
+    const refund = this.refunds.find((row) => row.id === refundId);
+    return refund ? this.refundCopy(refund) : null;
+  }
+
+  /** A refund Stripe accepted fails later (the card can't take it): its amount is no longer refunded. */
+  failRefund(refundId: string) {
+    const refund = this.refunds.find((row) => row.id === refundId);
+    if (!refund || refund.status === 'failed') return;
+    if (refund.status !== 'canceled')
+      this.intentOf(refund.paymentIntentId).refundedCents -= refund.amountCents;
+    refund.status = 'failed';
+    refund.failureCode = 'expired_or_canceled_card';
+  }
+
+  /** A refund made in the Stripe dashboard (M4.3): no metadata of ours. */
+  dashboardRefund(paymentIntentId: string, amountCents: number) {
+    const intent = this.intentOf(paymentIntentId);
+    const refund: FakeRefund = {
+      id: this.next('re'),
+      amountCents,
+      status: 'succeeded',
+      paymentIntentId,
+      reason: 'dashboard',
+      refundPaymentId: null,
+    };
+    intent.refundedCents += amountCents;
+    this.refunds.push(refund);
+    return refund;
   }
 
   async createCustomer(input: { userId: string; instance: string; idempotencyKey: string }) {

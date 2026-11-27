@@ -1,7 +1,7 @@
 import 'server-only';
 import { channels } from '@/lib/realtime/channels';
 import type { UserActor } from '@/server/auth/session';
-import { runAs, runAsSystem } from '@/server/db/context';
+import { type DbContext, runAs, runAsSystem } from '@/server/db/context';
 import { inngest, notificationEmailRequested } from '@/server/jobs/client';
 import { logger } from '@/server/logger';
 import { actionEmail, sendEmail } from '@/server/notifications/email';
@@ -14,11 +14,28 @@ import { listNotificationsInput, markReadInput, type NotifyInput, notifyInput } 
  * tab, and optionally emailed. Call it after the change it reports has been saved.
  */
 export async function notify(input: NotifyInput): Promise<{ id: string }> {
-  const data = notifyInput.parse(input);
-
   // Saved by the platform: a staff member's action often notifies someone else.
-  const saved = await runAsSystem('notification', (ctx) => insertNotification(ctx, data));
+  const saved = await runAsSystem('notification', (ctx) => notifyIn(ctx, input));
+  await announceNotification(saved);
+  return { id: saved.saved.id };
+}
 
+export interface SavedNotification {
+  saved: Awaited<ReturnType<typeof insertNotification>>;
+  data: ReturnType<typeof notifyInput.parse>;
+}
+
+/**
+ * Saves a notification in the caller's transaction (F10 Q3.2: a decision and its notice commit
+ * together). Announce it with `announceNotification` once the transaction has committed.
+ */
+export async function notifyIn(ctx: DbContext, input: NotifyInput): Promise<SavedNotification> {
+  const data = notifyInput.parse(input);
+  return { saved: await insertNotification(ctx, data), data };
+}
+
+/** Pushes a saved notification to open tabs and queues its email, after the commit. */
+export async function announceNotification({ saved, data }: SavedNotification): Promise<void> {
   const base = { id: saved.id, title: saved.title, body: saved.body, link: saved.link };
   await publish(
     channels.user(saved.userId),
@@ -44,7 +61,6 @@ export async function notify(input: NotifyInput): Promise<{ id: string }> {
       logger.error({ err: error, notificationId: saved.id }, 'could not queue notification email');
     }
   }
-  return { id: saved.id };
 }
 
 export async function listNotifications(actor: UserActor, input: unknown = {}) {

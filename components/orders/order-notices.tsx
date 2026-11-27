@@ -4,6 +4,7 @@ import {
   CircleX,
   ClipboardCheck,
   House,
+  LifeBuoy,
   type LucideIcon,
   PackageCheck,
   Star,
@@ -44,6 +45,7 @@ const ICONS: Record<OrderNoticeStatus, LucideIcon> = {
   delivered: House,
   cancelled: CircleX,
   rate: Star,
+  help: LifeBuoy,
 };
 
 const TICK_MS = 500;

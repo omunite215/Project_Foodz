@@ -17,6 +17,7 @@ import type { OrderEmailKind } from './emails';
 import {
   addEvent,
   allDishesAvailable,
+  caseRefundCents,
   attemptKeyTaken,
   countCustomerUses,
   findCustomer,
@@ -361,6 +362,11 @@ export async function applyRefund(input: {
   chargedCents: number;
   event?: { id: string; type: string };
   now?: Date;
+  /**
+   * F10 (M4.2): the total was read from Stripe just now, so it may also go down: a refund Stripe
+   * accepted can fail later, and then it no longer counts. Event totals only ever go up.
+   */
+  authoritative?: boolean;
 }): Promise<WebhookOutcome> {
   const now = input.now ?? new Date();
   const found = await runAsSystem('stripe refund', (ctx) =>
@@ -381,7 +387,15 @@ export async function applyRefund(input: {
   const result = await runAsSystem('stripe refund', async (ctx): Promise<StepResult> => {
     if (!(await startStep(ctx, input.event))) return { outcome: 'duplicate', effects: [] };
     const order = await lockOrder(ctx, found.id);
-    if (!order || input.refundedCents <= order.refundedCents) return UNCHANGED;
+    if (!order || input.refundedCents === order.refundedCents) return UNCHANGED;
+    if (input.refundedCents < order.refundedCents) {
+      if (!input.authoritative) return UNCHANGED;
+      await updateOrder(ctx, order.id, order.version, {
+        refundedCents: input.refundedCents,
+        paymentStatus: input.refundedCents === 0 ? 'PAID' : 'PARTIALLY_REFUNDED',
+      });
+      return { outcome: 'applied', effects: [published(order.id, now)] };
+    }
     const delta = input.refundedCents - order.refundedCents;
     await updateOrder(ctx, order.id, order.version, {
       refundedCents: input.refundedCents,
@@ -399,7 +413,9 @@ export async function applyRefund(input: {
     const announced = cancellations.some(
       (event) => announcedSchema.safeParse(event.data).data?.refundAnnounced === true,
     );
-    const email = refundEmail(order.autoRefundReason, announced);
+    // F10 (S4.1): a support decision already emailed the customer about its card refund.
+    const fromCase = (await caseRefundCents(ctx, order.id)) > 0;
+    const email = fromCase ? null : refundEmail(order.autoRefundReason, announced);
     const effects: OrderEffect[] = email
       ? [
           {

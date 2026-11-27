@@ -61,6 +61,9 @@ export const PARTNER_NOTICE_TYPES = [
   'earnings.cash-recorded',
   'earnings.adjusted',
   'earnings.payout-recorded',
+  // F10: support answered one of his reports; a warning from a customer report (P68, P69).
+  'support.report-closed',
+  'support.warning',
 ] as const;
 export type PartnerNoticeType = (typeof PARTNER_NOTICE_TYPES)[number];
 
@@ -200,6 +203,15 @@ export interface RealtimeEvents {
   'earnings.changed': { at: string };
   /** F8, on `private-ops-map-demo`: the demo run started, moved on or ended (A54). */
   'demo.run-changed': { running: boolean; endsAt: string | null; at: string };
+  /**
+   * F10, on `private-support` (or `private-support-demo` for demo cases): a case was filed or
+   * changed. No text, names or amounts (Q4.2); the queue, the badge and the banner refetch.
+   */
+  'support.changed': { caseId: string; kind: string; urgent: boolean; at: string };
+  /** F10, on `private-order-{id}`: the order's help card changed; the page refetches. */
+  'help.changed': { at: string };
+  /** F10, on `private-partner-{id}`: one of his reports or notices changed. */
+  'report.changed': { at: string };
 }
 
 export type RealtimeEventName = keyof RealtimeEvents;

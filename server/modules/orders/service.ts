@@ -14,6 +14,7 @@ import {
 import { logger } from '@/server/logger';
 import { getCustomerDispatch } from '@/server/modules/delivery/service';
 import { getOrderRatingView, orderListFlags } from '@/server/modules/ratings/service';
+import { getOrderHelpView, orderListHelp } from '@/server/modules/support/help';
 import { getCustomerTracking } from '@/server/modules/tracking/service';
 import { cityAndZip } from '@/server/modules/delivery/text';
 import { getAddress, getAddressBook } from '@/server/modules/addresses/service';
@@ -752,9 +753,11 @@ export async function getOrderView(
   const tracking = await getCustomerTracking(actor, parsed.data.orderId);
   // F9 (B4): the rating card, from delivery for 7 days.
   const rating = await getOrderRatingView(actor, parsed.data.orderId, now);
+  // F10 (contract §4.2): "Get help" and her request card.
+  const help = await getOrderHelpView(actor, parsed.data.orderId, now);
   return {
     ...view,
-    progress: { ...view.progress, ...(dispatch && { dispatch }), tracking, rating },
+    progress: { ...view.progress, ...(dispatch && { dispatch }), tracking, rating, help },
   };
 }
 
@@ -850,10 +853,24 @@ export async function listMyOrders(
   const last = page.at(-1);
   // F9 (S6.1): "Rate" and "Rated" on the rows.
   const flags = await orderListFlags(actor, page, now);
+  // F10 (S1.6): the help word on rows with a request.
+  const help = await orderListHelp(
+    actor,
+    [...rows.inProgress, ...page].map((row) => row.id),
+  );
+  const withHelp = <T extends { moneyFlag: unknown }>(summary: T, id: string) => {
+    const word = help.get(id) ?? null;
+    return word
+      ? Object.assign(summary, { help: word, moneyFlag: null })
+      : Object.assign(summary, { help: null });
+  };
   return {
-    inProgress: rows.inProgress.map((row) => toOrderSummary(row, now)),
+    inProgress: rows.inProgress.map((row) => withHelp(toOrderSummary(row, now), row.id)),
     past: page.map((row) =>
-      Object.assign(toOrderSummary(row, now), { rating: flags.get(row.id) ?? null }),
+      withHelp(
+        Object.assign(toOrderSummary(row, now), { rating: flags.get(row.id) ?? null }),
+        row.id,
+      ),
     ),
     nextCursor:
       rows.past.length > ORDERS_PAGE_SIZE && last ? encodeCursor(last.createdAt, last.id) : null,

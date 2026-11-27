@@ -1,0 +1,522 @@
+import 'server-only';
+import { formatPrice } from '@/lib/format';
+import type { Permission } from '@/server/auth/roles';
+import { requirePermission, type UserActor } from '@/server/auth/session';
+import { type DbContext, runAs } from '@/server/db/context';
+import { notFound } from '@/server/errors';
+import { presignDownload } from '@/server/storage/s3';
+import { type StoreClock, storeClock } from './clock';
+import * as repo from './repo';
+import { courierFlagged, customerFlags, dueState, holderIdle } from './rules';
+import {
+  CASE_KINDS,
+  CASE_STATUSES,
+  type CaseKind,
+  type CaseStatus,
+  type DueView,
+  type QueueFlag,
+  type QueueRow,
+  type QueueTab,
+  SUPPORT_LIMITS,
+  type SupportBadge,
+  type SupportQueuePage,
+  supportQueueInput,
+  caseIdInput,
+  partnerReportsStaffInput,
+} from './schema';
+import {
+  CATEGORY_WORDS,
+  INCIDENT_WORDS,
+  askedWords,
+  codeLast4,
+  dueWords,
+  expiresOnWords,
+  reasonsWords,
+  urgentWords,
+} from './text';
+
+/*
+ * Staff reads for F10 (contract §7.1, §7.2): the queue in due order, the sidebar count and the
+ * urgent banner, the case page, short photo links and a partner's reports. Real staff read real
+ * cases; the demo admin reads demo cases in full and real ones masked (A83).
+ */
+
+const READ_CASE: Permission = { support: ['read-case'] };
+const PHOTO_SECONDS = 300;
+const n = (value: bigint | undefined) => Number(value ?? 0n);
+
+const asKind = (value: string): CaseKind => CASE_KINDS.find((kind) => kind === value) ?? 'REFUND';
+const asStatus = (value: string): CaseStatus =>
+  CASE_STATUSES.find((status) => status === value) ?? 'SENT';
+const utc = (value: Date | null) => value;
+
+function dueOf(
+  row: Pick<repo.DirectoryRow, 'status' | 'due_at' | 'amber_minutes' | 'closed_at' | 'asked_at'>,
+  clock: StoreClock,
+): DueView {
+  const state = dueState(
+    {
+      status: asStatus(row.status),
+      dueAt: utc(row.due_at),
+      amberMinutes: row.amber_minutes,
+      closedAt: row.closed_at,
+    },
+    clock.now,
+    clock.ranges,
+    clock.isOpen,
+  );
+  const words = dueWords(state, {
+    opensWords: clock.opensWords,
+    askedAt: row.asked_at,
+    closedAt: row.closed_at,
+    now: clock.now,
+    timeZone: clock.timeZone,
+  });
+  return { tone: state.tone, ...words, at: row.due_at?.toISOString() ?? null };
+}
+
+async function flagsFor(ctx: DbContext, rows: readonly repo.DirectoryRow[], viewerIsDemo: boolean) {
+  const customers = [
+    ...new Set(rows.flatMap((row) => (row.customer_id && !row.masked ? [row.customer_id] : []))),
+  ];
+  const couriers = [
+    ...new Set(rows.flatMap((row) => (row.courier_id && !row.masked ? [row.courier_id] : []))),
+  ];
+  if (viewerIsDemo)
+    return { customers: new Map<string, QueueFlag[]>(), couriers: new Set<string>() };
+  const customerStats = customers.length > 0 ? await repo.customerFlagStats(ctx, customers) : [];
+  const courierStats = couriers.length > 0 ? await repo.courierFlagStats(ctx, couriers) : [];
+  return {
+    customers: new Map(
+      customerStats.map((stat) => [
+        stat.user_id,
+        customerFlags({
+          requests30d: stat.requests_30d,
+          neverArrived90d: stat.never_arrived_90d,
+          paid90dCents: Number(stat.paid_90d_cents),
+          back90dCents: Number(stat.back_90d_cents),
+        }),
+      ]),
+    ),
+    couriers: new Set(
+      courierStats.filter((stat) => courierFlagged(stat.upheld_30d)).map((stat) => stat.partner_id),
+    ),
+  };
+}
+
+function toRow(
+  row: repo.DirectoryRow,
+  clock: StoreClock,
+  flags: Awaited<ReturnType<typeof flagsFor>>,
+): QueueRow {
+  const kind = asKind(row.kind);
+  const courierName = row.courier_name;
+  const fromWords =
+    kind === 'FROM_COURIER' || kind === 'ABOUT_COURIER'
+      ? (courierName ?? 'Courier')
+      : (row.customer_name ?? 'Deleted customer');
+  return {
+    caseId: row.id,
+    number: Number(row.number),
+    kind,
+    status: asStatus(row.status),
+    reasonsWords: reasonsWords(kind, row.reasons, row.masked ? null : courierName),
+    urgent: row.urgent,
+    due: dueOf(row, clock),
+    orderId: row.order_id,
+    orderNumber: row.order_number,
+    fromWords,
+    askedWords: row.masked ? null : askedWords(row.asked_cents, row.paid_with),
+    photoCount: row.photo_count,
+    flags: [
+      ...(row.customer_id ? (flags.customers.get(row.customer_id) ?? []) : []),
+      ...(row.courier_id && flags.couriers.has(row.courier_id)
+        ? (['courier-flagged'] as const)
+        : []),
+    ],
+    holder: row.holder_name
+      ? {
+          name: row.holder_name,
+          since: row.held_since?.toISOString() ?? null,
+          idle: holderIdle(row.holder_active_at, clock.now),
+        }
+      : null,
+    needsAdmin: Boolean(row.needs_admin),
+    customerReplied: row.customer_replied_at !== null && row.status !== 'NEEDS_INFO',
+    refundFailed:
+      row.money_state === 'failed' && row.refund_cents !== null
+        ? { cents: row.refund_cents }
+        : null,
+    sentAt: row.sent_at.toISOString(),
+    masked: row.masked,
+  };
+}
+
+/** A70: the queue, sorted on the server, 50 a page. */
+export async function getSupportQueue(
+  actor: UserActor,
+  input: unknown,
+  now = new Date(),
+): Promise<SupportQueuePage> {
+  const query = supportQueueInput.parse(input);
+  const viewer = await requirePermission(READ_CASE, { write: false });
+  const tab: QueueTab = query.tab === 'admin' && viewer.role !== 'admin' ? 'open' : query.tab;
+  const clock = await storeClock(now);
+  const pageSize = SUPPORT_LIMITS.pageSize;
+  const loaded = await runAs(actor, async (ctx) => {
+    const rows = await repo.queueRows(
+      ctx,
+      actor.userId,
+      query,
+      tab,
+      pageSize + 1,
+      (query.page - 1) * pageSize,
+    );
+    const counts = (await repo.countsOf(ctx, actor.userId))[0];
+    const flags = await flagsFor(ctx, rows, viewer.isDemo);
+    const totalRows = await repo.queueRows(ctx, actor.userId, query, tab, 10_000, 0);
+    const flaggedCouriers = viewer.isDemo
+      ? 0
+      : (
+          await flagsFor(
+            ctx,
+            totalRows.filter((row) => row.kind === 'ABOUT_COURIER'),
+            false,
+          )
+        ).couriers.size;
+    return { rows, counts, flags, total: totalRows.length, flaggedCouriers };
+  });
+  return {
+    asOf: now.toISOString(),
+    query: { ...query, tab },
+    rows: loaded.rows.slice(0, pageSize).map((row) => toRow(row, clock, loaded.flags)),
+    total: loaded.total,
+    page: query.page,
+    pageCount: Math.max(1, Math.ceil(loaded.total / pageSize)),
+    pageSize,
+    counts: {
+      open: n(loaded.counts?.open),
+      mine: n(loaded.counts?.mine),
+      waiting: n(loaded.counts?.waiting),
+      hold: n(loaded.counts?.hold),
+      admin: viewer.role === 'admin' ? n(loaded.counts?.admin) : 0,
+      closed: n(loaded.counts?.closed),
+    },
+    kindCounts: {
+      refund: n(loaded.counts?.refund),
+      'order-help': n(loaded.counts?.help),
+      about: n(loaded.counts?.about),
+      from: n(loaded.counts?.from_c),
+    },
+    flaggedCouriers: loaded.flaggedCouriers,
+  };
+}
+
+/** A70.1, A70.6: the sidebar count and the urgent cases nobody has taken yet. */
+export async function getSupportBadge(actor: UserActor, now = new Date()): Promise<SupportBadge> {
+  const viewer = await requirePermission(READ_CASE, { write: false });
+  const rows = await runAs(actor, (ctx) =>
+    repo.queueRows(ctx, actor.userId, supportQueueInput.parse({}), 'open', 500, 0),
+  );
+  void now;
+  const counted = rows.filter(
+    (row) =>
+      ['SENT', 'IN_REVIEW'].includes(row.status) &&
+      (row.holder_id === null || row.holder_id === actor.userId) &&
+      (viewer.role === 'admin' || !row.needs_admin),
+  );
+  return {
+    count: counted.length,
+    urgent: rows
+      .filter(
+        (row) => row.urgent && row.holder_id === null && ['SENT', 'IN_REVIEW'].includes(row.status),
+      )
+      .map((row) => ({
+        caseId: row.id,
+        number: Number(row.number),
+        words: urgentWords(
+          asKind(row.kind),
+          row.reasons,
+          asKind(row.kind) === 'FROM_COURIER' ? row.courier_name : row.customer_name,
+          row.order_number,
+        ),
+        at: row.sent_at.toISOString(),
+      })),
+  };
+}
+
+// ------------------------------------------------------------------ the case page (A72)
+
+export async function getCase(actor: UserActor, input: unknown, now = new Date()) {
+  const { caseId } = caseIdInput.parse(input);
+  const viewer = await requirePermission(READ_CASE, { write: false });
+  const clock = await storeClock(now);
+  const loaded = await runAs(actor, async (ctx) => {
+    const [directory] = await repo.findDirectoryRow(ctx, caseId);
+    if (!directory) return null;
+    if (directory.masked) return { directory, detail: null, photos: [], credits: [], others: [] };
+    const detail = await repo.findCaseDetail(ctx, caseId);
+    const photos = await repo.findCasePhotoKeys(ctx, caseId);
+    const credits = directory.customer_id
+      ? await repo.findOwnCredits(ctx, directory.customer_id)
+      : [];
+    const others = await repo.findOtherCases(ctx, directory.order_id, caseId);
+    return { directory, detail, photos, credits, others };
+  });
+  if (!loaded) throw notFound('That case');
+  const { directory, detail } = loaded;
+  const kind = asKind(directory.kind);
+  const base = {
+    caseId,
+    number: Number(directory.number),
+    kind,
+    status: asStatus(directory.status),
+    urgent: directory.urgent,
+    due: dueOf(directory, clock),
+    holder: directory.holder_name
+      ? {
+          id: directory.holder_id,
+          name: directory.holder_name,
+          since: directory.held_since?.toISOString() ?? null,
+          idle: holderIdle(directory.holder_active_at, clock.now),
+        }
+      : null,
+    needsAdmin: Boolean(directory.needs_admin),
+    orderId: directory.order_id,
+    orderNumber: directory.order_number,
+    masked: directory.masked,
+    version: directory.version,
+  };
+  const readOnly = viewer.isDemo;
+  if (!detail) {
+    return {
+      ...base,
+      hidden: 'Hidden for demo staff',
+      titleWords: `Case ${base.number}`,
+      actions: { readOnly: true },
+    };
+  }
+  const photos = await Promise.all(
+    loaded.photos.map(async (photo) => ({
+      photoId: photo.id,
+      at: photo.added_at.toISOString(),
+      from: photo.owner_kind === 'partner' ? 'courier' : 'customer',
+      status: photo.deleted_at
+        ? 'deleted'
+        : photo.upload_status === 'READY'
+          ? 'ready'
+          : photo.upload_status === 'REJECTED'
+            ? 'refused'
+            : 'checking',
+      url:
+        !viewer.isDemo && photo.key && photo.upload_status === 'READY' && !photo.deleted_at
+          ? await presignDownload('PRIVATE', photo.key, PHOTO_SECONDS)
+          : null,
+      expiresAt:
+        photo.upload_status === 'READY'
+          ? new Date(now.getTime() + PHOTO_SECONDS * 1000).toISOString()
+          : null,
+    })),
+  );
+  const open = ['SENT', 'IN_REVIEW'].includes(directory.status);
+  const lastRefund = detail.refundPayments[0] ?? null;
+  const isAdmin = viewer.role === 'admin';
+  return {
+    ...base,
+    titleWords: `Case ${base.number}`,
+    outcome: detail.outcome,
+    request: detail.refundRequest
+      ? {
+          kind: detail.refundRequest.requestKind,
+          note: detail.refundRequest.note,
+          paidCourier: detail.refundRequest.paidCourier,
+          lines: detail.requestLines.map((line) => ({
+            lineId: line.id,
+            words: `${detail.order.items.find((item) => item.id === line.orderItemId)?.title ?? (line.kind === 'delivery-fee' ? 'Delivery fee' : 'Whole order')} · ${line.problem}${line.gotInstead ? ` (got ${line.gotInstead})` : ''}`,
+            figureCents: line.figureCents,
+          })),
+        }
+      : null,
+    report: detail.report
+      ? {
+          category: detail.report.category,
+          categoryWords: CATEGORY_WORDS[detail.report.category],
+          description: detail.report.description,
+        }
+      : null,
+    incident: detail.incident
+      ? {
+          kind: detail.incident.kind,
+          kindWords:
+            Object.entries(INCIDENT_WORDS).find(([key]) => key === detail.incident?.kind)?.[1] ??
+            detail.incident.kind,
+          stage: detail.incident.stage,
+          note: detail.incident.note,
+        }
+      : null,
+    orderHelp: detail.orderHelp,
+    photos,
+    money: {
+      paidWith: directory.paid_with,
+      cardLabel:
+        detail.order.cardBrand && detail.order.cardLast4
+          ? `${detail.order.cardBrand} •••• ${detail.order.cardLast4}`
+          : null,
+      paymentStatus: detail.order.paymentStatus,
+      totalCents: detail.order.totalCents,
+      refundedCents: detail.order.refundedCents,
+      creditedCents: detail.order.creditedCents,
+      refund: lastRefund
+        ? {
+            state: lastRefund.status.toLowerCase(),
+            cents: lastRefund.amountCents,
+            attempts: lastRefund.attempt,
+            failureWords:
+              lastRefund.status === 'FAILED' ? "Stripe couldn't refund this card." : null,
+          }
+        : null,
+      decision: detail.decision
+        ? { ...detail.decision, totalWords: formatPrice(detail.decision.totalCents) }
+        : null,
+      disputeWords:
+        detail.order.disputeStatus === 'OPEN' || detail.order.disputeStatus === 'LOST'
+          ? 'This payment is disputed.'
+          : null,
+    },
+    customer: {
+      userId: detail.order.user.id,
+      name: detail.order.user.name,
+      email: detail.order.user.email,
+      phone: detail.order.user.phone,
+      joinedAt: detail.order.user.createdAt.toISOString(),
+      credits: loaded.credits.map((credit) => ({
+        couponId: credit.id,
+        last4: codeLast4(credit.code),
+        cents: credit.value,
+        sourceOrderNumber: credit.sourceOrder?.number ?? null,
+        expiresOnWords: credit.endsAt ? expiresOnWords(credit.endsAt, clock.timeZone) : null,
+        state: credit.removedAt
+          ? 'removed'
+          : credit.usedCount > 0
+            ? 'used'
+            : credit.redemptions.some((redemption) => redemption.status === 'RESERVED')
+              ? 'held'
+              : credit.endsAt && credit.endsAt.getTime() <= now.getTime()
+                ? 'expired'
+                : 'available',
+      })),
+    },
+    otherCases: loaded.others.map((other) => ({
+      caseId: other.id,
+      number: Number(other.number),
+      kind: other.kind,
+      status: other.status,
+    })),
+    messages: detail.messages.map((message) => ({
+      id: message.id,
+      from:
+        message.author === 'customer'
+          ? 'customer'
+          : message.author === 'system'
+            ? 'system'
+            : 'staff',
+      byName: message.staff?.staffName ?? null,
+      at: message.createdAt.toISOString(),
+      text: message.body,
+      isQuestion: message.isQuestion,
+    })),
+    notes: detail.notes.map((note) => ({
+      id: note.id,
+      byName: note.staffName,
+      byRole: note.staffRole,
+      at: note.createdAt.toISOString(),
+      text: note.body,
+    })),
+    history: detail.events.map((event) => ({
+      at: event.createdAt.toISOString(),
+      type: event.type,
+      byName: event.actorName,
+      by: event.actorKind,
+    })),
+    actions: {
+      take: !readOnly && open && directory.holder_id !== actor.userId,
+      release: !readOnly && open && directory.holder_id === actor.userId,
+      assign: !readOnly && isAdmin && open,
+      decide: !readOnly && open && kind === 'REFUND',
+      ask: !readOnly && open && kind === 'REFUND',
+      reply:
+        !readOnly &&
+        (kind === 'REFUND' || kind === 'ORDER_HELP') &&
+        ['SENT', 'IN_REVIEW', 'NEEDS_INFO'].includes(directory.status),
+      note: !readOnly,
+      askAdmin: !readOnly && !isAdmin && open && (kind === 'REFUND' || kind === 'FROM_COURIER'),
+      retry: !readOnly && directory.money_state === 'failed',
+      creditInstead: !readOnly && directory.money_state === 'failed',
+      cancelOrder:
+        !readOnly && open && kind === 'ORDER_HELP' && detail.orderHelp?.kind === 'cancel',
+      cantCancel: !readOnly && open && kind === 'ORDER_HELP' && detail.orderHelp?.kind === 'cancel',
+      replyAndClose: !readOnly && open && kind === 'ORDER_HELP',
+      decideReport: !readOnly && open && kind === 'ABOUT_COURIER',
+      closeReport: !readOnly && open && kind === 'FROM_COURIER',
+      addPay:
+        !readOnly && open && kind === 'FROM_COURIER' ? (isAdmin ? 'yes' : 'needs-admin') : false,
+      readOnly,
+      ownCase: directory.customer_id === actor.userId,
+    },
+  };
+}
+
+/** G3.1: fresh 5-minute links for a case's photos, for real SUPPORT and ADMIN only. */
+export async function getCasePhotoLinks(actor: UserActor, input: unknown, now = new Date()) {
+  const { caseId } = caseIdInput.parse(input);
+  const viewer = await requirePermission(READ_CASE, { write: false });
+  if (viewer.isDemo) return { photos: [] };
+  const rows = await runAs(actor, (ctx) => repo.findCasePhotoKeys(ctx, caseId));
+  return {
+    photos: await Promise.all(
+      rows.map(async (row) => ({
+        photoId: row.id,
+        url:
+          row.key && row.upload_status === 'READY' && !row.deleted_at
+            ? await presignDownload('PRIVATE', row.key, PHOTO_SECONDS)
+            : null,
+        expiresAt: new Date(now.getTime() + PHOTO_SECONDS * 1000).toISOString(),
+      })),
+    ),
+  };
+}
+
+/** A81.2: the reports about a courier and his own reports, for his partner page. */
+export async function getPartnerReports(actor: UserActor, input: unknown) {
+  const { partnerId } = partnerReportsStaffInput.parse(input);
+  await requirePermission(READ_CASE, { write: false });
+  return runAs(actor, async (ctx) => {
+    const cases = await repo.findPartnerCases(ctx, partnerId);
+    const flagged = (await repo.courierFlagStats(ctx, [partnerId]))[0]?.upheld_30d ?? 0;
+    return {
+      partnerId,
+      upheld30d: flagged,
+      flagged: courierFlagged(flagged),
+      about: cases
+        .filter((row) => row.kind === 'ABOUT_COURIER')
+        .map((row) => ({
+          caseId: row.id,
+          number: Number(row.number),
+          at: row.sentAt.toISOString(),
+          category: row.reasons[0] ?? 'OTHER',
+          outcome: row.decision?.outcome ?? null,
+          action: row.decision?.reportAction ?? null,
+          byName: row.decision?.staff?.staffName ?? null,
+        })),
+      from: cases
+        .filter((row) => row.kind === 'FROM_COURIER')
+        .map((row) => ({
+          caseId: row.id,
+          number: Number(row.number),
+          at: row.sentAt.toISOString(),
+          kind: row.reasons[0] ?? 'other',
+          status: row.status,
+        })),
+    };
+  });
+}

@@ -662,7 +662,7 @@ export interface OrderHelpView {
     closedWords: string | null;
   } | null;
   courierWindow: { endsAt: string | null; closed: boolean } | null;
-  kitchenClosed: { opensWords: string } | null;
+  kitchenClosed: { opensWords: string; words: string } | null;
   disputed: boolean;
   disputeWords: string | null;
   request: RequestCardDTO | null;
