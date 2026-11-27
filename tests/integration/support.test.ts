@@ -9,7 +9,7 @@ import { setPaymentGatewayForTests } from '@/server/payments/stripe';
 import { seedCatalog } from '../../prisma/seeding';
 import { FakeStripe } from '../support/fake-stripe';
 import { asBrowser, nextHeaders } from './support/browser';
-import { openAllDay } from './support/checkout';
+import { openAllDay, restoreHours } from './support/checkout';
 import { approvedPartner, quietDispatch, type TestPartner } from './support/dispatch';
 import { signedInAgo, type StaffMember, staffMember } from './support/staff';
 
@@ -249,6 +249,7 @@ beforeEach(async () => {
 
 afterAll(async () => {
   setPaymentGatewayForTests(undefined);
+  await restoreHours(migrator);
   await migrator.$disconnect();
 });
 
