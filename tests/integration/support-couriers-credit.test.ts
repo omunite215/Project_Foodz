@@ -543,8 +543,10 @@ describe('store credit spent and left over (M6, S5)', () => {
     expect(
       view?.view.timeline
         .filter((entry) => ['helpRequested', 'creditIssued', 'refundApproved'].includes(entry.kind))
-        .map((entry) => entry.kind),
-    ).toEqual(['helpRequested', 'creditIssued']);
+        .map((entry) => entry.kind)
+        // Events at one instant (a frozen test clock) keep no order between them.
+        .toSorted(),
+    ).toEqual(['creditIssued', 'helpRequested']);
   });
 
   it('issues the leftover once when the order it paid for is delivered (M6.3)', async () => {
