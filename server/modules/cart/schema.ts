@@ -156,6 +156,8 @@ export const quoteInput = z
       ),
     /** The applied (or newly typed) code; checked again on every quote (S4.15). */
     code: promoCodeInput.optional(),
+    /** F10 (S5.2): one of the caller's store credits, applied by id; never with `code`. */
+    creditId: z.uuid().optional(),
     delivery: deliveryTargetInput.default({ kind: 'default' }),
     /** F4 checkout: the tip choice. The cart sends none (or leaves it out). */
     tip: tipChoiceInput.default({ kind: 'none' }),

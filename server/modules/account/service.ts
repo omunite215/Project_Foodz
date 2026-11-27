@@ -1,6 +1,11 @@
 import 'server-only';
 import { earningsExportFor, settlePartnerForDeletionIn } from '@/server/modules/earnings/service';
 import { ratingsExportIn, unlinkRatingsIn } from '@/server/modules/ratings/service';
+import {
+  eraseSupportIn,
+  removeErasedUploads,
+  supportExportFor,
+} from '@/server/modules/support/account';
 import { verifyPassword } from 'better-auth/crypto';
 import { displayPhone, parsePhone } from '@/lib/phone';
 import { can, isRole, isStaff } from '@/server/auth/roles';
@@ -243,6 +248,8 @@ export async function exportMyData(
   const partner = await partnerExportFor(actor);
   // F9 (S9.6, V9.2): her ratings; for a partner, his ledger and goal.
   const ratings = await runAs(actor, (ctx) => ratingsExportIn(ctx, actor.userId));
+  // F10 (S8.8): her requests, messages, reports and credits; photos by date only.
+  const support = await supportExportFor(actor);
   const earnings = partner ? await earningsExportFor(actor) : null;
   if (!profile) throw new AppError('UNAUTHENTICATED', 'Please sign in to continue.', 401);
 
@@ -282,6 +289,7 @@ export async function exportMyData(
     orders,
     savedCards,
     ratings,
+    support,
     ...(partner && { partner: { ...partner, ...(earnings && { earnings }) } }),
   };
 
@@ -363,6 +371,8 @@ export async function deleteAccount(
     // F9 (U22, V9.2): a partner's balance must be settled; a customer's stars stay, unlinked.
     await settlePartnerForDeletionIn(ctx);
     await unlinkRatingsIn(ctx);
+    // F10 (U21): open requests withdrawn, her texts and photos gone, unspent credit removed.
+    const supportUploads = await eraseSupportIn(ctx);
     const partner = await erasePartnerData(ctx);
     if (partner.outcome === 'withdrawn' && partner.partnerId) {
       await audit(ctx, {
@@ -380,9 +390,11 @@ export async function deleteAccount(
       // Greeted by name only when the address was confirmed (the name may be a stranger's).
       name: profile.emailVerified ? profile.name : undefined,
       partnerFiles: partner.uploadIds ?? [],
+      supportUploads,
     };
   });
   await removePartnerFiles(person.partnerFiles);
+  await removeErasedUploads(person.supportUploads);
 
   // Addressed before the details were erased; sent once the deletion is committed.
   await queueAccountEmail({ kind: 'account-deleted', to: person.email, name: person.name });

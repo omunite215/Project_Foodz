@@ -165,6 +165,8 @@ export interface AccountExport {
   /** Saved cards: brand, last 4 and expiry only (F4 S6.14). */
   savedCards: { brand: string; last4: string; expires: string }[];
   /** F9 (S9.6): her own ratings, with their tags and comments. */
+  /** F10 (S8.8): requests, messages, reports (never what was decided about a courier), credits. */
+  support?: Record<string, unknown>;
   ratings?: {
     orderNumber: string;
     about: string;

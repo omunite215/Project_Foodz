@@ -37,6 +37,14 @@ const ICONS: Record<ProblemKind, LucideIcon> = {
   refused: Ban,
   'cant-finish': TriangleAlert,
   other: CircleHelp,
+  accident: TriangleAlert,
+  unsafe: TriangleAlert,
+  vehicle: TriangleAlert,
+  'customer-rude': TriangleAlert,
+  'cash-not-paid': TriangleAlert,
+  'food-not-ready': TriangleAlert,
+  'food-damaged': TriangleAlert,
+  'items-missing': TriangleAlert,
 };
 
 export function ProblemSheet({

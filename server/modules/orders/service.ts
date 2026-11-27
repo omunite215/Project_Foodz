@@ -242,7 +242,7 @@ function refuseFromQuote(input: ParsedPlaceOrderInput, pricing: CheckoutPricing,
   }
   const promo = quote.promo;
   if (
-    input.code &&
+    (input.code || input.creditId) &&
     promo &&
     (promo.status === 'refused' || promo.status === 'unchecked') &&
     promo.reason
@@ -523,6 +523,7 @@ async function placeOrderOnce(
     {
       lines: input.lines,
       ...(input.code ? { code: input.code } : {}),
+      ...(input.creditId ? { creditId: input.creditId } : {}),
       delivery: { kind: 'saved', addressId: input.addressId },
       tip: input.tip,
       method: input.method,
@@ -657,7 +658,8 @@ async function placeOrderOnce(
         tipChoice: tipChoiceText(input.tip),
         totalCents: quote.totalCents,
         couponId: coupon?.id ?? null,
-        promoCode: promo?.code ?? null,
+        // F10 (M5.2): a store credit's code never lands on the order.
+        promoCode: promo?.code || null,
         attemptKey: input.attemptKey,
         cartFingerprint: fingerprint,
         arrivalFromMinutes: arrival?.fromMinutes ?? null,

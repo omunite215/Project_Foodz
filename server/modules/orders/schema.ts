@@ -73,6 +73,8 @@ export const placeOrderInput = z
     /** The cart, as for the quote: priced again on the server from the database (S8.1). */
     lines: quoteInput.shape.lines,
     code: promoCodeInput.optional(),
+    /** F10 (S5.2): one of the caller's store credits, applied by id instead of a code. */
+    creditId: z.uuid().optional(),
     /** One of the caller's saved addresses (S2). */
     addressId: z.uuid(),
     tip: tipChoiceInput,

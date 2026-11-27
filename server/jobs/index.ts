@@ -26,6 +26,17 @@ import { partnerEmail } from './functions/partner-email';
 import { partnerFilesCleanup } from './functions/partner-files-cleanup';
 import { partnerSessionEndedJob } from './functions/partner-session-ended';
 import { processUploadJob } from './functions/process-upload';
+import {
+  courierWarningRelease,
+  creditLeftover,
+  demoSupportBot,
+  helpNoReply,
+  refundCase,
+  supportEmail,
+  supportNightlyJob,
+  supportOrphanUploads,
+  supportPhotoRetention,
+} from './functions/support';
 
 /** Every background function the app serves at /api/inngest. */
 export const functions: InngestFunction.Any[] = [
@@ -53,4 +64,13 @@ export const functions: InngestFunction.Any[] = [
   ratingReminder,
   earningsReconcile,
   demoNightlyReset,
+  refundCase,
+  helpNoReply,
+  courierWarningRelease,
+  creditLeftover,
+  supportEmail,
+  demoSupportBot,
+  supportPhotoRetention,
+  supportOrphanUploads,
+  supportNightlyJob,
 ];

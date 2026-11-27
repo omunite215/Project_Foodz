@@ -13,6 +13,14 @@ const PROBLEM_WORDS: Record<ProblemKind, string> = {
   refused: 'refused the order',
   'cant-finish': "can't finish this delivery",
   other: 'something else',
+  accident: 'had an accident',
+  unsafe: "doesn't feel safe",
+  vehicle: 'vehicle broke down',
+  'customer-rude': 'says the customer was rude',
+  'cash-not-paid': "says the customer didn't pay",
+  'food-not-ready': 'is waiting for the food',
+  'food-damaged': 'says the food is damaged',
+  'items-missing': 'says items are missing',
 };
 
 const ICONS: Record<DeliveryLine['state'], DeliveryLine['icon']> = {

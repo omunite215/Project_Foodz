@@ -1056,3 +1056,191 @@ export function findPartnerCases(ctx: DbContext, partnerId: string) {
     },
   });
 }
+
+// ------------------------------------------------------------------ background jobs
+
+export function findCaseForEmail(ctx: DbContext, caseId: string) {
+  return db(ctx).supportCase.findUnique({
+    where: { id: caseId },
+    select: {
+      id: true,
+      kind: true,
+      status: true,
+      pool: true,
+      orderId: true,
+      order: { select: { number: true, cardBrand: true, cardLast4: true } },
+      customer: {
+        select: { email: true, name: true, emailVerified: true, deletedAt: true, banned: true },
+      },
+      decision: {
+        select: { outcome: true, totalCents: true, route: true, reasonCode: true, message: true },
+      },
+      credit: { select: { value: true, endsAt: true } },
+    },
+  });
+}
+
+/** Support photos never attached after a day, or still unchecked after an hour (G2.1, G5.1). */
+export function findOrphanSupportUploads(
+  ctx: DbContext,
+  unattachedBefore: Date,
+  uncheckedBefore: Date,
+) {
+  return db(ctx).upload.findMany({
+    where: {
+      purpose: { in: ['REFUND_PHOTO', 'REPORT_PHOTO'] },
+      casePhoto: null,
+      OR: [
+        { createdAt: { lt: unattachedBefore } },
+        { status: 'PENDING', createdAt: { lt: uncheckedBefore } },
+      ],
+    },
+    select: { id: true, key: true, bucket: true },
+    take: 500,
+  });
+}
+
+export async function deleteUploadRows(ctx: DbContext, ids: readonly string[]) {
+  await db(ctx).upload.deleteMany({ where: { id: { in: [...ids] } } });
+}
+
+/** M6.3 catch-up: delivered orders paid with store credit, bigger than the food, no leftover yet. */
+export function findMissingLeftovers(ctx: DbContext, take: number) {
+  return db(ctx).$queryRaw<{ order_id: string }[]>`
+    SELECT r.order_id::text FROM coupon_redemptions r
+    JOIN coupons c ON c.id = r.coupon_id AND c.is_store_credit
+    JOIN orders o ON o.id = r.order_id AND o.status = 'DELIVERED'
+    WHERE r.status = 'REDEEMED' AND c.value > r.discount_cents
+      AND NOT EXISTS (SELECT 1 FROM coupons l WHERE l.leftover_of_order_id = r.order_id)
+    LIMIT ${take}`;
+}
+
+export function findReconcileMismatches(ctx: DbContext) {
+  return db(ctx).$queryRaw<{ kind: string; id: string }[]>`
+    SELECT 'stuck-refund' AS kind, id::text FROM refund_payments
+      WHERE status = 'PENDING' AND created_at < app_now() - interval '1 hour'
+    UNION ALL
+    SELECT 'credited', o.id::text FROM orders o
+      WHERE o.credited_cents <> coalesce((SELECT sum(c.value) FROM coupons c
+        WHERE c.source_order_id = o.id AND c.is_store_credit AND c.parent_coupon_id IS NULL AND c.removed_at IS NULL), 0)
+        - coalesce((SELECT sum(c.value) FROM coupons c
+        WHERE c.source_order_id = o.id AND c.is_store_credit AND c.parent_coupon_id IS NOT NULL AND c.removed_at IS NOT NULL), 0)
+    LIMIT 100`;
+}
+
+export function findDemoCase(ctx: DbContext, caseId: string) {
+  return db(ctx).supportCase.findUnique({
+    where: { id: caseId },
+    select: {
+      id: true,
+      kind: true,
+      pool: true,
+      status: true,
+      askedCents: true,
+      requestLines: { select: { id: true, kind: true, orderItemId: true, figureCents: true } },
+    },
+  });
+}
+
+// ------------------------------------------------------------------ couriers' reports (partner reads)
+
+export function findOwnPartner(ctx: DbContext, userId: string) {
+  return db(ctx).deliveryPartner.findUnique({
+    where: { userId },
+    select: { id: true, status: true, user: { select: { isDemo: true } } },
+  });
+}
+
+export function findOwnIncidents(ctx: DbContext, partnerId: string, deliveryId: string | null) {
+  return db(ctx).partnerIncident.findMany({
+    where: { partnerId, ...(deliveryId && { deliveryId }) },
+    orderBy: { createdAt: 'desc' },
+    take: 50,
+    select: {
+      caseId: true,
+      kind: true,
+      note: true,
+      createdAt: true,
+      orderId: true,
+      deliveryId: true,
+      supportCase: {
+        select: {
+          status: true,
+          reviewedAt: true,
+          photoCount: true,
+          decision: { select: { message: true, decidedAt: true } },
+          photos: { select: { uploadId: true, deletedAt: true } },
+        },
+      },
+    },
+  });
+}
+
+export function findOwnWarnings(ctx: DbContext, partnerId: string, since: Date) {
+  return db(ctx).partnerWarning.findMany({
+    where: { partnerId, visibleAt: { gte: since } },
+    orderBy: { visibleAt: 'desc' },
+    select: { id: true, category: true, message: true, weekOf: true },
+  });
+}
+
+/** Order numbers for rows the caller already owns (read as the platform: couriers can't read old orders). */
+export async function orderNumbers(ctx: DbContext, orderIds: readonly string[]) {
+  const rows = await db(ctx).order.findMany({
+    where: { id: { in: [...orderIds] } },
+    select: { id: true, number: true },
+  });
+  return new Map(rows.map((row) => [row.id, row.number]));
+}
+
+export function findDeliveryEnd(ctx: DbContext, deliveryId: string) {
+  return db(ctx).delivery.findUnique({
+    where: { id: deliveryId },
+    select: { endedAt: true, endedPartnerId: true, partnerId: true },
+  });
+}
+
+// ------------------------------------------------------------------ account export and deletion (F2)
+
+export function countOpenRequests(ctx: DbContext, userId: string) {
+  return db(ctx).supportCase.count({
+    where: {
+      customerId: userId,
+      kind: { in: ['REFUND', 'ORDER_HELP'] },
+      status: { in: ['SENT', 'IN_REVIEW', 'NEEDS_INFO', 'ON_HOLD'] },
+    },
+  });
+}
+
+export async function findSupportExport(ctx: DbContext, userId: string) {
+  const cases = await db(ctx).supportCase.findMany({
+    where: { customerId: userId, kind: { in: ['REFUND', 'ORDER_HELP'] } },
+    orderBy: { sentAt: 'asc' },
+    select: {
+      kind: true,
+      status: true,
+      sentAt: true,
+      order: { select: { number: true } },
+      refundRequest: { select: { requestKind: true, note: true } },
+      orderHelp: { select: { kind: true, note: true } },
+      requestLines: { select: { problem: true, count: true, figureCents: true } },
+      messages: {
+        orderBy: { createdAt: 'asc' },
+        select: { author: true, body: true, createdAt: true },
+      },
+      decision: { select: { outcome: true, totalCents: true } },
+      photos: { select: { addedAt: true } },
+    },
+  });
+  const reports = await db(ctx).partnerReport.findMany({
+    where: { reporterId: userId },
+    orderBy: { createdAt: 'asc' },
+    select: {
+      category: true,
+      description: true,
+      createdAt: true,
+      order: { select: { number: true } },
+    },
+  });
+  return { cases, reports };
+}

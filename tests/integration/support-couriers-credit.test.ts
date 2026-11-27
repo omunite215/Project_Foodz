@@ -1,0 +1,440 @@
+import { PrismaPg } from '@prisma/adapter-pg';
+import { v7 as uuid } from 'uuid';
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
+import { runAs, runAsSystem } from '@/server/db/context';
+import { PrismaClient } from '@/server/db/generated/client';
+import { setPaymentGatewayForTests } from '@/server/payments/stripe';
+import { seedCatalog } from '../../prisma/seeding';
+import { FakeStripe } from '../support/fake-stripe';
+import { asBrowser, nextHeaders } from './support/browser';
+import { openAllDay } from './support/checkout';
+import { approvedPartner, quietDispatch, type TestPartner } from './support/dispatch';
+import { type StaffMember, staffMember } from './support/staff';
+
+/*
+ * F10's couriers' reports, store credit spent and left over, the no-reply clock, account deletion
+ * and photo retention against the real database (contract §3, §5, §8, §12, §14).
+ */
+
+const mocks = vi.hoisted(() => ({
+  send: vi.fn<(event: unknown) => Promise<unknown>>(async () => ({ ids: ['evt'] })),
+  publish: vi.fn<(channel: string, event: string, data: unknown) => Promise<void>>(
+    async () => undefined,
+  ),
+}));
+vi.mock('next/headers', () => nextHeaders);
+vi.mock('next/headers.js', () => nextHeaders);
+vi.mock('@/server/jobs/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/server/jobs/client')>()),
+  inngest: { send: mocks.send },
+}));
+vi.mock('@/server/realtime/pusher', () => ({
+  publish: mocks.publish,
+  signSubscription: vi.fn<() => void>(),
+}));
+vi.mock('@/server/security/breached-passwords', () => ({
+  checkPasswordBreach: async () => 'clean',
+}));
+vi.mock('@/server/security/turnstile', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/server/security/turnstile')>()),
+  checkTurnstile: async () => 'passed',
+}));
+
+const actions = await import('@/server/modules/support/actions');
+const staffActions = await import('@/server/modules/support/staff-actions');
+const incidents = await import('@/server/modules/support/incidents');
+const background = await import('@/server/modules/support/background');
+const supportAccount = await import('@/server/modules/support/account');
+const repo = await import('@/server/modules/support/repo');
+const tracking = await import('@/server/modules/tracking/service');
+const cart = await import('@/server/modules/cart/service');
+
+let migrator: PrismaClient;
+let priya: StaffMember;
+let morgan: StaffMember;
+let daniel: StaffMember;
+let luis: TestPartner;
+let grace: TestPartner;
+let dishes: { id: string; priceCents: number }[];
+let counter = 0;
+
+async function order(
+  userId: string,
+  courier: TestPartner,
+  status: 'DELIVERED' | 'PICKED_UP' = 'DELIVERED',
+  paymentMethod: 'CASH' | 'CARD' = 'CASH',
+) {
+  counter += 1;
+  const deliveredAt = status === 'DELIVERED' ? new Date(Date.now() - 30 * 60_000) : null;
+  const created = await migrator.order.create({
+    data: {
+      number: String(6_000_000 + Math.floor(Math.random() * 900_000) + counter),
+      userId,
+      status,
+      paymentMethod,
+      paymentStatus: status === 'DELIVERED' ? 'PAID' : 'UNPAID',
+      contactName: 'Priya Shah',
+      contactPhone: '+16175550101',
+      addressText: '1 Faneuil Hall Square, Boston, MA 02109',
+      addressLat: 42.3601,
+      addressLng: -71.0549,
+      distanceKm: 1.3,
+      subtotalCents: 2598,
+      deliveryFeeCents: 264,
+      taxCents: 182,
+      taxRateBps: 700,
+      totalCents: 3044,
+      placedAt: new Date(Date.now() - 80 * 60_000),
+      pickedUpAt: new Date(Date.now() - 50 * 60_000),
+      deliveredAt,
+      items: {
+        create: [
+          {
+            menuItemId: dishes[0]!.id,
+            title: 'Gimbap',
+            unitPriceCents: 1299,
+            quantity: 2,
+            flavors: [],
+          },
+        ],
+      },
+    },
+    select: { id: true, number: true, items: { select: { id: true } } },
+  });
+  const delivery = await migrator.delivery.create({
+    data: {
+      orderId: created.id,
+      status,
+      partnerId: courier.partnerId,
+      endedPartnerId: status === 'DELIVERED' ? courier.partnerId : null,
+      partnerFeeCents: 764,
+      deliveredAt,
+      endedAt: deliveredAt,
+      pickedUpAt: new Date(Date.now() - 50 * 60_000),
+    },
+    select: { id: true },
+  });
+  return { ...created, deliveryId: delivery.id, itemId: created.items[0]!.id };
+}
+
+const call = <T>(member: StaffMember, work: () => Promise<T>) => asBrowser(member.browser, work);
+
+beforeAll(async () => {
+  migrator = new PrismaClient({
+    adapter: new PrismaPg({ connectionString: inject('migratorUrl') }),
+  });
+  await migrator.$transaction((tx) => seedCatalog(tx, { now: new Date() }), { timeout: 60_000 });
+  await openAllDay(migrator);
+  dishes = await migrator.menuItem.findMany({
+    take: 2,
+    orderBy: { slug: 'asc' },
+    select: { id: true, priceCents: true },
+  });
+  priya = await staffMember(migrator, 'customer', { name: 'Priya Shah' });
+  morgan = await staffMember(migrator, 'support', { name: 'Morgan Diaz' });
+  daniel = await staffMember(migrator, 'admin', { name: 'Daniel Admin' });
+  luis = await approvedPartner(migrator, 'Luis Moreno');
+  grace = await approvedPartner(migrator, 'Grace Okafor');
+}, 240_000);
+
+beforeEach(async () => {
+  const { resetRateLimit } = await import('@/server/security/rate-limit');
+  await resetRateLimit('help.request', `user:${priya.userId}`);
+  await resetRateLimit('help.message', `user:${priya.userId}`);
+  await quietDispatch(migrator);
+  setPaymentGatewayForTests(new FakeStripe());
+  mocks.send.mockClear();
+});
+
+afterAll(async () => {
+  setPaymentGatewayForTests(undefined);
+  await migrator.$disconnect();
+});
+
+describe("couriers' reports (P65–P68, A80)", () => {
+  it('opens an urgent case from the problem sheet and tells the courier (P65.3, P67.2)', async () => {
+    const held = await order(priya.userId, luis, 'PICKED_UP');
+    const answer = await tracking.reportProblem(luis.actor, held.deliveryId, { kind: 'accident' });
+    expect(answer.incident).toMatchObject({ urgent: true, told: true });
+    const found = await migrator.supportCase.findFirstOrThrow({
+      where: { orderId: held.id, kind: 'FROM_COURIER' },
+    });
+    expect(found).toMatchObject({
+      urgent: true,
+      dueMinutes: 5,
+      customerId: null,
+      partnerId: luis.partnerId,
+    });
+    const again = await tracking.reportProblem(luis.actor, held.deliveryId, { kind: 'accident' });
+    expect(again.incident?.id).toBe(found.id);
+    expect(await migrator.partnerIncident.count({ where: { deliveryId: held.deliveryId } })).toBe(
+      1,
+    );
+    const mine = await incidents.listMyReports(luis.actor, {});
+    expect(mine.rows.find((row) => row.id === found.id)).toMatchObject({
+      kind: 'accident',
+      status: 'sent',
+      orderNumber: held.number,
+    });
+    await expect(incidents.getMyReport(grace.actor, { reportId: found.id })).rejects.toThrow(
+      /could not be found/,
+    );
+  });
+
+  it('files from the history once, refuses a kind that does not fit, and closes with pay in one notice (P66, A80.3)', async () => {
+    const done = await order(priya.userId, luis);
+    const key = uuid();
+    const sent = await incidents.fileIncident(luis.actor, {
+      deliveryId: done.deliveryId,
+      kind: 'food-not-ready',
+      note: 'Waited 25 minutes, the food was not ready.',
+      uploadIds: [],
+      idempotencyKey: key,
+    });
+    expect(sent).toMatchObject({ urgent: false, told: false, status: 'sent', replayed: false });
+    const replay = await incidents.fileIncident(luis.actor, {
+      deliveryId: done.deliveryId,
+      kind: 'food-not-ready',
+      uploadIds: [],
+      idempotencyKey: key,
+    });
+    expect(replay).toMatchObject({ id: sent.id, replayed: true });
+    await expect(
+      incidents.fileIncident(luis.actor, {
+        deliveryId: done.deliveryId,
+        kind: 'refused',
+        uploadIds: [],
+        idempotencyKey: uuid(),
+      }),
+    ).rejects.toThrow(/doesn't fit/);
+    await expect(
+      incidents.fileIncident(grace.actor, {
+        deliveryId: done.deliveryId,
+        kind: 'other',
+        uploadIds: [],
+        idempotencyKey: uuid(),
+      }),
+    ).rejects.toThrow(/isn't available/);
+
+    const found = await migrator.supportCase.findUniqueOrThrow({ where: { id: sent.id } });
+    const support = await call(morgan, () =>
+      staffActions.closeIncidentAction({
+        caseId: found.id,
+        caseVersion: found.version,
+        idempotencyKey: uuid(),
+        preset: 'pay-added',
+        pay: { amount: '3.00', reason: 'other', expectedLedgerVersion: 0, idempotencyKey: uuid() },
+      }),
+    );
+    expect(support?.serverError?.code).toBe('FORBIDDEN');
+    const ledger = await migrator.partnerLedger.findUnique({
+      where: { partnerId: luis.partnerId },
+    });
+    mocks.send.mockClear();
+    const closed = await call(daniel, () =>
+      staffActions.closeIncidentAction({
+        caseId: found.id,
+        caseVersion: found.version,
+        idempotencyKey: uuid(),
+        preset: 'pay-added',
+        pay: {
+          amount: '3.00',
+          reason: 'other',
+          expectedLedgerVersion: ledger?.version ?? 0,
+          idempotencyKey: uuid(),
+        },
+      }),
+    );
+    expect(closed?.data?.status).toBe('CLOSED');
+    const incident = await migrator.partnerIncident.findUniqueOrThrow({
+      where: { caseId: found.id },
+    });
+    expect(incident.payEntryId).not.toBeNull();
+    const notices = await migrator.notification.findMany({
+      where: { userId: luis.userId },
+      select: { type: true },
+    });
+    expect(notices.map((notice) => notice.type)).toContain('support.report-closed');
+    expect(notices.map((notice) => notice.type)).not.toContain('earnings.adjusted');
+    const reply = (await incidents.listMyReports(luis.actor, {})).rows.find(
+      (row) => row.id === found.id,
+    );
+    expect(reply).toMatchObject({
+      status: 'closed',
+      reply: { text: "We've added pay for the wait." },
+    });
+  });
+});
+
+async function creditFor(cents: number) {
+  const delivered = await order(priya.userId, luis);
+  await call(priya, () =>
+    actions.requestHelpAction({
+      kind: 'food',
+      orderId: delivered.id,
+      idempotencyKey: uuid(),
+      dishes: [{ orderItemId: delivered.itemId, count: 1, problem: 'missing' }],
+    }),
+  );
+  const found = await migrator.supportCase.findFirstOrThrow({ where: { orderId: delivered.id } });
+  const [line] = await migrator.refundRequestLine.findMany({ where: { caseId: found.id } });
+  await call(morgan, () =>
+    staffActions.decideRefundAction({
+      caseId: found.id,
+      caseVersion: found.version,
+      idempotencyKey: uuid(),
+      expectedRefundableCents: 3044,
+      lines: [{ lineId: line!.id, choice: 'other', otherCents: cents }],
+    }),
+  );
+  return migrator.coupon.findFirstOrThrow({ where: { refundCaseId: found.id } });
+}
+
+describe('store credit spent and left over (M6, S5)', () => {
+  it('applies a credit by id in the cart without ever showing its code (S5.2, M5.2)', async () => {
+    const credit = await creditFor(800);
+    const quote = await cart.quoteCart(
+      priya.actor,
+      {
+        lines: [{ key: 'a', menuItemId: dishes[0]!.id, quantity: 1 }],
+        creditId: credit.id,
+        delivery: { kind: 'none' },
+      },
+      { ip: '203.0.113.9' },
+    );
+    expect(quote.promo).toMatchObject({ status: 'applied', code: '', description: 'Store credit' });
+    expect(quote.promo?.foodDiscountCents).toBe(Math.min(800, dishes[0]!.priceCents));
+    expect(JSON.stringify(quote)).not.toContain(credit.code);
+    const stranger = await staffMember(migrator, 'customer', { name: 'Maya Chen' });
+    await expect(
+      cart.quoteCart(
+        stranger.actor,
+        { lines: [{ key: 'a', menuItemId: dishes[0]!.id, quantity: 1 }], creditId: credit.id },
+        { ip: '203.0.113.9' },
+      ),
+    ).rejects.toThrow(/isn't available/);
+  });
+
+  it('issues the leftover once when the order it paid for is delivered (M6.3)', async () => {
+    const credit = await creditFor(800);
+    const spent = await order(priya.userId, luis);
+    await migrator.couponRedemption.create({
+      data: {
+        couponId: credit.id,
+        userId: priya.userId,
+        orderId: spent.id,
+        status: 'REDEEMED',
+        discountCents: 699,
+      },
+    });
+    await migrator.coupon.update({ where: { id: credit.id }, data: { usedCount: 1 } });
+    expect(await background.issueLeftover(spent.id)).toBe('issued');
+    expect(await background.issueLeftover(spent.id)).toBe('none');
+    const leftover = await migrator.coupon.findFirstOrThrow({
+      where: { leftoverOfOrderId: spent.id },
+    });
+    expect(leftover).toMatchObject({
+      value: 101,
+      parentCouponId: credit.id,
+      ownerUserId: priya.userId,
+      endsAt: credit.endsAt,
+    });
+    const mine = await call(priya, () => actions.listMyCreditsAction({}));
+    expect(mine?.data?.available.find((row) => row.id === leftover.id)?.parent).toEqual({
+      cents: 800,
+    });
+  });
+});
+
+describe('the no-reply clock, deletion and retention (A74.4, U21, G4)', () => {
+  it('reminds once at 24 hours and closes at 48 without a reply', async () => {
+    const delivered = await order(priya.userId, luis);
+    await call(priya, () =>
+      actions.requestHelpAction({
+        kind: 'food',
+        orderId: delivered.id,
+        idempotencyKey: uuid(),
+        dishes: [{ orderItemId: delivered.itemId, count: 1, problem: 'damaged' }],
+      }),
+    );
+    const found = await migrator.supportCase.findFirstOrThrow({ where: { orderId: delivered.id } });
+    await call(morgan, () =>
+      staffActions.askCustomerAction({
+        caseId: found.id,
+        caseVersion: found.version,
+        question: 'Could you send a photo of the label?',
+      }),
+    );
+    const question = await migrator.caseMessage.findFirstOrThrow({
+      where: { caseId: found.id, isQuestion: true },
+    });
+    const askedAt = question.createdAt.toISOString();
+    expect(await background.remindNoReply(found.id, askedAt)).toBe('remind');
+    expect(await background.remindNoReply(found.id, askedAt)).toBe('none');
+    expect(await background.closeNoReply(found.id, askedAt)).toBe('closed');
+    expect((await migrator.supportCase.findUniqueOrThrow({ where: { id: found.id } })).status).toBe(
+      'CLOSED_NO_REPLY',
+    );
+  });
+
+  it('withdraws open requests and removes unspent credit when the customer deletes her account (U21)', async () => {
+    const leaving = await staffMember(migrator, 'customer', { name: 'Leaving Customer' });
+    const delivered = await order(leaving.userId, luis);
+    await call(leaving, () =>
+      actions.requestHelpAction({
+        kind: 'late',
+        orderId: delivered.id,
+        idempotencyKey: uuid(),
+        note: 'It came very late.',
+        uploadIds: [],
+      }),
+    );
+    const rows = await runAs(leaving.actor, (ctx) => supportAccount.eraseSupportIn(ctx));
+    expect(rows).toEqual([]);
+    const found = await migrator.supportCase.findFirstOrThrow({ where: { orderId: delivered.id } });
+    expect(found).toMatchObject({
+      status: 'WITHDRAWN',
+      outcome: 'account-deleted',
+      customerId: null,
+    });
+    expect(
+      (await migrator.refundRequest.findUniqueOrThrow({ where: { caseId: found.id } })).note,
+    ).toBeNull();
+  });
+
+  it('marks photos deleted 180 days after a case closes and keeps the count (G4.1)', async () => {
+    const delivered = await order(priya.userId, luis);
+    await call(priya, () =>
+      actions.requestHelpAction({
+        kind: 'late',
+        orderId: delivered.id,
+        idempotencyKey: uuid(),
+        uploadIds: [],
+      }),
+    );
+    const found = await migrator.supportCase.findFirstOrThrow({ where: { orderId: delivered.id } });
+    const upload = await migrator.upload.create({
+      data: {
+        key: `refund-photo/${uuid()}.webp`,
+        bucket: 'PRIVATE',
+        purpose: 'REFUND_PHOTO',
+        status: 'READY',
+        ownerId: priya.userId,
+        contentType: 'image/webp',
+        sizeBytes: 10,
+      },
+    });
+    await migrator.casePhoto.create({
+      data: { caseId: found.id, uploadId: upload.id, ownerKind: 'customer', addedAt: new Date() },
+    });
+    await migrator.$executeRaw`UPDATE support_cases SET status = 'WITHDRAWN', closed_at = now() - interval '181 days' WHERE id = ${found.id}::uuid`;
+    const removed = await runAsSystem('test', (ctx) => repo.photoRetention(ctx, 180));
+    expect(removed.map((row) => row.upload_id)).toContain(upload.id);
+    expect((await migrator.upload.findUniqueOrThrow({ where: { id: upload.id } })).status).toBe(
+      'DELETED',
+    );
+    expect(
+      (await migrator.supportCase.findUniqueOrThrow({ where: { id: found.id } })).photosDeletedAt,
+    ).not.toBeNull();
+  });
+});

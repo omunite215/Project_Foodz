@@ -185,6 +185,14 @@ const PROBLEM_ICONS: Record<Exclude<ProblemKind, 'no-answer'>, LucideIcon> = {
   refused: Ban,
   'cant-finish': TriangleAlert,
   other: CircleHelp,
+  accident: TriangleAlert,
+  unsafe: TriangleAlert,
+  vehicle: TriangleAlert,
+  'customer-rude': TriangleAlert,
+  'cash-not-paid': TriangleAlert,
+  'food-not-ready': TriangleAlert,
+  'food-damaged': TriangleAlert,
+  'items-missing': TriangleAlert,
 };
 
 export function ProblemOutcome({ delivery }: { delivery: PartnerDeliveryF8 }) {

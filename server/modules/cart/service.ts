@@ -1,10 +1,11 @@
 import 'server-only';
 import { displayPhone } from '@/lib/phone';
 import { type Actor, runAs } from '@/server/db/context';
-import { AppError } from '@/server/errors';
+import { AppError, invalidInput } from '@/server/errors';
 import { logger } from '@/server/logger';
 import { locatePoint, locateSavedAddress } from '@/server/modules/addresses/service';
 import { getStoreStatus } from '@/server/modules/menu/service';
+import { creditCodeFor, maskCreditCode } from '@/server/modules/support/credits';
 import { blockedFor, type LimitCheck, takeAttempts } from '@/server/security/rate-limit';
 import { codeHash, rememberCode, wasConfirmed } from './code-memory';
 import {
@@ -371,8 +372,16 @@ async function priceCart(
   caller: QuoteCaller,
   now: Date,
 ): Promise<CheckoutPricing> {
-  const parsed = quoteInput.parse(input);
+  const asked = quoteInput.parse(input);
   const userId = userIdOf(actor);
+  // F10 (S5.2): a store credit is applied by id; its code stays on the server.
+  const creditCode = asked.creditId ? await creditCodeFor(actor, asked.creditId) : null;
+  if (asked.creditId && !creditCode) {
+    throw invalidInput("This store credit isn't available.", {
+      creditId: ["This store credit isn't available."],
+    });
+  }
+  const parsed = creditCode ? { ...asked, code: creditCode } : asked;
   const itemCount = parsed.lines.reduce((sum, line) => sum + line.quantity, 0);
 
   const facts = await runAs(actor, async (ctx) => {
@@ -555,6 +564,14 @@ async function priceCart(
     offers: [...offers.values()].toSorted((a, b) => a.endsAt.localeCompare(b.endsAt)),
     checkoutBlockers,
   };
+  if (creditCode && result.promo) {
+    result.promo = {
+      ...result.promo,
+      code: '',
+      description: 'Store credit',
+      message: maskCreditCode(result.promo.message, creditCode),
+    };
+  }
   return {
     quote: result,
     coupon: appliedCoupon,
