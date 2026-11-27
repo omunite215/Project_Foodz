@@ -123,6 +123,7 @@ export const SAMPLE_ACCOUNTS = [
 export const SAMPLE_STAFF = [
   { email: 'kitchen@foodz.example', name: 'Alex Kim', role: 'kitchen', twoFactor: true },
   { email: 'support@foodz.example', name: 'Morgan Diaz', role: 'support', twoFactor: true },
+  { email: 'support2@foodz.example', name: 'Noor Rahman', role: 'support', twoFactor: true },
   { email: 'editor@foodz.example', name: 'Taylor Brooks', role: 'content_editor', twoFactor: true },
   {
     email: 'kitchen.nofactor@foodz.example',

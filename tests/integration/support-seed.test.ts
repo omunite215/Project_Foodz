@@ -1,0 +1,157 @@
+import { PrismaPg } from '@prisma/adapter-pg';
+import { v7 as uuid } from 'uuid';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { runAsSystem } from '@/server/db/context';
+import { PrismaClient } from '@/server/db/generated/client';
+import * as repo from '@/server/modules/support/repo';
+import { seedCatalog } from '../../prisma/seeding';
+import {
+  clearSupportFixtures,
+  HANA_EXPIRED_CREDIT,
+  JORDAN,
+  resetSupportFixtures,
+  type SupportPeople,
+} from '../../prisma/seeding/support';
+import { clearSupportRows } from '../../prisma/seeding/support-clear';
+import { openAllDay, restoreHours } from './support/checkout';
+import { approvedPartner } from './support/dispatch';
+
+/*
+ * `npm run seed:support` (Q10.1): the table's cases in their states and clocks relative to T,
+ * rerunnable, Jordan's and Diego's flags, the credits, and the partner seed's clearing.
+ */
+
+const MINUTE = 60_000;
+let migrator: PrismaClient;
+let people: SupportPeople;
+const at = new Date(Math.floor(Date.now() / MINUTE) * MINUTE);
+
+const reset = () =>
+  migrator.$transaction((tx) => resetSupportFixtures(tx, people, at), { timeout: 120_000 });
+
+beforeAll(async () => {
+  migrator = new PrismaClient({
+    adapter: new PrismaPg({ connectionString: inject('migratorUrl') }),
+  });
+  await migrator.$transaction((tx) => seedCatalog(tx, { now: new Date() }), { timeout: 60_000 });
+  await openAllDay(migrator);
+  const morgan = await migrator.user.create({
+    data: {
+      id: uuid(),
+      name: 'Morgan Diaz',
+      email: 'seed.support@foodz.test',
+      emailVerified: true,
+      role: 'support',
+    },
+    select: { id: true },
+  });
+  people = {
+    luis: (await approvedPartner(migrator, 'Luis Moreno')).partnerId,
+    diego: (await approvedPartner(migrator, 'Diego Alvarez')).partnerId,
+    grace: (await approvedPartner(migrator, 'Grace Okafor')).partnerId,
+    morgan: morgan.id,
+    dana: null,
+  };
+}, 240_000);
+
+afterAll(async () => {
+  await migrator.$transaction((tx) => clearSupportFixtures(tx, null), { timeout: 120_000 });
+  await restoreHours(migrator);
+  await migrator.$disconnect();
+});
+
+describe('seed:support (Q10.1)', () => {
+  it('writes the cases in their states and open-time clocks, and runs again cleanly', async () => {
+    expect(await reset()).toBe(11);
+    expect(await reset()).toBe(11);
+    const cases = await migrator.supportCase.findMany({
+      where: { number: { gte: 501, lte: 521 } },
+      select: { number: true, status: true, dueAt: true, kind: true },
+      orderBy: { number: 'asc' },
+    });
+    expect(cases.map((row) => [Number(row.number), row.status])).toEqual([
+      [501, 'SENT'],
+      [502, 'SENT'],
+      [503, 'IN_REVIEW'],
+      [504, 'NEEDS_INFO'],
+      [505, 'SENT'],
+      [506, 'SENT'],
+      [507, 'SENT'],
+      [510, 'APPROVED'],
+      [511, 'REJECTED'],
+      [520, 'UPHELD'],
+      [521, 'UPHELD'],
+    ]);
+    const dueIn = (number: number) => {
+      const due = cases.find((row) => Number(row.number) === number)?.dueAt;
+      return due ? (due.getTime() - at.getTime()) / MINUTE : null;
+    };
+    expect([501, 502, 503, 504, 505, 506, 507].map(dueIn)).toEqual([
+      5,
+      -12,
+      18,
+      null,
+      100,
+      115,
+      460,
+    ]);
+    const sequence = await migrator.$queryRaw<{ last_value: bigint; is_called: boolean }[]>`
+      SELECT last_value, is_called FROM support_case_number_seq`;
+    expect(sequence[0]).toEqual({ last_value: 522n, is_called: false });
+    const held = await migrator.supportCaseStaff.findFirstOrThrow({
+      where: { supportCase: { number: 503 } },
+      select: { holderId: true },
+    });
+    expect(held.holderId).toBe(people.morgan);
+  }, 120_000);
+
+  it("gives Jordan three requests in 30 days, Diego two upheld reports, and the story's figures", async () => {
+    const jordan = await migrator.user.findUniqueOrThrow({
+      where: { email: JORDAN.email },
+      select: { id: true },
+    });
+    const flags = await runAsSystem('seed check', (ctx) =>
+      repo.customerFlagStats(ctx, [jordan.id]),
+    );
+    expect(flags[0]?.requests_30d).toBe(3);
+    const courier = await runAsSystem('seed check', (ctx) =>
+      repo.courierFlagStats(ctx, [people.diego]),
+    );
+    expect(courier[0]?.upheld_30d).toBe(2);
+    const totals = await migrator.order.findMany({
+      where: { number: { in: ['S3001', 'S3002', 'S3004', 'S3020'] } },
+      select: { number: true, totalCents: true },
+      orderBy: { number: 'asc' },
+    });
+    expect(totals.map((row) => row.totalCents)).toEqual([4113, 2617, 2402, 4354]);
+    const credit = await migrator.coupon.findFirstOrThrow({
+      where: { refundCase: { number: 510 } },
+      select: { value: true, ownerUserId: true, isStoreCredit: true },
+    });
+    expect(credit).toEqual({ value: 1390, ownerUserId: jordan.id, isStoreCredit: true });
+    const expired = await migrator.coupon.findUniqueOrThrow({
+      where: { code: HANA_EXPIRED_CREDIT },
+      select: { endsAt: true },
+    });
+    expect(expired.endsAt!.getTime()).toBeLessThanOrEqual(at.getTime());
+    expect(at.getTime() - expired.endsAt!.getTime()).toBeLessThan(24 * 60 * MINUTE);
+    const ledger = await migrator.$queryRaw<{ entries: number }[]>`
+      SELECT count(*)::int AS entries FROM partner_earnings e JOIN deliveries d ON d.id = e.delivery_id
+      JOIN orders o ON o.id = d.order_id WHERE o.number = 'S3001'`;
+    expect(ledger[0]!.entries).toBeGreaterThan(0);
+  });
+
+  it("clears a courier's cases before the partner seed deletes him, and the seed puts them back", async () => {
+    await migrator.$transaction((tx) => clearSupportRows(tx, { partnerIds: [people.diego] }));
+    const left = await migrator.supportCase.findMany({
+      where: { number: { gte: 501, lte: 521 } },
+      select: { number: true },
+    });
+    expect(left.map((row) => Number(row.number)).toSorted((a, b) => a - b)).toEqual([
+      501, 502, 503, 504, 505, 507, 510, 511,
+    ]);
+    expect(await migrator.partnerWarning.count({ where: { partnerId: people.diego } })).toBe(0);
+    expect(await reset()).toBe(11);
+    expect(await migrator.partnerWarning.count({ where: { partnerId: people.diego } })).toBe(2);
+  }, 120_000);
+});
