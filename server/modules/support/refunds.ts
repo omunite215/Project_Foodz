@@ -180,6 +180,8 @@ export async function applyRefundObject(
     status: string;
     refundPaymentId: string | null;
     failureCode: string | null;
+    /** The refund's PaymentIntent: it must be the order's before anything is settled. */
+    paymentIntentId: string | null;
   },
   event?: { id: string; type: string },
 ): Promise<WebhookOutcome> {
@@ -189,6 +191,14 @@ export async function applyRefundObject(
       : repo.findRefundPaymentByStripeId(ctx, refund.id),
   );
   if (!row) return 'unknown-order';
+  // Gate S6: a refund named after one of our rows by hand (metadata) can't settle another order's row.
+  if (!refund.paymentIntentId || refund.paymentIntentId !== row.order.stripePaymentIntentId) {
+    logger.warn(
+      { refundPaymentId: row.id, orderId: row.orderId, alert: 'support-refund-mismatch' },
+      "a refund event named a refund row of another order's payment",
+    );
+    return 'unknown-order';
+  }
   const settled = await settle(
     row.id,
     { id: refund.id, status: refund.status, failureCode: refund.failureCode },

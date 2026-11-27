@@ -189,6 +189,23 @@ describe("couriers' reports (P65–P68, A80)", () => {
     );
   });
 
+  it("keeps a second courier's report on his own case when the order moves (gate S5)", async () => {
+    const held = await order(priya.userId, luis, 'PICKED_UP');
+    const first = await tracking.reportProblem(luis.actor, held.deliveryId, { kind: 'accident' });
+    await migrator.$executeRaw`
+      UPDATE deliveries SET partner_id = ${grace.partnerId}::uuid WHERE id = ${held.deliveryId}::uuid`;
+    const second = await tracking.reportProblem(grace.actor, held.deliveryId, { kind: 'accident' });
+    expect(second.incident?.id).toBeTruthy();
+    expect(second.incident?.id).not.toBe(first.incident?.id);
+    const rows = await migrator.partnerIncident.findMany({
+      where: { deliveryId: held.deliveryId },
+      select: { partnerId: true },
+    });
+    expect(rows.map((row) => row.partnerId).toSorted()).toEqual(
+      [luis.partnerId, grace.partnerId].toSorted(),
+    );
+  });
+
   it('files from the history once, refuses a kind that does not fit, and closes with pay in one notice (P66, A80.3)', async () => {
     const done = await order(priya.userId, luis);
     const key = uuid();

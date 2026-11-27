@@ -157,9 +157,47 @@ function staffRefusal(outcome: repo.Outcome, clock: StoreClock): AppError {
       });
     case 'bad-lines':
       return invalidInput('Check the lines.', { lines: ['Check the lines.'] });
+    case 'credit-given':
+      return new AppError(
+        'HELP_NOT_OFFERED',
+        "Credit was given instead, so there's no card refund to retry.",
+        409,
+        { details: { why: 'credit-given' } },
+      );
     case 'not-found':
     default:
       return notFound('That case');
+  }
+}
+
+/**
+ * A82.4: the hourly money stop, inside the money action's transaction and serialized per staff
+ * member. Refuses the 61st money action in an hour; returns how many came before this one.
+ */
+async function moneyStop(ctx: DbContext, actor: UserActor, now: Date): Promise<number> {
+  const burst = await repo.countMoneyActions(
+    ctx,
+    actor.userId,
+    new Date(now.getTime() - 60 * MINUTE),
+  );
+  if (burst + 1 >= SUPPORT_LIMITS.moneyStopAt) {
+    throw new AppError(
+      'LIMIT_REACHED',
+      "You've approved 60 refunds this hour. Ask an admin to take over.",
+      409,
+      { details: { which: 'money-hourly' } },
+    );
+  }
+  return burst;
+}
+
+/** A82.4: the 21st money action in an hour raises an alert (after the commit). */
+function alertMoneyBurst(actor: UserActor, burst: number) {
+  if (burst + 1 === SUPPORT_LIMITS.moneyAlertAt) {
+    logger.error(
+      { userId: actor.userId, alert: 'support-money-burst', count: burst + 1 },
+      'one account is making many money changes',
+    );
   }
 }
 
@@ -775,24 +813,7 @@ export async function decideRefund(
 
   const done = await withFreshCode((code) =>
     runAs(actor, async (ctx) => {
-      let burst = 0;
-      if (plan.totalCents > 0) {
-        burst = await repo.countMoneyActions(
-          ctx,
-          actor.userId,
-          new Date(now.getTime() - 60 * MINUTE),
-        );
-        if (burst + 1 >= SUPPORT_LIMITS.moneyStopAt) {
-          throw new AppError(
-            'LIMIT_REACHED',
-            "You've approved 60 refunds this hour. Ask an admin to take over.",
-            409,
-            {
-              details: { which: 'money-hourly' },
-            },
-          );
-        }
-      }
+      const burst = plan.totalCents > 0 ? await moneyStop(ctx, actor, now) : 0;
       const ends = await repo.creditEndsAt(ctx, timings.creditMonths);
       const outcome = await repo.decideRefund(
         ctx,
@@ -899,12 +920,7 @@ export async function decideRefund(
     };
   }
   if (outcome.outcome !== 'decided') throw staffRefusal(outcome, clock);
-  if (plan.totalCents > 0 && done.burst + 1 === SUPPORT_LIMITS.moneyAlertAt) {
-    logger.error(
-      { userId: actor.userId, alert: 'support-money-burst', count: done.burst + 1 },
-      'one account is approving many refunds',
-    );
-  }
+  if (plan.totalCents > 0) alertMoneyBurst(actor, done.burst);
   const refundPaymentId =
     typeof outcome.refundPaymentId === 'string' ? outcome.refundPaymentId : null;
   await announce(row.id, [
@@ -949,11 +965,13 @@ export async function retryRefund(
   const parsed = retryRefundInput.parse(input);
   await staff({ support: ['decide-refund'], order: ['refund'] });
   const clock = await storeClock(now);
+  let alertAfter: number | null = null;
   const row = await runAs(actor, (ctx) => repo.findCaseForDecision(ctx, parsed.caseId));
   if (!row || row.kind !== 'REFUND') throw notFound('That case');
   const money = await liveMoney(row.order);
   const steppedUp = await ensureStepUp(actor, parsed.stepUp, now);
   const outcome = await runAs(actor, async (ctx) => {
+    const burst = await moneyStop(ctx, actor, now);
     const out = await repo.retryCaseRefund(
       ctx,
       parsed.caseId,
@@ -962,6 +980,7 @@ export async function retryRefund(
       money.externalCents,
     );
     if (out.outcome !== 'ok') return out;
+    alertAfter = burst;
     await audit(ctx, {
       action: 'support.refund-retried',
       targetType: 'support_case',
@@ -976,6 +995,7 @@ export async function retryRefund(
     return { ...out, version: await caseVersion(ctx, parsed.caseId) };
   });
   if (outcome.outcome !== 'ok') throw staffRefusal(outcome, clock);
+  if (alertAfter !== null) alertMoneyBurst(actor, alertAfter);
   const refundPaymentId = outcomeText(outcome.refundPaymentId, '');
   await announce(row.id, [{ kind: 'refund', refundPaymentId, orderId: row.orderId }]);
   return result(
@@ -994,12 +1014,25 @@ export async function creditInstead(
   const parsed = creditInsteadInput.parse(input);
   await staff({ support: ['decide-refund'], order: ['refund'] });
   const clock = await storeClock(now);
+  const row = await runAs(actor, (ctx) => repo.findCaseForDecision(ctx, parsed.caseId));
+  if (!row || row.kind !== 'REFUND') throw notFound('That case');
+  // Gate S1: what the card took and what else went back, read live, as for a decision.
+  const money = await liveMoney(row.order);
   const steppedUp = await ensureStepUp(actor, parsed.stepUp, now);
   const done = await withFreshCode((code) =>
     runAs(actor, async (ctx) => {
+      const burst = await moneyStop(ctx, actor, now);
       const ends = await repo.creditEndsAt(ctx, supportTimings().creditMonths);
-      const outcome = await repo.creditInstead(ctx, parsed.caseId, parsed.caseVersion, code, ends);
-      if (outcome.outcome !== 'ok') return { outcome, saved: null, pool: null };
+      const outcome = await repo.creditInstead(
+        ctx,
+        parsed.caseId,
+        parsed.caseVersion,
+        code,
+        ends,
+        money.paidCents,
+        money.externalCents,
+      );
+      if (outcome.outcome !== 'ok') return { outcome, saved: null, pool: null, burst };
       const cents = Number(outcome.cents ?? 0);
       await audit(ctx, {
         action: 'support.refund-switched-to-credit',
@@ -1024,10 +1057,11 @@ export async function creditInstead(
           })
         : null;
       const merged: repo.Outcome = { ...outcome, version: await caseVersion(ctx, parsed.caseId) };
-      return { outcome: merged, saved, pool: notice?.pool ?? null };
+      return { outcome: merged, saved, pool: notice?.pool ?? null, burst };
     }),
   );
   if (done.outcome.outcome !== 'ok') throw staffRefusal(done.outcome, clock);
+  alertMoneyBurst(actor, done.burst);
   await announce(parsed.caseId, [
     ...(done.saved ? [{ kind: 'saved-notice' as const, saved: done.saved }] : []),
     ...(done.pool === 'REAL'
@@ -1060,13 +1094,14 @@ export async function removeCredit(
   await staff({ support: ['remove-credit'] });
   const steppedUp = await ensureStepUp(actor, parsed.stepUp, now);
   const done = await runAs(actor, async (ctx) => {
+    const burst = await moneyStop(ctx, actor, now);
     const outcome = await repo.removeStoreCredit(
       ctx,
       parsed.couponId,
       parsed.reason,
       parsed.message ?? null,
     );
-    if (outcome.outcome !== 'done') return { outcome, saved: null };
+    if (outcome.outcome !== 'done') return { outcome, saved: null, burst };
     const cents = Number(outcome.cents ?? 0);
     await audit(ctx, {
       action: 'support.credit-removed',
@@ -1087,7 +1122,7 @@ export async function removeCredit(
           link: '/account/credit',
         })
       : null;
-    return { outcome, saved };
+    return { outcome, saved, burst };
   });
   if (done.outcome.outcome === 'not-removable') {
     const state = outcomeText(done.outcome.state, 'used');
@@ -1102,6 +1137,7 @@ export async function removeCredit(
     throw new AppError('CREDIT_NOT_REMOVABLE', words, 409, { details: { state } });
   }
   if (done.outcome.outcome !== 'done') throw notFound('That credit');
+  alertMoneyBurst(actor, done.burst);
   if (done.saved) await runSupportEffects([{ kind: 'saved-notice', saved: done.saved }]);
   return { couponId: parsed.couponId };
 }
@@ -1483,21 +1519,7 @@ export async function refundFromOrder(
   const message = [preset, parsed.message?.text].filter(Boolean).join(' ') || null;
   const done = await withFreshCode((code) =>
     runAs(actor, async (ctx) => {
-      const burst = await repo.countMoneyActions(
-        ctx,
-        actor.userId,
-        new Date(now.getTime() - 60 * MINUTE),
-      );
-      if (burst + 1 >= SUPPORT_LIMITS.moneyStopAt) {
-        throw new AppError(
-          'LIMIT_REACHED',
-          "You've approved 60 refunds this hour. Ask an admin to take over.",
-          409,
-          {
-            details: { which: 'money-hourly' },
-          },
-        );
-      }
+      const burst = await moneyStop(ctx, actor, now);
       const ends = await repo.creditEndsAt(ctx, timings.creditMonths);
       const outcome = await repo.createStaffRefund(
         ctx,
@@ -1541,7 +1563,7 @@ export async function refundFromOrder(
           ],
         },
       );
-      if (outcome.outcome !== 'decided') return { outcome, saved: null, ends };
+      if (outcome.outcome !== 'decided') return { outcome, saved: null, ends, burst };
       const caseId = repo.outcomeText(outcome.caseId);
       await audit(ctx, {
         action: 'support.refund-approved',
@@ -1563,10 +1585,11 @@ export async function refundFromOrder(
         link: `/orders/${order.id}/help`,
         order: { orderId: order.id, orderNumber: order.number, status: 'help' },
       });
-      return { outcome, saved, ends };
+      return { outcome, saved, ends, burst };
     }),
   );
   const outcome = done.outcome;
+  if (outcome.outcome === 'decided') alertMoneyBurst(actor, done.burst);
   if (outcome.outcome !== 'decided' && outcome.outcome !== 'replayed')
     throw staffRefusal(outcome, clock);
   const caseId = repo.outcomeText(outcome.caseId);
@@ -1619,9 +1642,12 @@ export async function retryAutoRefund(
     throw unavailable();
   }
   const steppedUp = await ensureStepUp(actor, parsed.stepUp, now);
+  let autoBurst: number | null = null;
   const outcome = await runAs(actor, async (ctx) => {
+    const burst = await moneyStop(ctx, actor, now);
     const out = await repo.retryAutoRefund(ctx, order.id, parsed.orderVersion, remaining);
     if (out.outcome === 'done') {
+      autoBurst = burst;
       await audit(ctx, {
         action: 'support.refund-retried',
         targetType: 'order',
@@ -1641,6 +1667,7 @@ export async function retryAutoRefund(
       details: { why: 'no-refund' },
     });
   }
+  if (autoBurst !== null) alertMoneyBurst(actor, autoBurst);
   const refundPaymentId = repo.outcomeText(outcome.refundPaymentId);
   await runSupportEffects([{ kind: 'refund', refundPaymentId, orderId: order.id }]);
   return { orderId: order.id, refundPaymentId };

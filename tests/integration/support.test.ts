@@ -216,6 +216,35 @@ async function linesOf(caseId: string) {
   });
 }
 
+/** A card refund on the whole order (`cents`) that Stripe refuses at once. */
+async function failedCardRefund() {
+  const order = await deliveredOrder(priya.userId, { card: true });
+  await call(priya, () =>
+    actions.requestHelpAction({
+      kind: 'never-arrived',
+      orderId: order.id,
+      idempotencyKey: uuid(),
+    }),
+  );
+  const found = await caseOf(order.id);
+  const [whole] = await linesOf(found.id);
+  await call(morgan, () =>
+    staffActions.decideRefundAction({
+      caseId: found.id,
+      caseVersion: found.version,
+      idempotencyKey: uuid(),
+      expectedRefundableCents: 5897,
+      lines: [{ lineId: whole!.id, choice: 'all' }],
+    }),
+  );
+  const [row] = await migrator.refundPayment.findMany({ where: { orderId: order.id } });
+  fake.refundBehaviour = 'fail-now';
+  await refunds.processCaseRefund(row!.id);
+  fake.refundBehaviour = 'succeed';
+  expect((await caseOf(order.id)).moneyState).toBe('failed');
+  return { order, caseId: found.id, cents: row!.amountCents };
+}
+
 beforeAll(async () => {
   migrator = new PrismaClient({
     adapter: new PrismaPg({ connectionString: inject('migratorUrl') }),
@@ -533,6 +562,7 @@ describe('deciding a refund (A73, M2, M3, M5)', () => {
       status: 'failed',
       refundPaymentId: row!.id,
       failureCode: 'expired_or_canceled_card',
+      paymentIntentId: fake.refunds[0]!.paymentIntentId,
     });
     expect((await caseOf(order.id)).moneyState).toBe('failed');
     expect(
@@ -569,6 +599,93 @@ describe('deciding a refund (A73, M2, M3, M5)', () => {
     ).toBe(1390);
     const after = await orders.getOrderView(priya.actor, order.id);
     expect(after?.progress.help?.request?.state).toBe('creditInstead');
+    // Gate S1 (b): the card refund is never sent as well once credit was given instead.
+    const credited = await caseOf(order.id);
+    const retriedAfter = await call(morgan, () =>
+      staffActions.retryRefundAction({ caseId: found.id, caseVersion: credited.version }),
+    );
+    expect(retriedAfter?.serverError).toMatchObject({
+      code: 'HELP_NOT_OFFERED',
+      details: { why: 'credit-given' },
+    });
+    expect(await migrator.refundPayment.count({ where: { caseId: found.id } })).toBe(2);
+  });
+
+  it('refuses credit instead once the failed amount went back another way (gate S1)', async () => {
+    const { order, caseId, cents } = await failedCardRefund();
+    expect(cents).toBe(5897);
+    // The whole $58.97 goes back from the order page while the case shows "Refund failed".
+    const phone = await call(daniel, () =>
+      staffActions.refundFromOrderAction({
+        orderId: order.id,
+        idempotencyKey: uuid(),
+        expectedRefundableCents: 5897,
+        lines: [
+          { orderItemId: order.gimbap, count: 2, problem: 'missing', choice: 'all' },
+          { orderItemId: order.padThai, count: 1, problem: 'missing', choice: 'all' },
+        ],
+        added: [
+          { kind: 'delivery-fee', cents: 264, reason: 'late' },
+          { kind: 'tip', cents: 500, reason: 'courier' },
+        ],
+        staffNote: 'Customer called; refunded the order by phone.',
+      }),
+    );
+    expect(phone?.serverError).toBeUndefined();
+    const failed = await migrator.supportCase.findUniqueOrThrow({
+      where: { id: caseId },
+      select: { version: true },
+    });
+    const instead = await call(morgan, () =>
+      staffActions.creditInsteadAction({ caseId, caseVersion: failed.version }),
+    );
+    expect(instead?.serverError).toMatchObject({
+      code: 'MONEY_CHANGED',
+      details: { refundableNowCents: 0 },
+    });
+    expect(await migrator.coupon.count({ where: { refundCaseId: caseId } })).toBe(0);
+  });
+
+  it('refuses credit instead on a disputed payment (gate S1, T15)', async () => {
+    const { order, caseId } = await failedCardRefund();
+    await migrator.order.update({ where: { id: order.id }, data: { disputeStatus: 'OPEN' } });
+    const failed = await migrator.supportCase.findUniqueOrThrow({
+      where: { id: caseId },
+      select: { version: true },
+    });
+    const instead = await call(morgan, () =>
+      staffActions.creditInsteadAction({ caseId, caseVersion: failed.version }),
+    );
+    expect(instead?.serverError?.code).toBe('ORDER_DISPUTED');
+    expect(await migrator.coupon.count({ where: { refundCaseId: caseId } })).toBe(0);
+  });
+
+  it("settles a refund event only for the order's own payment (gate S6)", async () => {
+    const { order, caseId } = await failedCardRefund();
+    const retried = await call(morgan, async () =>
+      staffActions.retryRefundAction({
+        caseId,
+        caseVersion: (await caseOf(order.id)).version,
+      }),
+    );
+    expect(retried?.serverError).toBeUndefined();
+    const payment = await migrator.refundPayment.findFirstOrThrow({
+      where: { caseId, status: 'PENDING' },
+      select: { id: true, status: true },
+    });
+    expect(payment.status).toBe('PENDING');
+    expect(
+      await refunds.applyRefundObject({
+        id: 're_handmade_1',
+        status: 'failed',
+        refundPaymentId: payment.id,
+        failureCode: 'expired_or_canceled_card',
+        paymentIntentId: 'pi_someone_else_1',
+      }),
+    ).toBe('unknown-order');
+    expect(
+      (await migrator.refundPayment.findUniqueOrThrow({ where: { id: payment.id } })).status,
+    ).toBe('PENDING');
   });
 
   it('keeps SUPPORT under $100.00, asks for a code when stale, and refuses the kitchen and the demo admin', async () => {
@@ -861,6 +978,13 @@ describe('disputes, order help and couriers (M8, A75, A79)', () => {
     );
     const hidden = masked?.data?.rows.find((candidate) => candidate.orderId === order.id);
     expect(hidden).toMatchObject({ masked: true, askedWords: null });
+    // Gate S3 (A83.1): kind, status, due and order number only.
+    expect(hidden).toMatchObject({
+      reasonsWords: 'Refund',
+      urgent: false,
+      photoCount: 0,
+      flags: [],
+    });
     expect(hidden?.fromWords).toMatch(/•••/);
     expect(
       (await call(alex, () => staffActions.supportQueueAction(supportQueueInput.parse({}))))
@@ -893,6 +1017,72 @@ describe('refunds from the order page (A76, M2.3, A77.2)', () => {
     const total = await migrator.order.findUniqueOrThrow({ where: { id: order.id } });
     expect(total.creditedCents + total.refundedCents).toBeLessThanOrEqual(total.totalCents);
     expect(total.creditedCents).toBe(4 * 1390);
+  });
+
+  it('stops retry, credit instead, removing credit and retrying an automatic refund at the 61st money action (gate S4, A82.4)', async () => {
+    const busy = await staffMember(migrator, 'admin', { name: 'Busy Admin' });
+    const { order, caseId } = await failedCardRefund();
+    const credit = await migrator.coupon.create({
+      data: {
+        id: uuid(),
+        code: `CREDIT-BUSY-${String(counter).padStart(4, '7').replaceAll(/[01]/g, '7')}-WXYZ`,
+        description: 'Store credit',
+        type: 'FIXED',
+        value: 500,
+        usageLimit: 1,
+        perUserLimit: 1,
+        ownerUserId: maya.userId,
+        isStoreCredit: true,
+        endsAt: new Date(Date.now() + 300 * 86_400_000),
+      },
+      select: { id: true },
+    });
+    await migrator.auditLog.createMany({
+      data: Array.from({ length: 60 }, () => ({
+        actorId: busy.userId,
+        actorRole: 'admin',
+        action: 'support.refund-approved',
+        targetType: 'support_case',
+        targetId: caseId,
+      })),
+    });
+    const version = async () =>
+      (await migrator.supportCase.findUniqueOrThrow({ where: { id: caseId } })).version;
+    const stopped = { code: 'LIMIT_REACHED', details: { which: 'money-hourly' } };
+    expect(
+      (
+        await call(busy, async () =>
+          staffActions.retryRefundAction({ caseId, caseVersion: await version() }),
+        )
+      )?.serverError,
+    ).toMatchObject(stopped);
+    expect(
+      (
+        await call(busy, async () =>
+          staffActions.creditInsteadAction({ caseId, caseVersion: await version() }),
+        )
+      )?.serverError,
+    ).toMatchObject(stopped);
+    expect(
+      (
+        await call(busy, () =>
+          staffActions.removeCreditAction({ couponId: credit.id, reason: 'given-by-mistake' }),
+        )
+      )?.serverError,
+    ).toMatchObject(stopped);
+    const { version: orderVersion } = await migrator.order.findUniqueOrThrow({
+      where: { id: order.id },
+      select: { version: true },
+    });
+    expect(
+      (
+        await call(busy, () =>
+          staffActions.retryAutoRefundAction({ orderId: order.id, orderVersion }),
+        )
+      )?.serverError,
+    ).toMatchObject(stopped);
+    expect(await migrator.refundPayment.count({ where: { caseId } })).toBe(1);
+    expect(await migrator.coupon.count({ where: { refundCaseId: caseId } })).toBe(0);
   });
 
   it('refuses a phone refund while the customer has a request open (A76.3)', async () => {

@@ -741,14 +741,22 @@ export async function withdrawHelp(
 
 // ------------------------------------------------------------------ the view (S1, S3)
 
-async function photoLinks(
-  ctx: DbContext,
-  photos: readonly { uploadId: string | null; deletedAt: Date | null }[],
-): Promise<Map<string, PhotoLink>> {
+type PhotoRef = { uploadId: string | null; deletedAt: Date | null };
+type OwnUpload = Awaited<ReturnType<typeof repo.findOwnUploads>>[number];
+
+/** The caller's own uploads behind these photos, read in the transaction. */
+async function photoUploads(ctx: DbContext, photos: readonly PhotoRef[]): Promise<OwnUpload[]> {
   const ids = photos.flatMap((photo) =>
     photo.uploadId && !photo.deletedAt ? [photo.uploadId] : [],
   );
-  const uploads = ids.length > 0 ? await repo.findOwnUploads(ctx, ids) : [];
+  return ids.length > 0 ? repo.findOwnUploads(ctx, ids) : [];
+}
+
+/** Short links for the photos, signed after the transaction (signing reads nothing). */
+async function photoLinks(
+  photos: readonly PhotoRef[],
+  uploads: readonly OwnUpload[],
+): Promise<Map<string, PhotoLink>> {
   const entries = await Promise.all(
     photos.flatMap((photo) => {
       const { uploadId } = photo;
@@ -981,12 +989,14 @@ export async function getOrderHelpView(
     const cases = await repo.findCustomerCases(ctx, orderId);
     const report = await repo.findOwnReport(ctx, orderId);
     const reportPhotos = report ? await repo.findOwnReportPhotos(ctx, report.caseId) : [];
-    const links = await photoLinks(ctx, [...cases.flatMap((row) => row.photos), ...reportPhotos]);
-    return { order, figures, cases, report, reportPhotos, links };
+    const photos = [...cases.flatMap((row) => row.photos), ...reportPhotos];
+    const uploads = await photoUploads(ctx, photos);
+    return { order, figures, cases, report, reportPhotos, photos, uploads };
   });
   if (!loaded) return null;
   const courier = await runAsSystem('help courier', (ctx) => repo.findCourierOf(ctx, orderId));
-  const { order, figures, cases, report, reportPhotos, links } = loaded;
+  const { order, figures, cases, report, reportPhotos } = loaded;
+  const links = await photoLinks(loaded.photos, loaded.uploads);
   const refundCases = cases.filter((row) => row.kind === 'REFUND');
   const own = refundCases.findLast((row) => row.filedBy === 'customer');
   const requestRow = own ?? refundCases.at(-1) ?? null;

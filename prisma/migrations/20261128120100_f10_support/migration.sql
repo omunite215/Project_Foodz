@@ -311,7 +311,7 @@ CREATE TABLE "partner_incidents" (
   CONSTRAINT "partner_incidents_stage" CHECK ("stage" IN ('pickup', 'deliver', 'history')),
   CONSTRAINT "partner_incidents_note" CHECK ("note" IS NULL OR char_length("note") <= 500)
 );
-CREATE UNIQUE INDEX "partner_incidents_delivery_kind_key" ON "partner_incidents"("delivery_id", "kind");
+CREATE UNIQUE INDEX "partner_incidents_delivery_kind_partner_key" ON "partner_incidents"("delivery_id", "kind", "partner_id");
 CREATE INDEX "partner_incidents_partner_idx" ON "partner_incidents"("partner_id", "created_at");
 ALTER TABLE "partner_incidents" ADD CONSTRAINT "partner_incidents_case_id_fkey"
   FOREIGN KEY ("case_id") REFERENCES "support_cases"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -944,7 +944,8 @@ DECLARE
   made uuid;
   me_partner uuid := app_partner_id();
 BEGIN
-  SELECT * INTO inc FROM partner_incidents WHERE delivery_id = d.id AND kind = k FOR UPDATE;
+  -- Gate S5: a report is the reporting courier's own; another courier on the same delivery files his.
+  SELECT * INTO inc FROM partner_incidents WHERE delivery_id = d.id AND kind = k AND partner_id = me_partner FOR UPDATE;
   IF FOUND THEN
     IF inc.details_at IS NULL AND (details IS NOT NULL OR coalesce(cardinality(upload_ids), 0) > 0)
       AND (SELECT status FROM support_cases WHERE id = inc.case_id) IN ('SENT', 'IN_REVIEW') THEN
@@ -1437,6 +1438,11 @@ BEGIN
   IF NOT FOUND OR last.status <> 'FAILED' OR EXISTS (SELECT 1 FROM refund_payments WHERE case_id = c AND status <> 'FAILED') THEN
     RETURN app_case_changed(c);
   END IF;
+  -- Gate S1: once credit was given instead, the card refund is never sent as well.
+  IF (SELECT money_state FROM support_cases WHERE id = c) = 'credit-instead'
+    OR EXISTS (SELECT 1 FROM coupons WHERE refund_case_id = c) THEN
+    RETURN jsonb_build_object('outcome', 'credit-given');
+  END IF;
   IF (SELECT dispute_status FROM orders WHERE id = last.order_id) IN ('OPEN', 'LOST') THEN
     RETURN jsonb_build_object('outcome', 'disputed');
   END IF;
@@ -1452,8 +1458,10 @@ BEGIN
 END
 $$;
 
--- A77.1: "Give credit instead" for the amount the card couldn't take.
-CREATE OR REPLACE FUNCTION app_credit_instead(c uuid, expected integer, credit_code text, ends timestamp(3)) RETURNS jsonb
+-- A77.1: "Give credit instead" for the amount the card couldn't take. `paid` and `external` come
+-- from the app's live read, as for a decision: the failed amount may have gone back another way since.
+CREATE OR REPLACE FUNCTION app_credit_instead(c uuid, expected integer, credit_code text, ends timestamp(3),
+  paid integer, external integer) RETURNS jsonb
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
   AS $$
 DECLARE
@@ -1471,6 +1479,12 @@ BEGIN
   IF NOT FOUND OR last.status <> 'FAILED' OR EXISTS (SELECT 1 FROM refund_payments WHERE case_id = c AND status <> 'FAILED')
     OR EXISTS (SELECT 1 FROM coupons WHERE refund_case_id = c) THEN
     RETURN app_case_changed(c);
+  END IF;
+  IF (SELECT dispute_status FROM orders WHERE id = s.order_id) IN ('OPEN', 'LOST') THEN
+    RETURN jsonb_build_object('outcome', 'disputed');
+  END IF;
+  IF last.amount_cents > app_order_refundable(s.order_id, paid, external) THEN
+    RETURN jsonb_build_object('outcome', 'money-changed', 'refundableNowCents', app_order_refundable(s.order_id, paid, external));
   END IF;
   coupon := app_issue_store_credit(c, s.customer_id, last.amount_cents, credit_code, ends, s.order_id, NULL, NULL, s.pool);
   UPDATE orders SET credited_cents = credited_cents + last.amount_cents WHERE id = s.order_id;
@@ -2238,7 +2252,7 @@ REVOKE ALL ON FUNCTION app_is_case_staff(), app_staff_sees_pool(text), app_calle
   app_ask_customer(uuid, integer, text, boolean, boolean, integer), app_reply_case(uuid, integer, text, boolean, integer),
   app_add_case_note(uuid, text), app_apply_refund_decision(uuid, uuid, jsonb, text), app_decide_refund(uuid, uuid, integer, jsonb),
   app_create_staff_refund(uuid, uuid, jsonb, jsonb), app_retry_case_refund(uuid, integer, integer, integer),
-  app_credit_instead(uuid, integer, text, timestamp(3)), app_retry_auto_refund(uuid, integer, integer),
+  app_credit_instead(uuid, integer, text, timestamp(3), integer, integer), app_retry_auto_refund(uuid, integer, integer),
   app_remove_store_credit(uuid, text, text), app_issue_credit_leftover(uuid, text),
   app_decide_courier_report(uuid, uuid, integer, jsonb), app_close_incident(uuid, uuid, integer, jsonb),
   app_answer_order_help(uuid, integer, jsonb), app_settle_refund_payment(uuid, text, text, text),
@@ -2263,7 +2277,7 @@ BEGIN
       app_mark_needs_admin(uuid, integer), app_ask_customer(uuid, integer, text, boolean, boolean, integer),
       app_reply_case(uuid, integer, text, boolean, integer), app_add_case_note(uuid, text),
       app_decide_refund(uuid, uuid, integer, jsonb), app_create_staff_refund(uuid, uuid, jsonb, jsonb),
-      app_retry_case_refund(uuid, integer, integer, integer), app_credit_instead(uuid, integer, text, timestamp(3)),
+      app_retry_case_refund(uuid, integer, integer, integer), app_credit_instead(uuid, integer, text, timestamp(3), integer, integer),
       app_retry_auto_refund(uuid, integer, integer), app_remove_store_credit(uuid, text, text),
       app_issue_credit_leftover(uuid, text), app_decide_courier_report(uuid, uuid, integer, jsonb),
       app_close_incident(uuid, uuid, integer, jsonb), app_answer_order_help(uuid, integer, jsonb),

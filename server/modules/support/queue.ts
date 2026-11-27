@@ -121,6 +121,8 @@ function toRow(
 ): QueueRow {
   const kind = asKind(row.kind);
   const courierName = row.courier_name;
+  // A83.1 (gate S3): a real case shows the demo admin its kind, status, due and order number only.
+  const masked = row.masked;
   const fromWords =
     kind === 'FROM_COURIER' || kind === 'ABOUT_COURIER'
       ? (courierName ?? 'Courier')
@@ -130,20 +132,24 @@ function toRow(
     number: Number(row.number),
     kind,
     status: asStatus(row.status),
-    reasonsWords: reasonsWords(kind, row.reasons, row.masked ? null : courierName),
-    urgent: row.urgent,
+    reasonsWords: masked
+      ? reasonsWords(kind, [], null)
+      : reasonsWords(kind, row.reasons, courierName),
+    urgent: masked ? false : row.urgent,
     due: dueOf(row, clock),
     orderId: row.order_id,
     orderNumber: row.order_number,
     fromWords,
-    askedWords: row.masked ? null : askedWords(row.asked_cents, row.paid_with),
-    photoCount: row.photo_count,
-    flags: [
-      ...(row.customer_id ? (flags.customers.get(row.customer_id) ?? []) : []),
-      ...(row.courier_id && flags.couriers.has(row.courier_id)
-        ? (['courier-flagged'] as const)
-        : []),
-    ],
+    askedWords: masked ? null : askedWords(row.asked_cents, row.paid_with),
+    photoCount: masked ? 0 : row.photo_count,
+    flags: masked
+      ? []
+      : [
+          ...(row.customer_id ? (flags.customers.get(row.customer_id) ?? []) : []),
+          ...(row.courier_id && flags.couriers.has(row.courier_id)
+            ? (['courier-flagged'] as const)
+            : []),
+        ],
     holder: row.holder_name
       ? {
           name: row.holder_name,
@@ -154,7 +160,7 @@ function toRow(
     needsAdmin: Boolean(row.needs_admin),
     customerReplied: row.customer_replied_at !== null && row.status !== 'NEEDS_INFO',
     refundFailed:
-      row.money_state === 'failed' && row.refund_cents !== null
+      !masked && row.money_state === 'failed' && row.refund_cents !== null
         ? { cents: row.refund_cents }
         : null,
     sentAt: row.sent_at.toISOString(),
@@ -311,7 +317,7 @@ export async function getCase(actor: UserActor, input: unknown, now = new Date()
     number: Number(directory.number),
     kind,
     status: asStatus(directory.status),
-    urgent: directory.urgent,
+    urgent: directory.masked ? false : directory.urgent,
     due: dueOf(directory, clock),
     holder: directory.holder_name
       ? {

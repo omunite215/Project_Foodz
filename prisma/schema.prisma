@@ -1190,7 +1190,7 @@ model PartnerIncident {
   delivery    Delivery        @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
   order       Order           @relation(fields: [orderId], references: [id], onDelete: Restrict)
 
-  @@unique([deliveryId, kind])
+  @@unique([deliveryId, kind, partnerId], map: "partner_incidents_delivery_kind_partner_key")
   @@index([partnerId, createdAt])
   @@map("partner_incidents")
 }

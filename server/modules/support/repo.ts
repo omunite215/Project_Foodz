@@ -517,10 +517,12 @@ export async function creditInstead(
   version: number,
   code: string,
   endsAt: Date,
+  paid: number,
+  external: number,
 ) {
   return outcomeOf(
     await db(ctx).$queryRaw`SELECT app_credit_instead(${caseId}::uuid, ${version}::integer, ${code},
-      ${endsAt}::timestamp(3)) AS result`,
+      ${endsAt}::timestamp(3), ${paid}::integer, ${external}::integer) AS result`,
   );
 }
 

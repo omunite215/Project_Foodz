@@ -180,6 +180,7 @@ export async function handleStripeWebhook(
           status: refund.data.status ?? 'pending',
           refundPaymentId: refund.data.metadata.refundPaymentId ?? null,
           failureCode: refund.data.failure_reason ?? null,
+          paymentIntentId: refund.data.payment_intent ?? null,
         },
         event,
       );
