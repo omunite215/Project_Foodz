@@ -564,7 +564,19 @@ export type StaffTimelineType =
   | 'dispute-opened'
   | 'dispute-closed'
   | 'sold-out'
-  | 'courier';
+  | 'courier'
+  | 'support';
+
+/** F10 (Q7.2): the support events on an order's timeline. */
+export const SUPPORT_ORDER_EVENTS = [
+  'help-requested',
+  'refund-approved',
+  'refund-rejected',
+  'credit-issued',
+  'refund-failed',
+  'credit-used',
+] as const;
+export type SupportOrderEvent = (typeof SUPPORT_ORDER_EVENTS)[number];
 
 interface TimelineBase {
   id: string;
@@ -610,6 +622,19 @@ export type StaffTimelineEntry = TimelineBase &
      * F7 (design 2.5): a courier milestone. `words` is the sentence to show; the courier's full
      * name is masked for the demo admin when a real person; `note` is staff-only.
      */
+    /**
+     * F10 (Q7.2): a request, its decision and its money; never for the kitchen. `to` is where an
+     * approved refund went (card, credit, credit-instead, sample); `reason` a rejection's words.
+     */
+    | {
+        type: 'support';
+        event: SupportOrderEvent;
+        cents: number | null;
+        to: string | null;
+        caseNumber: number | null;
+        reason: string | null;
+        sourceOrderNumber: string | null;
+      }
     | {
         type: 'courier';
         event: CourierMilestone;

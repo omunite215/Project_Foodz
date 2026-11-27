@@ -27,6 +27,7 @@ import {
 import {
   CATEGORY_WORDS,
   INCIDENT_WORDS,
+  REJECT_WORDS,
   askedWords,
   codeLast4,
   dueWords,
@@ -519,6 +520,44 @@ export async function getPartnerReports(actor: UserActor, input: unknown) {
         })),
     };
   });
+}
+
+export interface TimelineCase {
+  number: number;
+  /** A rejection's reason words (or the staff's own message for "other"). */
+  reason: string | null;
+  /** Who decided: a staff name and role, or "Foodz demo support". */
+  decidedBy: { name: string; role: string } | null;
+}
+
+/**
+ * F10 (Q7.2): what the staff timeline names for the cases its entries point at. The caller's
+ * own reading rights apply: a case it can't read is left out.
+ */
+export async function timelineCases(
+  actor: UserActor,
+  caseIds: readonly string[],
+): Promise<Map<string, TimelineCase>> {
+  if (caseIds.length === 0) return new Map();
+  const rows = await runAs(actor, (ctx) => repo.findTimelineCases(ctx, [...new Set(caseIds)]));
+  return new Map(
+    rows.map((row) => {
+      const code = row.decision?.reasonCode ?? null;
+      const reason =
+        code === 'other'
+          ? (row.decision?.message ?? null)
+          : code
+            ? (Object.entries(REJECT_WORDS).find(([key]) => key === code)?.[1] ?? null)
+            : null;
+      const staff = row.decision?.staff;
+      const decidedBy = staff
+        ? { name: staff.staffName, role: staff.staffRole }
+        : row.decision?.byKind === 'demo-bot'
+          ? { name: 'Foodz demo support', role: 'support' }
+          : null;
+      return [row.id, { number: Number(row.number), reason, decidedBy }];
+    }),
+  );
 }
 
 /** F5's order detail, Support section (A76, A77.2, A78.1): cases, credit and what may be done. */

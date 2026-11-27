@@ -21,7 +21,7 @@ import type { OrderEffect } from '@/server/modules/orders/effects';
 import { readyLateMinutes } from '@/server/modules/orders/progress';
 import { staffOrderFeedbackIn } from '@/server/modules/ratings/service';
 import { passStepUp, stepUpFreshUntilFor } from '@/server/modules/staff/service';
-import { getOrderSupport } from '@/server/modules/support/queue';
+import { getOrderSupport, timelineCases } from '@/server/modules/support/queue';
 import { STEP_UP_WINDOW_MS } from '@/server/modules/staff/schema';
 import { isRealtimeConfigured } from '@/server/realtime/config';
 import { type BoardEffect, runBoardEffects } from './effects';
@@ -407,6 +407,20 @@ export async function getStaffOrderDetail(
         : [];
     }),
   );
+  // F10 (Q7.2): the cases the timeline points at, for support and admin only.
+  const caseIds =
+    viewer.role === 'support' || viewer.role === 'admin'
+      ? found.events.flatMap((event) => {
+          const data = event.data;
+          return data &&
+            typeof data === 'object' &&
+            'caseId' in data &&
+            typeof data.caseId === 'string'
+            ? [data.caseId]
+            : [];
+        })
+      : [];
+  const cases = await timelineCases(actor, caseIds);
   const detail = toDetail(
     viewer,
     found.order,
@@ -416,6 +430,7 @@ export async function getStaffOrderDetail(
     fresh,
     now,
     names,
+    cases,
   );
   // F9 (A65): feedback for SUPPORT and ADMIN only; the kitchen's shape never carries it.
   const feedback =

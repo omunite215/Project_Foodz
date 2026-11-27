@@ -80,7 +80,11 @@ function receipt(order: OrderView, options: OrderEmailOptions, late: boolean): E
   ];
   if (breakdown.promo && breakdown.promo.foodDiscountCents > 0) {
     rows.push({
-      label: `Promo ${breakdown.promo.code}`,
+      label: breakdown.promo.credit
+        ? breakdown.promo.credit.sourceOrderNumber
+          ? `Store credit (from order ${breakdown.promo.credit.sourceOrderNumber})`
+          : 'Store credit'
+        : `Promo ${breakdown.promo.code}`,
       value: `−${formatPrice(breakdown.promo.foodDiscountCents)}`,
       credit: true,
     });

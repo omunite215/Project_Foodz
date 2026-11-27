@@ -691,6 +691,19 @@ async function placeOrderOnce(
         actorId: actor.userId,
         data: { actor: 'customer', method: 'cash' },
       });
+      // F10 (Q7.2): a cash order spends its store credit when it is placed.
+      if (promo?.credit) {
+        await addEvent(ctx, {
+          orderId: order.id,
+          type: 'credit-used',
+          actorId: actor.userId,
+          data: {
+            actor: 'customer',
+            cents: promo.amountCents,
+            sourceOrderNumber: promo.credit.sourceOrderNumber,
+          },
+        });
+      }
     }
     if (input.savePhone && customer.phone !== phone.e164) {
       await updateCustomerPhone(ctx, actor.userId, phone.e164);

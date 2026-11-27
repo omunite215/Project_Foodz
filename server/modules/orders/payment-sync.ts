@@ -83,7 +83,26 @@ async function startStep(
 
 async function redeemCode(ctx: DbContext, orderId: string) {
   const redemption = await findRedemption(ctx, orderId);
-  if (redemption?.status === 'RESERVED') await setRedemptionStatus(ctx, orderId, 'REDEEMED');
+  if (redemption?.status !== 'RESERVED') return;
+  await setRedemptionStatus(ctx, orderId, 'REDEEMED');
+  await noteCreditUse(ctx, orderId, redemption);
+}
+
+/** F10 (Q7.2): the order that spends a store credit says so on its timeline (staff and her). */
+async function noteCreditUse(
+  ctx: DbContext,
+  orderId: string,
+  redemption: NonNullable<Awaited<ReturnType<typeof findRedemption>>>,
+) {
+  if (!redemption.coupon.isStoreCredit) return;
+  await addEvent(ctx, {
+    orderId,
+    type: 'credit-used',
+    data: {
+      cents: redemption.discountCents,
+      sourceOrderNumber: redemption.coupon.sourceOrder?.number ?? null,
+    },
+  });
 }
 
 async function releaseCode(ctx: DbContext, orderId: string) {
@@ -124,7 +143,10 @@ async function honourCode(ctx: DbContext, orderId: string) {
       logger.warn({ orderId }, 'late payment kept its code past the usage limit');
     }
   }
-  if (redemption.status !== 'REDEEMED') await setRedemptionStatus(ctx, orderId, 'REDEEMED');
+  if (redemption.status !== 'REDEEMED') {
+    await setRedemptionStatus(ctx, orderId, 'REDEEMED');
+    await noteCreditUse(ctx, orderId, redemption);
+  }
 }
 
 // ------------------------------------------------------------------ PaymentIntents

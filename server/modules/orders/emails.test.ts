@@ -404,3 +404,25 @@ describe('a cancellation by the store (F5 S5.5, S5.7, B24)', () => {
     });
   });
 });
+
+describe('a store credit on the receipt (F10 M6)', () => {
+  it('names the order the credit came from and never a code', () => {
+    const email = renderOrderEmail(
+      'receipt',
+      order({
+        breakdown: {
+          ...order().breakdown,
+          promo: {
+            code: '',
+            foodDiscountCents: 2567,
+            freeDelivery: false,
+            credit: { sourceOrderNumber: '1042' },
+          },
+        },
+      }),
+      options,
+    );
+    expect(email.text).toContain('Store credit (from order 1042): −$25.67');
+    expect(email.text).not.toContain('CREDIT-');
+  });
+});

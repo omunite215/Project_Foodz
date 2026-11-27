@@ -1245,6 +1245,25 @@ export async function findSupportExport(ctx: DbContext, userId: string) {
   return { cases, reports };
 }
 
+/** The cases an order's F10 timeline entries point at: number and the refund decision's who and why. */
+export function findTimelineCases(ctx: DbContext, caseIds: readonly string[]) {
+  return db(ctx).supportCase.findMany({
+    where: { id: { in: [...caseIds] } },
+    select: {
+      id: true,
+      number: true,
+      decision: {
+        select: {
+          reasonCode: true,
+          message: true,
+          byKind: true,
+          staff: { select: { staffName: true, staffRole: true } },
+        },
+      },
+    },
+  });
+}
+
 export async function findOrderSupport(ctx: DbContext, orderId: string) {
   const order = await db(ctx).order.findUnique({
     where: { id: orderId },

@@ -32,6 +32,7 @@ import {
   type OrderChangedDetails,
   type RefundState,
   REFUSE_REASONS,
+  SUPPORT_ORDER_EVENTS,
   type StaffOrderDetail,
   type StaffTimelineEntry,
   type TimelineActor,
@@ -416,12 +417,20 @@ const dishTitles = (lines: readonly LineFacts[], lineIds: readonly string[]) => 
 const stringList = (value: unknown) =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
 
+/** F10: what the timeline names for a case (number, who decided, a rejection's words). */
+export interface SupportCaseFacts {
+  number: number;
+  reason: string | null;
+  decidedBy: { name: string; role: string } | null;
+}
+
 export function timelineOf(
   viewer: Viewer,
   order: OrderFacts,
   lines: readonly LineFacts[],
   events: readonly EventFacts[],
   courierNames: ReadonlyMap<string, string> = new Map(),
+  supportCases: ReadonlyMap<string, SupportCaseFacts> = new Map(),
 ): StaffTimelineEntry[] {
   const kitchen = isKitchenView(viewer.role);
   const label = cardLabelOf(order);
@@ -539,6 +548,33 @@ export function timelineOf(
       case 'sold-out':
         return [{ ...base, type: 'sold-out', dishes: stringList(data.dishes) }];
       default: {
+        const supportEvent = SUPPORT_ORDER_EVENTS.find((name) => name === event.type);
+        if (supportEvent) {
+          // F10 (Q7.2): KITCHEN sees no support entry.
+          if (kitchen) return [];
+          const found = supportCases.get(text(data.caseId) ?? '');
+          const decider = found?.decidedBy;
+          const role = decider ? oneOf(STAFF_ROLES, decider.role) : undefined;
+          const decided = supportEvent === 'refund-approved' || supportEvent === 'refund-rejected';
+          return [
+            {
+              ...base,
+              by:
+                supportEvent === 'help-requested'
+                  ? { kind: 'customer' }
+                  : decided && decider && role
+                    ? { kind: 'staff', name: decider.name, role }
+                    : base.by,
+              type: 'support',
+              event: supportEvent,
+              cents: count(data.cents),
+              to: text(data.to),
+              caseNumber: found?.number ?? null,
+              reason: supportEvent === 'refund-rejected' ? (found?.reason ?? null) : null,
+              sourceOrderNumber: text(data.sourceOrderNumber),
+            },
+          ];
+        }
         // F7 (design 2.5): courier milestones, named from the caller's (masked) name map.
         const milestone: CourierMilestone | undefined =
           COURIER_MILESTONES.find((name) => `courier-${name}` === event.type) ??
@@ -698,6 +734,7 @@ export function toDetail(
   stepUpFreshUntil: Date | null,
   now: Date,
   courierNames: ReadonlyMap<string, string> = new Map(),
+  supportCases: ReadonlyMap<string, SupportCaseFacts> = new Map(),
 ): StaffOrderDetail {
   const readyBy = readyByOf(order);
   const promised =
@@ -733,7 +770,7 @@ export function toDetail(
     },
     kitchenNote: order.note,
     cancellation: cancellationOf(order, lines, events),
-    timeline: timelineOf(viewer, order, lines, events, courierNames),
+    timeline: timelineOf(viewer, order, lines, events, courierNames, supportCases),
     actions: detailActionsOf(viewer, order, events, stepUpFreshUntil, now),
     masked: { customer: order.masked, kitchenNote: order.masked && order.note !== null },
   };

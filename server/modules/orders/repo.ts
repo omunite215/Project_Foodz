@@ -213,7 +213,15 @@ export function findRedemption(ctx: DbContext, orderId: string) {
     select: {
       couponId: true,
       status: true,
-      coupon: { select: { usageLimit: true, usedCount: true } },
+      discountCents: true,
+      coupon: {
+        select: {
+          usageLimit: true,
+          usedCount: true,
+          isStoreCredit: true,
+          sourceOrder: { select: { number: true } },
+        },
+      },
     },
   });
 }
@@ -573,7 +581,17 @@ const viewFields = {
   prepMinutes: true,
   version: true,
   createdAt: true,
-  coupon: { select: { code: true } },
+  coupon: {
+    select: { code: true, isStoreCredit: true, sourceOrder: { select: { number: true } } },
+  },
+  // F10: a released store credit ("back in your account") and card refunds from requests.
+  redemption: {
+    select: { status: true, coupon: { select: { isStoreCredit: true, value: true } } },
+  },
+  refundPayments: {
+    where: { kind: 'case', status: 'SUCCEEDED' },
+    select: { amountCents: true },
+  },
   items: {
     orderBy: { id: 'asc' },
     select: {

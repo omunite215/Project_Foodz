@@ -266,6 +266,12 @@ export type TimelineKind =
   | 'refunded'
   | 'disputeOpened'
   | 'disputeClosed'
+  // F10 (S3.8): her request and its outcome, and paying with store credit.
+  | 'helpRequested'
+  | 'refundApproved'
+  | 'creditIssued'
+  | 'notApproved'
+  | 'creditUsed'
   // The kitchen's steps and the hand-over (F5 S6.7). Undone and moved-back steps are left out.
   | 'accepted'
   | 'preparing'
@@ -304,7 +310,16 @@ export interface OrderView {
   kitchenNote: string | null;
   breakdown: {
     subtotalCents: number;
-    promo: { code: string; foodDiscountCents: number; freeDelivery: boolean } | null;
+    /**
+     * F10 (M6): paid with store credit, `code` is empty and the receipt reads "Store credit
+     * (from order 1042)"; its code never reaches the order.
+     */
+    promo: {
+      code: string;
+      foodDiscountCents: number;
+      freeDelivery: boolean;
+      credit?: { sourceOrderNumber: string | null } | null;
+    } | null;
     /** The real fee; deliveryDiscountCents is the free-delivery promo. */
     deliveryFeeCents: number;
     deliveryDiscountCents: number;
@@ -313,7 +328,14 @@ export interface OrderView {
     tipChoice: 'none' | '10' | '15' | '20' | 'amount';
     totalCents: number;
   };
-  refunds: { refundedCents: number; entries: { amountCents: number; at: string }[] };
+  refunds: {
+    refundedCents: number;
+    entries: { amountCents: number; at: string }[];
+    /** F10: the part of `refundedCents` that support's decisions sent to the card (always set by the server). */
+    fromRequestsCents?: number;
+  };
+  /** F10 (S5.5): the store credit this order held came back: "Your $25.67 store credit is back". */
+  creditReleased?: { cents: number } | null;
   dispute: {
     status: DisputeStatus;
     openedAt: string | null;

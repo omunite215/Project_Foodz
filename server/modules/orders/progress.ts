@@ -231,12 +231,30 @@ export function customerTimeline(facts: ProgressFacts): CustomerTimelineEntry[] 
       });
       continue;
     }
+    if (event.type === 'refund-approved') {
+      // A credit decision is told as "Foodz credit" (credit-issued); a card one says where.
+      const to = data.to === 'card' || data.to === 'sample' ? data.to : null;
+      if (to) {
+        entries.push({
+          kind: 'refundApproved',
+          at,
+          amountCents: numberOr(data.cents, null),
+          refundTo: to,
+        });
+      }
+      continue;
+    }
     const kind = F4_KINDS[event.type];
     if (!kind) continue;
     entries.push({
       kind,
       at,
-      amountCents: kind === 'refunded' ? numberOr(data.amountCents, null) : null,
+      amountCents:
+        kind === 'refunded'
+          ? numberOr(data.amountCents, null)
+          : kind === 'creditIssued' || kind === 'creditUsed'
+            ? numberOr(data.cents, null)
+            : null,
     });
   }
   return entries;
@@ -249,6 +267,10 @@ const F4_KINDS: Record<string, CustomerTimelineKind> = {
   refunded: 'refunded',
   'dispute-opened': 'disputeOpened',
   'dispute-closed': 'disputeClosed',
+  'help-requested': 'helpRequested',
+  'credit-issued': 'creditIssued',
+  'refund-rejected': 'notApproved',
+  'credit-used': 'creditUsed',
 };
 
 // ------------------------------------------------------------------ the stepper (S1)

@@ -149,3 +149,31 @@ describe('the other door notes on the timeline (gate S13)', () => {
     });
   });
 });
+
+describe('support entries on the staff timeline (F10 Q7.2)', () => {
+  const decided: EventFacts = {
+    id: '0193a000-0000-7000-8000-000000000301',
+    type: 'refund-approved',
+    fromStatus: null,
+    toStatus: null,
+    actorId: null,
+    data: { cents: 2567, to: 'credit', caseId: 'case-1' },
+    createdAt: AT,
+  };
+  const cases = new Map([
+    ['case-1', { number: 501, reason: null, decidedBy: { name: 'Morgan Diaz', role: 'support' } }],
+  ]);
+
+  it('names the case and who decided for support, and shows the kitchen nothing', () => {
+    const row = timelineOf(viewer('support'), order, [], [decided], new Map(), cases)[0];
+    expect(row).toMatchObject({
+      type: 'support',
+      event: 'refund-approved',
+      cents: 2567,
+      to: 'credit',
+      caseNumber: 501,
+      by: { kind: 'staff', name: 'Morgan Diaz', role: 'support' },
+    });
+    expect(timelineOf(viewer('kitchen'), order, [], [decided], new Map(), cases)).toEqual([]);
+  });
+});

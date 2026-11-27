@@ -132,6 +132,11 @@ export type CustomerTimelineKind =
   | 'refunded'
   | 'disputeOpened'
   | 'disputeClosed'
+  | 'helpRequested'
+  | 'refundApproved'
+  | 'creditIssued'
+  | 'notApproved'
+  | 'creditUsed'
   | 'accepted'
   | 'preparing'
   | 'ready'
@@ -141,8 +146,13 @@ export type CustomerTimelineKind =
 export interface CustomerTimelineEntry {
   kind: CustomerTimelineKind;
   at: string;
-  /** refunded: the amount; delivered (cash collected): the cash paid; otherwise null. */
+  /**
+   * refunded, refundApproved, creditIssued, creditUsed: the amount; delivered (cash collected):
+   * the cash paid; otherwise null.
+   */
   amountCents: number | null;
+  /** refundApproved: where the money goes ("to Visa 4242"), or sample money for test cards. */
+  refundTo?: 'card' | 'sample';
   /** pickedUp: "Collected" (U23). */
   collected?: true;
   /** cancelled: who, and the line to read. Never a staff name, role or note. */

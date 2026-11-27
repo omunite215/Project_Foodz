@@ -7,7 +7,7 @@ import { setPaymentGatewayForTests } from '@/server/payments/stripe';
 import { seedCatalog } from '../../prisma/seeding';
 import { FakeStripe } from '../support/fake-stripe';
 import { asBrowser, nextHeaders } from './support/browser';
-import { openAllDay, restoreHours } from './support/checkout';
+import { cartA, customer, dishIds, openAllDay, press, restoreHours } from './support/checkout';
 import { approvedPartner, quietDispatch, type TestPartner } from './support/dispatch';
 import { type StaffMember, staffMember } from './support/staff';
 
@@ -48,6 +48,9 @@ const supportAccount = await import('@/server/modules/support/account');
 const repo = await import('@/server/modules/support/repo');
 const tracking = await import('@/server/modules/tracking/service');
 const cart = await import('@/server/modules/cart/service');
+const orders = await import('@/server/modules/orders/service');
+const orderViews = await import('@/server/modules/orders/views');
+const board = await import('@/server/modules/board/service');
 
 let migrator: PrismaClient;
 let priya: StaffMember;
@@ -438,6 +441,102 @@ describe('store credit spent and left over (M6, S5)', () => {
         { ip: '203.0.113.9' },
       ),
     ).rejects.toThrow(/not both/);
+  });
+
+  it('spends a credit on a cash order: receipt, timelines and a release (M6, Q7.2, S5.5)', async () => {
+    const who = await customer(migrator, { tag: 'credit' });
+    const actor = { kind: 'user', userId: who.userId, role: 'customer', isDemo: false } as const;
+    const source = await order(who.userId, luis);
+    const credit = await migrator.coupon.create({
+      data: {
+        id: uuid(),
+        code: `CREDIT-TEST-${String(Date.now()).slice(-4).replaceAll(/[01]/g, '7')}-XYZW`,
+        description: 'Store credit',
+        type: 'FIXED',
+        value: 800,
+        usageLimit: 1,
+        perUserLimit: 1,
+        ownerUserId: who.userId,
+        isStoreCredit: true,
+        endsAt: new Date(Date.now() + 300 * 86_400_000),
+        sourceOrderId: source.id,
+      },
+      select: { id: true, code: true },
+    });
+    const dish = await dishIds(migrator);
+    const lines = cartA(dish);
+    const quote = await cart.quoteCart(
+      actor,
+      { lines, creditId: credit.id, tip: { kind: 'none' }, method: 'cash' },
+      { ip: who.browser.ip },
+    );
+    expect(quote.promo?.credit).toMatchObject({ creditId: credit.id, cents: 800 });
+    const placed = await orders.placeOrder(
+      actor,
+      press(who, dish, { lines, creditId: credit.id, expectedTotalCents: quote.totalCents }),
+      { ip: who.browser.ip },
+    );
+    if (placed.kind !== 'placed') throw new Error('the cash order was not placed');
+    const row = await migrator.order.findUniqueOrThrow({
+      where: { id: placed.orderId },
+      select: { promoCode: true, couponId: true },
+    });
+    expect(row).toEqual({ promoCode: null, couponId: credit.id });
+    const used = await migrator.orderEvent.findFirstOrThrow({
+      where: { orderId: placed.orderId, type: 'credit-used' },
+      select: { data: true },
+    });
+    expect(used.data).toMatchObject({ cents: 800, sourceOrderNumber: source.number });
+
+    const loaded = await orderViews.loadOrderViewAsSystem(placed.orderId);
+    expect(loaded?.view.breakdown.promo).toEqual({
+      code: '',
+      foodDiscountCents: 800,
+      freeDelivery: false,
+      credit: { sourceOrderNumber: source.number },
+    });
+    expect(loaded?.view.timeline.find((entry) => entry.kind === 'creditUsed')?.amountCents).toBe(
+      800,
+    );
+    expect(JSON.stringify(loaded?.view)).not.toContain(credit.code);
+    expect(loaded?.view.creditReleased).toBeNull();
+    await migrator.couponRedemption.update({
+      where: { orderId: placed.orderId },
+      data: { status: 'RELEASED' },
+    });
+    expect((await orderViews.loadOrderViewAsSystem(placed.orderId))?.view.creditReleased).toEqual({
+      cents: 800,
+    });
+  });
+
+  it('puts the request and its decision on the staff timeline, with the case and who decided (Q7.2)', async () => {
+    const credit = await creditFor(500);
+    const found = await migrator.supportCase.findFirstOrThrow({
+      where: { id: credit.refundCaseId! },
+      select: { orderId: true, number: true },
+    });
+    const detail = await call(morgan, () => board.getStaffOrderDetail(morgan.actor, found.orderId));
+    const entries = (detail?.timeline ?? []).filter((entry) => entry.type === 'support');
+    expect(entries.map((entry) => (entry.type === 'support' ? entry.event : null))).toEqual([
+      'help-requested',
+      'credit-issued',
+      'refund-approved',
+    ]);
+    expect(entries[0]).toMatchObject({
+      by: { kind: 'customer' },
+      caseNumber: Number(found.number),
+    });
+    expect(entries[2]).toMatchObject({
+      cents: 500,
+      to: 'credit',
+      by: { kind: 'staff', name: 'Morgan Diaz', role: 'support' },
+    });
+    const view = await orderViews.loadOrderViewAsSystem(found.orderId);
+    expect(
+      view?.view.timeline
+        .filter((entry) => ['helpRequested', 'creditIssued', 'refundApproved'].includes(entry.kind))
+        .map((entry) => entry.kind),
+    ).toEqual(['helpRequested', 'creditIssued']);
   });
 
   it('issues the leftover once when the order it paid for is delivered (M6.3)', async () => {

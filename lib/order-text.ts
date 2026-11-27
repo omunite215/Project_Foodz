@@ -369,6 +369,22 @@ export function timelineLabel(
       return 'Dispute opened by your bank';
     case 'disputeClosed':
       return 'Dispute closed';
+    case 'helpRequested':
+      return 'You asked for help';
+    case 'refundApproved': {
+      const amount = amountCents === null ? '' : ` · ${formatPrice(amountCents)}`;
+      return view.payment.card
+        ? `Refund approved${amount} to ${view.payment.card.label}`
+        : `Refund approved${amount}`;
+    }
+    case 'creditIssued':
+      return amountCents === null ? 'Foodz credit' : `Foodz credit ${formatPrice(amountCents)}`;
+    case 'notApproved':
+      return 'Request not approved';
+    case 'creditUsed':
+      return amountCents === null
+        ? 'Paid with store credit'
+        : `Paid with store credit · ${formatPrice(amountCents)}`;
     default:
       return '';
   }
