@@ -60,7 +60,11 @@ const couponFields = {
 } as const;
 
 export function findCouponByCode(ctx: DbContext, code: string) {
-  return db(ctx).coupon.findUnique({ where: { code }, select: couponFields });
+  return db(ctx).coupon.findUnique({
+    where: { code },
+    // F10: a store credit's receipt names the order it came from (the owner's own order).
+    select: { ...couponFields, sourceOrder: { select: { number: true } } },
+  });
 }
 
 /** Running campaigns that promote a code, with that code (S4.10). */

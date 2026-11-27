@@ -316,6 +316,130 @@ describe('store credit spent and left over (M6, S5)', () => {
     ).rejects.toThrow(/isn't available/);
   });
 
+  it('lists her credits biggest first and words a used, held or expired one (S5.2, S5.6, R3, R6, R7)', async () => {
+    const big = await creditFor(900);
+    const small = await creditFor(300);
+    const used = await creditFor(400);
+    const held = await creditFor(500);
+    const expired = await creditFor(200);
+    const spent = await order(priya.userId, luis);
+    await migrator.couponRedemption.create({
+      data: {
+        couponId: used.id,
+        userId: priya.userId,
+        orderId: spent.id,
+        status: 'REDEEMED',
+        discountCents: 400,
+      },
+    });
+    await migrator.coupon.update({ where: { id: used.id }, data: { usedCount: 1 } });
+    counter += 1;
+    const unpaid = await migrator.order.create({
+      data: {
+        number: String(7_000_000 + Math.floor(Math.random() * 900_000) + counter),
+        userId: priya.userId,
+        status: 'PENDING_PAYMENT',
+        paymentMethod: 'CARD',
+        paymentStatus: 'UNPAID',
+        contactName: 'Priya Shah',
+        contactPhone: '+16175550101',
+        addressText: '1 Faneuil Hall Square, Boston, MA 02109',
+        addressLat: 42.3601,
+        addressLng: -71.0549,
+        distanceKm: 1.3,
+        subtotalCents: 1299,
+        deliveryFeeCents: 264,
+        taxCents: 91,
+        taxRateBps: 700,
+        totalCents: 1654,
+        expiresAt: new Date(Date.now() + 15 * 60_000),
+      },
+      select: { id: true, number: true, expiresAt: true },
+    });
+    await migrator.couponRedemption.create({
+      data: {
+        couponId: held.id,
+        userId: priya.userId,
+        orderId: unpaid.id,
+        status: 'RESERVED',
+        discountCents: 500,
+      },
+    });
+    await migrator.$executeRaw`
+      UPDATE coupons SET ends_at = app_store_day_start(app_store_date(app_now())) WHERE id = ${expired.id}::uuid`;
+    const quoteWith = (creditId?: string) =>
+      cart.quoteCart(
+        priya.actor,
+        {
+          lines: [{ key: 'a', menuItemId: dishes[0]!.id, quantity: 1 }],
+          ...(creditId && { creditId }),
+          delivery: { kind: 'none' },
+        },
+        { ip: '203.0.113.9' },
+      );
+
+    const plain = await quoteWith();
+    const mine = plain.credits.filter((row) =>
+      [big.id, small.id, used.id, held.id, expired.id].includes(row.id),
+    );
+    expect(mine.map((row) => row.id)).toEqual([big.id, held.id, small.id]);
+    expect(mine[0]).toMatchObject({
+      cents: 900,
+      wouldSaveCents: Math.min(900, dishes[0]!.priceCents),
+      hold: null,
+    });
+    expect(mine[1]?.hold).toEqual({
+      orderNumber: unpaid.number,
+      freesAt: unpaid.expiresAt!.toISOString(),
+    });
+    expect(JSON.stringify(plain.credits)).not.toContain('CREDIT-');
+
+    const applied = await quoteWith(big.id);
+    const source = await migrator.order.findFirstOrThrow({
+      where: { creditsIssued: { some: { id: big.id } } },
+      select: { number: true },
+    });
+    expect(applied.promo?.credit).toEqual({
+      creditId: big.id,
+      cents: 900,
+      sourceOrderNumber: source.number,
+      leftoverCents: 900 > dishes[0]!.priceCents ? 900 - dishes[0]!.priceCents : null,
+    });
+
+    expect((await quoteWith(used.id)).promo).toMatchObject({
+      status: 'refused',
+      code: '',
+      credit: null,
+      message: `You've already used this store credit on order ${spent.number}.`,
+    });
+    expect((await quoteWith(held.id)).promo?.message).toBe(
+      `Your $5.00 store credit is on hold for your unpaid order ${unpaid.number}. It frees up if that order isn't paid within 15 minutes.`,
+    );
+    const ended = await migrator.coupon.findUniqueOrThrow({
+      where: { id: expired.id },
+      select: { endsAt: true },
+    });
+    const lastDay = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/New_York',
+      month: 'short',
+      day: 'numeric',
+    }).format(new Date(ended.endsAt!.getTime() - 1));
+    expect((await quoteWith(expired.id)).promo?.message).toBe(
+      `Your $2.00 store credit expired on ${lastDay}, so it can't be used.`,
+    );
+    await expect(
+      cart.quoteCart(
+        priya.actor,
+        {
+          lines: [{ key: 'a', menuItemId: dishes[0]!.id, quantity: 1 }],
+          creditId: big.id,
+          code: 'KBBQ5',
+        },
+        { ip: '203.0.113.9' },
+      ),
+    ).rejects.toThrow(/not both/);
+  });
+
   it('issues the leftover once when the order it paid for is delivered (M6.3)', async () => {
     const credit = await creditFor(800);
     const spent = await order(priya.userId, luis);

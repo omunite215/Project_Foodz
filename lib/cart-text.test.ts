@@ -277,6 +277,7 @@ const quoteOf = (fields: Partial<Quote>): Quote => ({
   cashAllowed: true,
   cashLimitCents: 10_000,
   offers: [],
+  credits: [],
   checkoutBlockers: [],
   ...fields,
 });
@@ -293,6 +294,7 @@ const promoOf = (fields: Partial<QuotePromo>): QuotePromo => ({
   amountCents: 500,
   freeDelivery: false,
   retryAfterSeconds: null,
+  credit: null,
   ...fields,
 });
 

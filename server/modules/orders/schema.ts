@@ -9,6 +9,7 @@ import {
   promoCodeInput,
   type PromoReason,
   type Quote,
+  CODE_OR_CREDIT,
   quoteInput,
   tipChoiceInput,
 } from '@/server/modules/cart/schema';
@@ -110,6 +111,9 @@ export const placeOrderInput = z
     }
     if (value.method === 'cash' && value.card) {
       ctx.addIssue({ code: 'custom', path: ['card'], message: 'Cash orders take no card.' });
+    }
+    if (value.code && value.creditId) {
+      ctx.addIssue({ code: 'custom', path: ['creditId'], message: CODE_OR_CREDIT });
     }
   });
 export type PlaceOrderInput = z.input<typeof placeOrderInput>;

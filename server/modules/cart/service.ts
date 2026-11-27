@@ -5,7 +5,7 @@ import { AppError, invalidInput } from '@/server/errors';
 import { logger } from '@/server/logger';
 import { locatePoint, locateSavedAddress } from '@/server/modules/addresses/service';
 import { getStoreStatus } from '@/server/modules/menu/service';
-import { creditCodeFor, maskCreditCode } from '@/server/modules/support/credits';
+import { cartCredits, creditCodeFor, maskCreditCode } from '@/server/modules/support/credits';
 import { blockedFor, type LimitCheck, takeAttempts } from '@/server/security/rate-limit';
 import { codeHash, rememberCode, wasConfirmed } from './code-memory';
 import {
@@ -25,7 +25,7 @@ import {
   tipFor,
   tipOptions,
 } from './pricing';
-import { promoMessage } from './promo-text';
+import { creditPromoMessage, promoMessage } from './promo-text';
 import {
   findCouponByCode,
   findDishes,
@@ -66,10 +66,11 @@ import {
 const SITE_IMAGE = /^\/(?![/\\])\S*$|^https:\/\/\S+$/;
 
 type CouponRow = NonNullable<Awaited<ReturnType<typeof findCouponByCode>>>;
+type CouponBase = Omit<CouponRow, 'sourceOrder'>;
 type DishRow = Awaited<ReturnType<typeof findDishes>>[number];
 type RedemptionRow = Awaited<ReturnType<typeof findRedemptions>>[number];
 
-const toFacts = (row: CouponRow): CouponFacts => ({
+const toFacts = (row: CouponBase): CouponFacts => ({
   code: row.code,
   description: row.description,
   type: row.type,
@@ -105,7 +106,7 @@ function customerFacts(
 }
 
 /** A running campaign's code is offered while it can be used by anyone (never a personal one). */
-function isOfferLive(coupon: CouponRow, at: Date) {
+function isOfferLive(coupon: CouponBase, at: Date) {
   return (
     coupon.isActive &&
     coupon.ownerUserId === null &&
@@ -300,6 +301,43 @@ function promoView(outcome: PromoOutcome, timeZone: string, limitMessage?: strin
     amountCents: outcome.amountCents,
     freeDelivery: outcome.freeDelivery,
     retryAfterSeconds: outcome.retryAfterSeconds,
+    credit: null,
+  };
+}
+
+/**
+ * F10 (S5.2, S5.6): a store credit in the quote. Its code never shows (the order then stores no
+ * promo code); a refusal uses the credit's own words; applied, it names its source order.
+ */
+function creditPromoView(
+  promo: QuotePromo,
+  credit: CouponRow,
+  redemptions: RedemptionRow[],
+  timeZone: string,
+): QuotePromo {
+  const usedOnOrder =
+    redemptions.find((row) => row.couponId === credit.id && row.status === 'REDEEMED')?.order
+      .number ?? null;
+  const words = promo.reason
+    ? creditPromoMessage(promo.reason, { cents: credit.value, usedOnOrder }, timeZone)
+    : null;
+  return {
+    ...promo,
+    code: '',
+    description: 'Store credit',
+    message: words ?? maskCreditCode(promo.message, credit.code),
+    credit:
+      promo.status === 'applied'
+        ? {
+            creditId: credit.id,
+            cents: credit.value,
+            sourceOrderNumber: credit.sourceOrder?.number ?? null,
+            leftoverCents:
+              credit.value > promo.foodDiscountCents
+                ? credit.value - promo.foodDiscountCents
+                : null,
+          }
+        : null,
   };
 }
 
@@ -562,15 +600,11 @@ async function priceCart(
     cashAllowed: cashAllowed(figures.totalCents),
     cashLimitCents: CASH_LIMIT_CENTS,
     offers: [...offers.values()].toSorted((a, b) => a.endsAt.localeCompare(b.endsAt)),
+    credits: await cartCredits(actor, figures.subtotalCents, store.timeZone, now),
     checkoutBlockers,
   };
-  if (creditCode && result.promo) {
-    result.promo = {
-      ...result.promo,
-      code: '',
-      description: 'Store credit',
-      message: maskCreditCode(result.promo.message, creditCode),
-    };
+  if (facts.coupon?.isStoreCredit && result.promo) {
+    result.promo = creditPromoView(result.promo, facts.coupon, facts.redemptions, store.timeZone);
   }
   return {
     quote: result,

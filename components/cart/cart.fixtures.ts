@@ -86,6 +86,7 @@ export const quoteQ2: Quote = {
     closingSoon: false,
   },
   offers,
+  credits: [],
   checkoutBlockers: [],
   // Tips are worked out on the food before any promo: 10, 15 and 20 % of $47.97.
   tipOptions: [
@@ -130,6 +131,7 @@ const applied = (fields: Partial<QuotePromo>): QuotePromo => ({
   amountCents: 500,
   freeDelivery: false,
   retryAfterSeconds: null,
+  credit: null,
   ...fields,
 });
 
