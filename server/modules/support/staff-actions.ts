@@ -1,13 +1,8 @@
 'use server';
 
 import { userAction } from '@/server/action';
-import {
-  getCase,
-  getCasePhotoLinks,
-  getPartnerReports,
-  getSupportBadge,
-  getSupportQueue,
-} from './queue';
+import { getCasePage } from './case-page';
+import { getCasePhotoLinks, getPartnerReports, getSupportBadge, getSupportQueue } from './queue';
 import {
   addCaseNoteInput,
   answerOrderHelpInput,
@@ -76,7 +71,7 @@ export const supportBadgeAction = userAction
 export const caseAction = userAction
   .metadata({ name: 'support.case', rateLimit: 'support.read', permission: READ, write: false })
   .inputSchema(caseIdInput)
-  .action(async ({ parsedInput, ctx }) => getCase(ctx.actor, parsedInput));
+  .action(async ({ parsedInput, ctx }) => getCasePage(ctx.actor, parsedInput));
 
 export const casePhotoLinksAction = userAction
   .metadata({

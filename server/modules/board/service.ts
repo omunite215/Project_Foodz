@@ -107,6 +107,7 @@ import {
   stepUpFacts,
   toCancelPreview,
   toCard,
+  timelineOf,
   toDetail,
   type Viewer,
 } from './shape';
@@ -382,6 +383,33 @@ async function readOrder(actor: UserActor, orderId: string) {
   });
 }
 
+/** The ids an order's events name under `key` (a courier, a case). */
+const idsIn = (events: readonly { data: unknown }[], key: 'partnerId' | 'caseId') =>
+  events.flatMap((event) => {
+    const data = event.data;
+    if (!data || typeof data !== 'object' || !(key in data)) return [];
+    const value: unknown = Object.entries(data).find(([name]) => name === key)?.[1];
+    return typeof value === 'string' ? [value] : [];
+  });
+
+/**
+ * F10 (A72.1): the order's staff timeline and customer feedback for a case page; SUPPORT and
+ * ADMIN only (null for anyone else, and for an order the caller can't read).
+ */
+export async function staffOrderTimeline(actor: UserActor, orderId: string, now = new Date()) {
+  const viewer = await requireBoard(actor, READ, false);
+  if (viewer.role !== 'support' && viewer.role !== 'admin') return null;
+  const found = await readOrder(actor, orderId);
+  if (!found) return null;
+  const names = await courierNames(viewer, idsIn(found.events, 'partnerId'));
+  const cases = await timelineCases(actor, idsIn(found.events, 'caseId'));
+  const timeline = timelineOf(viewer, found.order, found.lines, found.events, names, cases);
+  const feedback = await runAs(actor, (ctx) =>
+    staffOrderFeedbackIn(ctx, viewer, found.order.id, now),
+  );
+  return { timeline, feedback };
+}
+
 /** The detail (A10); null for an unknown id, which the page answers with 404. */
 export async function getStaffOrderDetail(
   actor: UserActor,
@@ -395,32 +423,12 @@ export async function getStaffOrderDetail(
   if (!found) return null;
   const fresh = viewer.isDemo ? null : await stepUpFreshUntilFor(actor, now);
   // F7: the couriers the timeline names, masked for the demo admin.
-  const names = await courierNames(
-    viewer,
-    found.events.flatMap((event) => {
-      const data = event.data;
-      return data &&
-        typeof data === 'object' &&
-        'partnerId' in data &&
-        typeof data.partnerId === 'string'
-        ? [data.partnerId]
-        : [];
-    }),
-  );
+  const names = await courierNames(viewer, idsIn(found.events, 'partnerId'));
   // F10 (Q7.2): the cases the timeline points at, for support and admin only.
-  const caseIds =
-    viewer.role === 'support' || viewer.role === 'admin'
-      ? found.events.flatMap((event) => {
-          const data = event.data;
-          return data &&
-            typeof data === 'object' &&
-            'caseId' in data &&
-            typeof data.caseId === 'string'
-            ? [data.caseId]
-            : [];
-        })
-      : [];
-  const cases = await timelineCases(actor, caseIds);
+  const cases = await timelineCases(
+    actor,
+    viewer.role === 'support' || viewer.role === 'admin' ? idsIn(found.events, 'caseId') : [],
+  );
   const detail = toDetail(
     viewer,
     found.order,

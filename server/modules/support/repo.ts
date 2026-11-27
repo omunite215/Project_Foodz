@@ -1038,6 +1038,93 @@ export function findOtherCases(ctx: DbContext, orderId: string, caseId: string) 
   });
 }
 
+/** The case page's customer panel (U11): her last 90 days of orders and requests. */
+export async function findCustomerHistory(
+  ctx: DbContext,
+  customerId: string,
+  caseId: string,
+  since90: Date,
+) {
+  const where = { userId: customerId, status: 'DELIVERED', deliveredAt: { gte: since90 } } as const;
+  const count = await db(ctx).order.count({ where });
+  const orders = await db(ctx).order.aggregate({
+    where,
+    _sum: { totalCents: true, refundedCents: true, creditedCents: true },
+  });
+  const cases = await db(ctx).supportCase.findMany({
+    where: {
+      customerId,
+      filedBy: 'customer',
+      kind: { in: ['REFUND', 'ORDER_HELP'] },
+      sentAt: { gte: since90 },
+      id: { not: caseId },
+    },
+    orderBy: { sentAt: 'desc' },
+    take: 50,
+    select: {
+      id: true,
+      number: true,
+      kind: true,
+      status: true,
+      sentAt: true,
+      refundRequest: { select: { requestKind: true } },
+      decision: { select: { totalCents: true, route: true } },
+    },
+  });
+  return {
+    orders: {
+      count,
+      paidCents: orders._sum.totalCents ?? 0,
+      refundedCents: orders._sum.refundedCents ?? 0,
+      creditedCents: orders._sum.creditedCents ?? 0,
+    },
+    cases,
+  };
+}
+
+/** The case page's courier panel (A81): his month, from what support and the ledger keep. */
+export async function findCourierPanel(ctx: DbContext, partnerId: string, since30: Date) {
+  const partner = await db(ctx).deliveryPartner.findUnique({
+    where: { id: partnerId },
+    select: {
+      status: true,
+      suspendedAt: true,
+      ratingAvg: true,
+      ratingCount: true,
+      user: { select: { name: true } },
+    },
+  });
+  if (!partner) return null;
+  const deliveries30d = await db(ctx).delivery.count({
+    where: { endedPartnerId: partnerId, status: 'DELIVERED', deliveredAt: { gte: since30 } },
+  });
+  const upheld = await db(ctx).supportDecision.findMany({
+    where: {
+      kind: 'courier-report',
+      outcome: 'upheld',
+      decidedAt: { gte: since30 },
+      supportCase: { partnerId },
+    },
+    orderBy: { decidedAt: 'desc' },
+    select: { decidedAt: true, supportCase: { select: { reasons: true } } },
+  });
+  const warnings = await db(ctx).partnerWarning.findMany({
+    where: { partnerId, createdAt: { gte: since30 } },
+    orderBy: { createdAt: 'desc' },
+    select: { createdAt: true },
+  });
+  const open = await db(ctx).supportCase.count({
+    where: { partnerId, kind: 'ABOUT_COURIER', status: { in: ['SENT', 'IN_REVIEW'] } },
+  });
+  const reportsFrom = await db(ctx).supportCase.findMany({
+    where: { partnerId, kind: 'FROM_COURIER', sentAt: { gte: since30 } },
+    orderBy: { sentAt: 'desc' },
+    take: 20,
+    select: { sentAt: true, reasons: true, status: true },
+  });
+  return { partner, deliveries30d, upheld, warnings, open, reportsFrom };
+}
+
 export function findPartnerCases(ctx: DbContext, partnerId: string) {
   return db(ctx).supportCase.findMany({
     where: { partnerId, kind: { in: ['ABOUT_COURIER', 'FROM_COURIER'] } },

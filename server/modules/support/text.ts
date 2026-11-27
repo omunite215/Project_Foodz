@@ -471,6 +471,51 @@ export const KIND_WORDS: Record<CaseKind, string> = {
   FROM_COURIER: 'From',
 };
 
+/** Staff words for a case's status (case page, other cases, earlier requests). */
+export const CASE_STATUS_WORDS: Record<string, string> = {
+  SENT: 'New',
+  IN_REVIEW: 'In review',
+  NEEDS_INFO: 'Waiting for the customer',
+  ON_HOLD: 'On hold',
+  APPROVED: 'Approved',
+  PART_APPROVED: 'Partly approved',
+  REJECTED: 'Rejected',
+  UPHELD: 'Upheld',
+  DISMISSED: 'Dismissed',
+  CLOSED: 'Closed',
+  CLOSED_NO_REPLY: 'Closed, no reply',
+  WITHDRAWN: 'Withdrawn',
+};
+
+/** "Approved · $13.90 as credit", "Rejected", "Withdrawn". */
+export function caseOutcomeWords(
+  status: string,
+  decision: { totalCents: number; route: string } | null,
+): string {
+  const words = lookup(CASE_STATUS_WORDS, status) ?? status;
+  if (!decision || decision.totalCents === 0 || !['APPROVED', 'PART_APPROVED'].includes(status)) {
+    return words;
+  }
+  const to =
+    decision.route === 'card'
+      ? ' to the card'
+      : decision.route === 'sample'
+        ? ' (sample)'
+        : ' as credit';
+  return `${words} · ${formatPrice(decision.totalCents)}${to}`;
+}
+
+/** "3 days", "4 months", "2 years": how long the account has existed. */
+export function accountAgeWords(joinedAt: Date, now: Date): string {
+  const days = Math.max(0, Math.floor((now.getTime() - joinedAt.getTime()) / 86_400_000));
+  if (days < 1) return 'Today';
+  if (days < 31) return `${days} ${days === 1 ? 'day' : 'days'}`;
+  const months = Math.floor(days / 30.44);
+  if (months < 12) return `${months} ${months === 1 ? 'month' : 'months'}`;
+  const years = Math.floor(days / 365.25);
+  return `${years} ${years === 1 ? 'year' : 'years'}`;
+}
+
 export const FLAG_WORDS: Record<QueueFlag, string> = {
   'frequent-requests': 'Frequent requests',
   'high-refunds': 'High refunds',

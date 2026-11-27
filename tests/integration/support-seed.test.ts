@@ -1,9 +1,8 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { v7 as uuid } from 'uuid';
-import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
 import { runAsSystem } from '@/server/db/context';
 import { PrismaClient } from '@/server/db/generated/client';
-import * as repo from '@/server/modules/support/repo';
 import { seedCatalog } from '../../prisma/seeding';
 import {
   clearSupportFixtures,
@@ -13,13 +12,28 @@ import {
   type SupportPeople,
 } from '../../prisma/seeding/support';
 import { clearSupportRows } from '../../prisma/seeding/support-clear';
+import { asBrowser, nextHeaders } from './support/browser';
 import { openAllDay, restoreHours } from './support/checkout';
 import { approvedPartner } from './support/dispatch';
+import { staffMember } from './support/staff';
 
 /*
  * `npm run seed:support` (Q10.1): the table's cases in their states and clocks relative to T,
  * rerunnable, Jordan's and Diego's flags, the credits, and the partner seed's clearing.
  */
+
+vi.mock('next/headers', () => nextHeaders);
+vi.mock('next/headers.js', () => nextHeaders);
+vi.mock('@/server/security/breached-passwords', () => ({
+  checkPasswordBreach: async () => 'clean',
+}));
+vi.mock('@/server/security/turnstile', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/server/security/turnstile')>()),
+  checkTurnstile: async () => 'passed',
+}));
+
+const { getCasePage } = await import('@/server/modules/support/case-page');
+const repo = await import('@/server/modules/support/repo');
 
 const MINUTE = 60_000;
 let migrator: PrismaClient;
@@ -153,5 +167,47 @@ describe('seed:support (Q10.1)', () => {
     expect(await migrator.partnerWarning.count({ where: { partnerId: people.diego } })).toBe(0);
     expect(await reset()).toBe(11);
     expect(await migrator.partnerWarning.count({ where: { partnerId: people.diego } })).toBe(2);
+  }, 120_000);
+
+  it("shows the case page with her 90 days, her flags and the courier's month (U11, A81)", async () => {
+    const noor = await staffMember(migrator, 'support', { name: 'Noor Rahman' });
+    const caseOf = async (number: number) =>
+      (await migrator.supportCase.findFirstOrThrow({ where: { number }, select: { id: true } })).id;
+    const ids = {
+      c503: await caseOf(503),
+      c506: await caseOf(506),
+      c510: await caseOf(510),
+      c511: await caseOf(511),
+    };
+    const page = await asBrowser(noor.browser, () => getCasePage(noor.actor, { caseId: ids.c503 }));
+    if (!('customer' in page) || !page.customer) throw new Error('the case page has no customer');
+    expect(page.customer).toMatchObject({ requests30d: 3, requests90d: 3, orders90d: 3 });
+    expect(page.customer.flags).toContainEqual({
+      kind: 'frequent-requests',
+      words: 'Frequent requests',
+      caseIds: [ids.c511, ids.c510],
+    });
+    expect(page.customer.earlier.map((row) => [row.number, row.outcomeWords])).toEqual([
+      [511, 'Rejected'],
+      [510, 'Approved · $13.90 as credit'],
+    ]);
+    // The order's courier sits beside a refund too (S3020 was Diego's).
+    expect(page.courier?.partnerId).toBe(people.diego);
+    expect(Array.isArray(page.timeline)).toBe(true);
+
+    const report = await asBrowser(noor.browser, () =>
+      getCasePage(noor.actor, { caseId: ids.c506 }),
+    );
+    if (!('courier' in report)) throw new Error('the case page has no courier panel');
+    expect(report.courier).toMatchObject({
+      partnerId: people.diego,
+      name: 'Diego Alvarez',
+      open: 1,
+      flagged: false,
+      suspended: false,
+    });
+    expect(report.courier?.upheld30d.map((row) => row.category)).toEqual(['RUDE', 'LATE']);
+    expect(report.courier?.warnings30d).toHaveLength(2);
+    expect(report.courier?.deliveries30d).toBeGreaterThanOrEqual(6);
   }, 120_000);
 });

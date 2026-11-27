@@ -25,9 +25,13 @@ import {
   partnerReportsStaffInput,
 } from './schema';
 import {
+  CASE_STATUS_WORDS,
   CATEGORY_WORDS,
+  FLAG_WORDS,
   INCIDENT_WORDS,
   REJECT_WORDS,
+  accountAgeWords,
+  caseOutcomeWords,
   askedWords,
   codeLast4,
   dueWords,
@@ -49,6 +53,11 @@ const n = (value: bigint | undefined) => Number(value ?? 0n);
 const asKind = (value: string): CaseKind => CASE_KINDS.find((kind) => kind === value) ?? 'REFUND';
 const asStatus = (value: string): CaseStatus =>
   CASE_STATUSES.find((status) => status === value) ?? 'SENT';
+const DAY_MS = 86_400_000;
+const statusWordsOf = (status: string) =>
+  Object.entries(CASE_STATUS_WORDS).find(([key]) => key === status)?.[1] ?? status;
+const incidentWordsOf = (kind: string) =>
+  Object.entries(INCIDENT_WORDS).find(([key]) => key === kind)?.[1] ?? kind;
 const utc = (value: Date | null) => value;
 
 function dueOf(
@@ -255,14 +264,44 @@ export async function getCase(actor: UserActor, input: unknown, now = new Date()
   const loaded = await runAs(actor, async (ctx) => {
     const [directory] = await repo.findDirectoryRow(ctx, caseId);
     if (!directory) return null;
-    if (directory.masked) return { directory, detail: null, photos: [], credits: [], others: [] };
+    if (directory.masked) {
+      return {
+        directory,
+        detail: null,
+        photos: [],
+        credits: [],
+        others: [],
+        history: null,
+        stats: null,
+        courier: null,
+      };
+    }
     const detail = await repo.findCaseDetail(ctx, caseId);
     const photos = await repo.findCasePhotoKeys(ctx, caseId);
     const credits = directory.customer_id
       ? await repo.findOwnCredits(ctx, directory.customer_id)
       : [];
     const others = await repo.findOtherCases(ctx, directory.order_id, caseId);
-    return { directory, detail, photos, credits, others };
+    // U11 and A81: the customer's last 90 days and the courier's month, for the side panels.
+    const history = directory.customer_id
+      ? await repo.findCustomerHistory(
+          ctx,
+          directory.customer_id,
+          caseId,
+          new Date(now.getTime() - 90 * DAY_MS),
+        )
+      : null;
+    const stats = directory.customer_id
+      ? ((await repo.customerFlagStats(ctx, [directory.customer_id]))[0] ?? null)
+      : null;
+    const courier = directory.courier_id
+      ? await repo.findCourierPanel(
+          ctx,
+          directory.courier_id,
+          new Date(now.getTime() - 30 * DAY_MS),
+        )
+      : null;
+    return { directory, detail, photos, credits, others, history, stats, courier };
   });
   if (!loaded) throw notFound('That case');
   const { directory, detail } = loaded;
@@ -390,6 +429,13 @@ export async function getCase(actor: UserActor, input: unknown, now = new Date()
       email: detail.order.user.email,
       phone: detail.order.user.phone,
       joinedAt: detail.order.user.createdAt.toISOString(),
+      ...customerFigures(
+        loaded.history,
+        loaded.stats,
+        detail.order.user.createdAt,
+        now,
+        kind === 'REFUND',
+      ),
       credits: loaded.credits.map((credit) => ({
         couponId: credit.id,
         last4: codeLast4(credit.code),
@@ -407,11 +453,13 @@ export async function getCase(actor: UserActor, input: unknown, now = new Date()
                 : 'available',
       })),
     },
+    courier: courierPanel(loaded.courier, directory.courier_id),
     otherCases: loaded.others.map((other) => ({
       caseId: other.id,
       number: Number(other.number),
       kind: other.kind,
       status: other.status,
+      statusWords: statusWordsOf(other.status),
     })),
     messages: detail.messages.map((message) => ({
       id: message.id,
@@ -464,6 +512,87 @@ export async function getCase(actor: UserActor, input: unknown, now = new Date()
       readOnly,
       ownCase: directory.customer_id === actor.userId,
     },
+  };
+}
+
+type CustomerHistory = Awaited<ReturnType<typeof repo.findCustomerHistory>>;
+type CustomerStatRow = Awaited<ReturnType<typeof repo.customerFlagStats>>[number];
+
+/** U11: the customer panel's 90-day figures, her flags with the requests behind them, and her earlier requests. */
+function customerFigures(
+  history: CustomerHistory | null,
+  stats: CustomerStatRow | null,
+  joinedAt: Date,
+  now: Date,
+  thisIsARequest: boolean,
+) {
+  const since30 = now.getTime() - 30 * DAY_MS;
+  const requests = (history?.cases ?? []).filter((row) => row.kind === 'REFUND');
+  const flags = stats
+    ? customerFlags({
+        requests30d: stats.requests_30d,
+        neverArrived90d: stats.never_arrived_90d,
+        paid90dCents: Number(stats.paid_90d_cents),
+        back90dCents: Number(stats.back_90d_cents),
+      })
+    : [];
+  const flagCases = (flag: string) =>
+    flag === 'frequent-requests'
+      ? requests.filter((row) => row.sentAt.getTime() >= since30).map((row) => row.id)
+      : flag === 'never-arrived-repeat'
+        ? requests
+            .filter((row) => row.refundRequest?.requestKind === 'never-arrived')
+            .map((row) => row.id)
+        : [];
+  return {
+    accountAge: accountAgeWords(joinedAt, now),
+    orders90d: history?.orders.count ?? 0,
+    paid90dCents: history?.orders.paidCents ?? 0,
+    requests30d: stats?.requests_30d ?? 0,
+    requests90d: requests.length + (thisIsARequest ? 1 : 0),
+    refunded90dCents: history?.orders.refundedCents ?? 0,
+    credited90dCents: history?.orders.creditedCents ?? 0,
+    flags: flags.map((flag) => ({
+      kind: flag,
+      words: FLAG_WORDS[flag],
+      caseIds: flagCases(flag),
+    })),
+    earlier: (history?.cases ?? []).map((row) => ({
+      caseId: row.id,
+      number: Number(row.number),
+      kind: row.kind,
+      at: row.sentAt.toISOString(),
+      outcomeWords: caseOutcomeWords(row.status, row.decision),
+    })),
+  };
+}
+
+/** A81: the courier panel on a case about or from a courier. */
+function courierPanel(
+  panel: Awaited<ReturnType<typeof repo.findCourierPanel>>,
+  partnerId: string | null,
+) {
+  if (!panel || !partnerId) return null;
+  return {
+    partnerId,
+    name: panel.partner.user.name,
+    rating: panel.partner.ratingCount > 0 ? Math.round(panel.partner.ratingAvg * 10) / 10 : null,
+    deliveries30d: panel.deliveries30d,
+    upheld30d: panel.upheld.map((row) => ({
+      at: row.decidedAt.toISOString(),
+      category: row.supportCase.reasons[0] ?? 'OTHER',
+    })),
+    warnings30d: panel.warnings.map((row) => ({ at: row.createdAt.toISOString() })),
+    open: panel.open,
+    suspended: panel.partner.status === 'SUSPENDED' || panel.partner.suspendedAt !== null,
+    flagged: courierFlagged(panel.upheld.length),
+    reportsFrom: panel.reportsFrom.map((row) => ({
+      at: row.sentAt.toISOString(),
+      kind: row.reasons[0] ?? 'other',
+      kindWords: incidentWordsOf(row.reasons[0] ?? 'other'),
+      status: row.status,
+      statusWords: statusWordsOf(row.status),
+    })),
   };
 }
 
