@@ -49,6 +49,7 @@ const staffActions = await import('@/server/modules/support/staff-actions');
 const refunds = await import('@/server/modules/support/refunds');
 const orders = await import('@/server/modules/orders/service');
 const repo = await import('@/server/modules/support/repo');
+const paymentSync = await import('@/server/modules/orders/payment-sync');
 
 let migrator: PrismaClient;
 let fake: FakeStripe;
@@ -671,6 +672,59 @@ describe('disputes, order help and couriers (M8, A75, A79)', () => {
     expect(view?.progress.help?.request?.state).toBe('onHold');
     await migrator.order.update({ where: { id: order.id }, data: { disputeStatus: 'WON' } });
     expect((await caseOf(order.id)).status).toBe('SENT');
+  });
+
+  it("counts a won dispute's fresh clock in open time (M8.2, Q2.2)", async () => {
+    const order = await deliveredOrder(priya.userId, { card: true });
+    await fileFood(priya, order);
+    await migrator.order.update({ where: { id: order.id }, data: { disputeStatus: 'OPEN' } });
+    // The kitchen is closed now and opens on the hour later, so open time runs past the wall.
+    const hour = Number(
+      new Intl.DateTimeFormat('en-US', {
+        timeZone: 'America/New_York',
+        hour: 'numeric',
+        hourCycle: 'h23',
+      }).format(new Date()),
+    );
+    const opens = hour <= 20 ? hour + 2 : 2;
+    const pad = (value: number) => String(value).padStart(2, '0');
+    const window = { open: `${pad(opens)}:00`, close: `${pad(opens + 1)}:00` };
+    await migrator.siteSettings.update({
+      where: { id: 1 },
+      data: {
+        openingHours: {
+          mon: window,
+          tue: window,
+          wed: window,
+          thu: window,
+          fri: window,
+          sat: window,
+          sun: window,
+        },
+      },
+    });
+    try {
+      const { stripePaymentIntentId } = await migrator.order.findUniqueOrThrow({
+        where: { id: order.id },
+        select: { stripePaymentIntentId: true },
+      });
+      expect(
+        await paymentSync.applyDispute({
+          paymentIntentId: stripePaymentIntentId!,
+          phase: 'closed',
+          status: 'won',
+        }),
+      ).toBe('applied');
+      const found = await migrator.supportCase.findFirstOrThrow({
+        where: { orderId: order.id },
+        select: { status: true, dueAt: true, clockStartedAt: true },
+      });
+      expect(found.status).toBe('SENT');
+      expect(found.dueAt!.getTime() - found.clockStartedAt.getTime()).toBeGreaterThan(30 * 60_000);
+      expect(found.dueAt!.getUTCMinutes()).toBe(30);
+    } finally {
+      await openAllDay(migrator);
+    }
   });
 
   it('closes an ask-to-cancel when the order is picked up (A75.3)', async () => {

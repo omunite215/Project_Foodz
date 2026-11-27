@@ -11,7 +11,7 @@ import {
 } from '@/server/modules/payments/service';
 import type { WebhookOutcome } from '@/server/modules/payments/schema';
 import { type IntentState, paymentGateway } from '@/server/payments/stripe';
-import { alertDisputeAfterMoney } from '@/server/modules/support/live';
+import { alertDisputeAfterMoney, restartDisputeClocks } from '@/server/modules/support/live';
 import { redis, waitUntilReady } from '@/server/redis';
 import { type OrderEffect, runEffects } from './effects';
 import type { OrderEmailKind } from './emails';
@@ -502,6 +502,10 @@ export async function applyDispute(input: {
   // F10 (M8.3): staff hear when a dispute follows a support refund or credit.
   if (result.outcome === 'applied' && input.phase === 'created')
     await alertDisputeAfterMoney(found.id);
+  // F10 (M8.2): held requests come back with a fresh clock counted in open time.
+  if (result.outcome === 'applied' && input.phase === 'closed' && input.status === 'won') {
+    await restartDisputeClocks(found.id);
+  }
   return result.outcome;
 }
 

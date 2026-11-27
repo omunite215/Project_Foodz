@@ -3,7 +3,9 @@ import { channels } from '@/lib/realtime/channels';
 import { runAsSystem } from '@/server/db/context';
 import { logger } from '@/server/logger';
 import { publish } from '@/server/realtime/pusher';
-import { findChangedCases, findMoneyBeforeDispute } from './repo';
+import { storeClock } from './clock';
+import { findChangedCases, findMoneyBeforeDispute, findRestartedClocks, setDue } from './repo';
+import { addOpenMinutes } from './rules';
 
 /*
  * Realtime for F10 (Q4.2): text-free pings after a commit. The queue and badge listen on the
@@ -69,6 +71,36 @@ export async function announceCaseChangesForOrder(orderId: string, since: Date):
     );
   } catch (error) {
     logger.warn({ err: error, orderId }, 'support pings for an order change failed');
+  }
+}
+
+/**
+ * M8.2: a won dispute brings the held requests back with a fresh clock. The database restarts it
+ * in wall time; this redoes it in open time after the commit. A clock that moved again since is
+ * left alone (the database matches the start it was given).
+ */
+export async function restartDisputeClocks(orderId: string): Promise<void> {
+  try {
+    const rows = await runAsSystem('dispute clocks', (ctx) => findRestartedClocks(ctx, orderId));
+    const dues = await Promise.all(
+      rows.map(async (row) => {
+        const clock = await storeClock(row.clockStartedAt);
+        return {
+          id: row.id,
+          startedAt: row.clockStartedAt,
+          dueAt: addOpenMinutes(row.clockStartedAt, row.dueMinutes, clock.ranges),
+        };
+      }),
+    );
+    await runAsSystem('dispute clocks', (ctx) =>
+      dues.reduce<Promise<void>>(
+        (previous, due) => previous.then(() => setDue(ctx, due.id, due.dueAt, due.startedAt)),
+        Promise.resolve(),
+      ),
+    );
+  } catch (error) {
+    // The wall-clock due time stays; staff still see the case in the queue.
+    logger.warn({ err: error, orderId }, 'could not redo a won dispute clock in open time');
   }
 }
 
