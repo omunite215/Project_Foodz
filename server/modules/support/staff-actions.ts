@@ -21,9 +21,11 @@ import {
   decideRefundInput,
   openRefundDialogInput,
   partnerReportsStaffInput,
+  refundFromOrderInput,
   releaseCaseInput,
   removeCreditInput,
   replyCaseInput,
+  retryAutoRefundInput,
   retryRefundInput,
   supportQueueInput,
   takeCaseInput,
@@ -39,9 +41,11 @@ import {
   decideCourierReport,
   decideRefund,
   openRefundDialog,
+  refundFromOrder,
   releaseCase,
   removeCredit,
   replyCase,
+  retryAutoRefund,
   retryRefund,
   takeCase,
 } from './service';
@@ -182,3 +186,13 @@ export const closeIncidentAction = userAction
   .metadata(write('support.close-incident', { support: ['resolve-report'] }))
   .inputSchema(closeIncidentInput)
   .action(async ({ parsedInput, ctx }) => closeIncident(ctx.actor, parsedInput));
+
+export const refundFromOrderAction = userAction
+  .metadata(write('support.refund-from-order', { support: ['decide-refund'], order: ['refund'] }))
+  .inputSchema(refundFromOrderInput)
+  .action(async ({ parsedInput, ctx }) => refundFromOrder(ctx.actor, parsedInput));
+
+export const retryAutoRefundAction = userAction
+  .metadata(write('support.retry-auto-refund', { order: ['refund'] }))
+  .inputSchema(retryAutoRefundInput)
+  .action(async ({ parsedInput, ctx }) => retryAutoRefund(ctx.actor, parsedInput));

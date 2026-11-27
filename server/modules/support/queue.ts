@@ -520,3 +520,38 @@ export async function getPartnerReports(actor: UserActor, input: unknown) {
     };
   });
 }
+
+/** F5's order detail, Support section (A76, A77.2, A78.1): cases, credit and what may be done. */
+export async function getOrderSupport(actor: UserActor, orderId: string) {
+  const rows = await runAs(actor, (ctx) => repo.findOrderSupport(ctx, orderId));
+  if (!rows) return null;
+  const open = rows.cases.find(
+    (row) =>
+      row.kind === 'REFUND' && ['SENT', 'IN_REVIEW', 'NEEDS_INFO', 'ON_HOLD'].includes(row.status),
+  );
+  const retrying = rows.refunds.some(
+    (row) => row.kind === 'auto-retry' && row.status === 'PENDING',
+  );
+  return {
+    cases: rows.cases.map((row) => ({
+      caseId: row.id,
+      number: Number(row.number),
+      kind: row.kind,
+      status: row.status,
+    })),
+    creditedCents: rows.order.creditedCents,
+    fromRequestsCents: rows.refunds
+      .filter((row) => row.kind === 'case' && row.status === 'SUCCEEDED')
+      .reduce((sum, row) => sum + row.amountCents, 0),
+    actions: {
+      refundPart: rows.order.status === 'DELIVERED' && !open,
+      refundPartWhyNot: open ? 'The customer already has a request open. Decide it instead.' : null,
+      openCaseId: open?.id ?? null,
+      retryAutoRefund:
+        rows.order.autoRefundReason !== null &&
+        rows.order.paymentMethod === 'CARD' &&
+        rows.order.paymentStatus !== 'REFUNDED' &&
+        !retrying,
+    },
+  };
+}

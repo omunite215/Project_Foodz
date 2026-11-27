@@ -21,6 +21,7 @@ import type { OrderEffect } from '@/server/modules/orders/effects';
 import { readyLateMinutes } from '@/server/modules/orders/progress';
 import { staffOrderFeedbackIn } from '@/server/modules/ratings/service';
 import { passStepUp, stepUpFreshUntilFor } from '@/server/modules/staff/service';
+import { getOrderSupport } from '@/server/modules/support/queue';
 import { STEP_UP_WINDOW_MS } from '@/server/modules/staff/schema';
 import { isRealtimeConfigured } from '@/server/realtime/config';
 import { type BoardEffect, runBoardEffects } from './effects';
@@ -426,6 +427,11 @@ export async function getStaffOrderDetail(
     courierSection: await courierSection(viewer, found.order, now),
     tracking: await staffTrackingDetail(viewer, found.order.id, now),
     ...(detail.view === 'full' && { feedback: feedback ?? null }),
+    // F10 (§7.6): cases, credit, "Refund part of this order" and "Retry refund"; never the kitchen's.
+    ...(detail.view === 'full' &&
+      (viewer.role === 'support' || viewer.role === 'admin') && {
+        support: await getOrderSupport(actor, found.order.id),
+      }),
   };
 }
 

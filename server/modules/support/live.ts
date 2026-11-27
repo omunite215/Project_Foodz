@@ -3,7 +3,7 @@ import { channels } from '@/lib/realtime/channels';
 import { runAsSystem } from '@/server/db/context';
 import { logger } from '@/server/logger';
 import { publish } from '@/server/realtime/pusher';
-import { findChangedCases } from './repo';
+import { findChangedCases, findMoneyBeforeDispute } from './repo';
 
 /*
  * Realtime for F10 (Q4.2): text-free pings after a commit. The queue and badge listen on the
@@ -69,5 +69,23 @@ export async function announceCaseChangesForOrder(orderId: string, since: Date):
     );
   } catch (error) {
     logger.warn({ err: error, orderId }, 'support pings for an order change failed');
+  }
+}
+
+/**
+ * M8.3: a dispute opened on an order Foodz already refunded or credited through support. Staff
+ * are alerted with the amount, so they can answer the bank in Stripe's dashboard.
+ */
+export async function alertDisputeAfterMoney(orderId: string): Promise<void> {
+  try {
+    const money = await runAsSystem('dispute alert', (ctx) => findMoneyBeforeDispute(ctx, orderId));
+    if (money.cents > 0) {
+      logger.error(
+        { alert: 'support-dispute-after-refund', orderId, cents: money.cents },
+        'a dispute opened after a support refund or credit',
+      );
+    }
+  } catch (error) {
+    logger.warn({ err: error, orderId }, 'could not check support money before a dispute');
   }
 }

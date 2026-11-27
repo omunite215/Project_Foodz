@@ -1372,7 +1372,7 @@ BEGIN
     RETURN jsonb_build_object('outcome', 'over-cap');
   END IF;
   SELECT * INTO o FROM orders WHERE id = target FOR UPDATE;
-  IF NOT FOUND OR app_user_is_demo(o.user_id) THEN
+  IF NOT FOUND OR coalesce((SELECT is_demo FROM users WHERE id = o.user_id), false) THEN
     RETURN jsonb_build_object('outcome', 'not-found');
   END IF;
   IF o.status <> 'DELIVERED' THEN
@@ -1382,6 +1382,14 @@ BEGIN
   WHERE s.order_id = target AND s.kind = 'REFUND' AND s.status IN ('SENT', 'IN_REVIEW', 'NEEDS_INFO', 'ON_HOLD');
   IF open_case IS NOT NULL THEN
     RETURN jsonb_build_object('outcome', 'exists', 'caseId', open_case);
+  END IF;
+  -- Checked before anything is written, so a refusal leaves no case behind.
+  IF o.dispute_status IN ('OPEN', 'LOST') THEN
+    RETURN jsonb_build_object('outcome', 'disputed');
+  END IF;
+  IF (d ->> 'total')::integer > app_order_refundable(target, (d ->> 'paidCents')::integer, (d ->> 'externalCents')::integer) THEN
+    RETURN jsonb_build_object('outcome', 'money-changed', 'refundableNowCents',
+      app_order_refundable(target, (d ->> 'paidCents')::integer, (d ->> 'externalCents')::integer));
   END IF;
   IF EXISTS (SELECT 1 FROM jsonb_to_recordset(j -> 'lines') AS l(kind text, "orderItemId" uuid, count integer)
     WHERE l.kind = 'dish' AND NOT EXISTS (SELECT 1 FROM order_items i WHERE i.id = l."orderItemId" AND i.order_id = target

@@ -1244,3 +1244,40 @@ export async function findSupportExport(ctx: DbContext, userId: string) {
   });
   return { cases, reports };
 }
+
+export async function findOrderSupport(ctx: DbContext, orderId: string) {
+  const order = await db(ctx).order.findUnique({
+    where: { id: orderId },
+    select: {
+      status: true,
+      creditedCents: true,
+      autoRefundReason: true,
+      paymentMethod: true,
+      paymentStatus: true,
+    },
+  });
+  if (!order) return null;
+  const cases = await db(ctx).supportCase.findMany({
+    where: { orderId },
+    orderBy: { sentAt: 'asc' },
+    select: { id: true, number: true, kind: true, status: true },
+  });
+  const refunds = await db(ctx).refundPayment.findMany({
+    where: { orderId },
+    select: { kind: true, status: true, amountCents: true },
+  });
+  return { order, cases, refunds };
+}
+
+/** M8.3: support's refunds (not failed) and credit on an order, in cents. */
+export async function findMoneyBeforeDispute(ctx: DbContext, orderId: string) {
+  const refunded = await db(ctx).refundPayment.aggregate({
+    where: { orderId, kind: 'case', status: { in: ['PENDING', 'SUCCEEDED'] } },
+    _sum: { amountCents: true },
+  });
+  const order = await db(ctx).order.findUnique({
+    where: { id: orderId },
+    select: { creditedCents: true },
+  });
+  return { cents: (refunded._sum.amountCents ?? 0) + (order?.creditedCents ?? 0) };
+}

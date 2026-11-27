@@ -725,6 +725,18 @@ export interface FullOrderDetail extends DetailBase {
    * Never on the kitchen's shape. Optional so older fixtures still type-check.
    */
   feedback?: StaffOrderFeedback | null;
+  /** F10 (§7.6): the Support section for SUPPORT and ADMIN; never on the kitchen's shape. */
+  support?: {
+    cases: { caseId: string; number: number; kind: string; status: string }[];
+    creditedCents: number;
+    fromRequestsCents: number;
+    actions: {
+      refundPart: boolean;
+      refundPartWhyNot: string | null;
+      openCaseId: string | null;
+      retryAutoRefund: boolean;
+    };
+  } | null;
 }
 
 export type StaffOrderDetail = KitchenOrderDetail | FullOrderDetail;

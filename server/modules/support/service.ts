@@ -49,8 +49,10 @@ import {
   type RefundDecisionResult,
   type RefundDialogOpening,
   releaseCaseInput,
+  refundFromOrderInput,
   removeCreditInput,
   replyCaseInput,
+  retryAutoRefundInput,
   retryRefundInput,
   SUPPORT_LIMITS,
   takeCaseInput,
@@ -1380,4 +1382,266 @@ export async function closeIncident(
     replayed: outcome.outcome === 'replayed',
     boardNotice: payCents ? `Closed, with ${formatPrice(payCents)} added.` : 'Report closed.',
   };
+}
+
+// ------------------------------------------------------------------ from the order page (A76, A77.2)
+
+/** A76: a refund staff make from a delivered order's page, recorded as a case already decided. */
+export async function refundFromOrder(
+  actor: UserActor,
+  input: unknown,
+  now = new Date(),
+): Promise<RefundDecisionResult> {
+  const parsed = refundFromOrderInput.parse(input);
+  const viewer = await staff({ support: ['decide-refund'], order: ['refund'] });
+  const clock = await storeClock(now);
+  const timings = supportTimings();
+  const loaded = await runAs(actor, async (ctx) => ({
+    order: await repo.findOrderForHelp(ctx, parsed.orderId),
+    store: await repo.findStore(ctx),
+  }));
+  const order = loaded.order;
+  if (!order) throw notFound('That order');
+  const taxRateBps = order.taxRateBps ?? loaded.store?.taxRateBps ?? 700;
+  const eligible = order.items
+    .filter((item) => item.promoEligible)
+    .reduce((sum, item) => sum + item.unitPriceCents * item.quantity, 0);
+  const lines = parsed.lines.map((line) => {
+    const item = order.items.find((candidate) => candidate.id === line.orderItemId);
+    if (!item || line.count > item.quantity) {
+      throw invalidInput('Choose dishes from this order.', {
+        lines: ['Choose dishes from this order.'],
+      });
+    }
+    const figure = dishFigure({
+      unitPriceCents: item.unitPriceCents,
+      count: line.count,
+      promoEligible: item.promoEligible,
+      eligibleCents: eligible,
+      discountCents: order.discountCents,
+      taxRateBps,
+    });
+    const approved = choiceCents(line.choice, figure, line.otherCents);
+    if (approved === null) {
+      throw invalidInput('Enter an amount up to the figure.', {
+        lines: ['Enter an amount up to the figure.'],
+      });
+    }
+    return {
+      kind: 'dish',
+      orderItemId: item.id,
+      count: line.count,
+      problem: line.problem,
+      figureCents: figure,
+      choice: line.choice,
+      approvedCents: approved,
+    };
+  });
+  const added = parsed.added.map((line) => {
+    const cap =
+      line.kind === 'delivery-fee'
+        ? lateFigure(order)
+        : line.kind === 'tip'
+          ? order.tipCents
+          : null;
+    if (cap === null || line.cents > cap) {
+      throw invalidInput('That line is more than it cost.', {
+        added: ['That line is more than it cost.'],
+      });
+    }
+    return {
+      kind: line.kind,
+      orderItemId: null,
+      choice: null,
+      figureCents: cap,
+      approvedCents: line.cents,
+      addedReason: line.reason,
+    };
+  });
+  const totalCents = [...lines, ...added].reduce((sum, line) => sum + line.approvedCents, 0);
+  if (totalCents === 0) {
+    throw invalidInput('Approve at least one line.', { lines: ['Approve at least one line.'] });
+  }
+  if (viewer.role === 'support' && totalCents > SUPPORT_LIMITS.supportCapCents) {
+    throw new AppError('LIMIT_SUPPORT_REFUND', 'Approvals over $100.00 need an admin.', 403, {
+      details: { capCents: SUPPORT_LIMITS.supportCapCents, totalCents },
+    });
+  }
+  const money = await liveMoney(order);
+  const cardLike = money.route === 'card' || money.route === 'sample';
+  const route =
+    parsed.creditInstead || !cardLike
+      ? cardLike
+        ? 'credit-instead'
+        : 'credit'
+      : money.route === 'sample'
+        ? 'sample'
+        : 'card';
+  const steppedUp = await ensureStepUp(actor, parsed.stepUp, now);
+  const full = lines.every((line) => line.approvedCents === line.figureCents);
+  const preset = parsed.message?.preset ? PRESET_WORDS[parsed.message.preset] : null;
+  const message = [preset, parsed.message?.text].filter(Boolean).join(' ') || null;
+  const done = await withFreshCode((code) =>
+    runAs(actor, async (ctx) => {
+      const burst = await repo.countMoneyActions(
+        ctx,
+        actor.userId,
+        new Date(now.getTime() - 60 * MINUTE),
+      );
+      if (burst + 1 >= SUPPORT_LIMITS.moneyStopAt) {
+        throw new AppError(
+          'LIMIT_REACHED',
+          "You've approved 60 refunds this hour. Ask an admin to take over.",
+          409,
+          {
+            details: { which: 'money-hourly' },
+          },
+        );
+      }
+      const ends = await repo.creditEndsAt(ctx, timings.creditMonths);
+      const outcome = await repo.createStaffRefund(
+        ctx,
+        order.id,
+        parsed.idempotencyKey,
+        {
+          reasons: [...new Set(parsed.lines.map((line) => line.problem))],
+          askedCents: lines.reduce((sum, line) => sum + line.figureCents, 0),
+          paidWith: money.route === 'credit' ? 'cash' : money.route,
+          route: money.route,
+          lines: lines.map((line) => ({
+            kind: line.kind,
+            orderItemId: line.orderItemId,
+            count: line.count,
+            problem: line.problem,
+            figureCents: line.figureCents,
+          })),
+        },
+        {
+          outcome: full ? 'approved' : 'part-approved',
+          status: full ? 'APPROVED' : 'PART_APPROVED',
+          total: totalCents,
+          route,
+          message,
+          staffNote: parsed.staffNote,
+          stepUp: steppedUp,
+          paidCents: money.paidCents,
+          externalCents: money.externalCents,
+          refundKey: `refund-${order.id}-phone-${parsed.idempotencyKey}`,
+          credit: { code, endsAt: ends.toISOString() },
+          lines: [
+            ...lines.map((line) => ({
+              kind: line.kind,
+              orderItemId: line.orderItemId,
+              choice: line.choice,
+              figureCents: line.figureCents,
+              approvedCents: line.approvedCents,
+              addedReason: null,
+            })),
+            ...added,
+          ],
+        },
+      );
+      if (outcome.outcome !== 'decided') return { outcome, saved: null, ends };
+      const caseId = repo.outcomeText(outcome.caseId);
+      await audit(ctx, {
+        action: 'support.refund-approved',
+        targetType: 'support_case',
+        targetId: caseId,
+        data: {
+          caseId,
+          orderId: order.id,
+          cents: totalCents,
+          route,
+          from: 'order',
+          stepUp: steppedUp,
+        },
+      });
+      const saved = await notifyIn(ctx, {
+        userId: order.userId,
+        type: 'help.decided',
+        ...NOTICES.decided(order.number, full ? 'approvedCard' : 'partlyApproved'),
+        link: `/orders/${order.id}/help`,
+        order: { orderId: order.id, orderNumber: order.number, status: 'help' },
+      });
+      return { outcome, saved, ends };
+    }),
+  );
+  const outcome = done.outcome;
+  if (outcome.outcome !== 'decided' && outcome.outcome !== 'replayed')
+    throw staffRefusal(outcome, clock);
+  const caseId = repo.outcomeText(outcome.caseId);
+  if (outcome.outcome === 'decided') {
+    const refundPaymentId = repo.outcomeText(outcome.refundPaymentId);
+    await announce(caseId, [
+      ...(done.saved ? [{ kind: 'saved-notice' as const, saved: done.saved }] : []),
+      ...(refundPaymentId && route === 'card'
+        ? [{ kind: 'refund' as const, refundPaymentId, orderId: order.id }]
+        : []),
+      ...(order.user.isDemo
+        ? []
+        : [{ kind: 'email' as const, caseId, email: 'decided' as const, change: 'decided' }]),
+    ]);
+  }
+  return {
+    caseId,
+    status: full ? 'APPROVED' : 'PART_APPROVED',
+    totalCents,
+    route,
+    credit:
+      route === 'credit' || route === 'credit-instead'
+        ? { cents: totalCents, expiresOn: expiresOnWords(done.ends, clock.timeZone) }
+        : null,
+    refund:
+      route === 'card' ? { state: 'pending' } : route === 'sample' ? { state: 'sample' } : null,
+    version: Number(outcome.version ?? 0),
+    replayed: outcome.outcome === 'replayed',
+    boardNotice: boardNoticeOf(route, totalCents, order.user.name, cardWordsOf(order)),
+  };
+}
+
+/** A77.2: retry an automatic refund (F4, F5) that gave up, with a new key. */
+export async function retryAutoRefund(
+  actor: UserActor,
+  input: unknown,
+  now = new Date(),
+): Promise<{ orderId: string; refundPaymentId: string }> {
+  const parsed = retryAutoRefundInput.parse(input);
+  await staff({ order: ['refund'] });
+  const order = await runAs(actor, (ctx) => repo.findOrderForHelp(ctx, parsed.orderId));
+  if (!order?.stripePaymentIntentId) throw notFound('That order');
+  const gateway = paymentGateway();
+  if (!gateway) throw unavailable();
+  let remaining = 0;
+  try {
+    const intent = await gateway.retrieveIntent(order.stripePaymentIntentId);
+    remaining = Math.max(0, intent.amountReceivedCents - intent.refundedCents);
+  } catch {
+    throw unavailable();
+  }
+  const steppedUp = await ensureStepUp(actor, parsed.stepUp, now);
+  const outcome = await runAs(actor, async (ctx) => {
+    const out = await repo.retryAutoRefund(ctx, order.id, parsed.orderVersion, remaining);
+    if (out.outcome === 'done') {
+      await audit(ctx, {
+        action: 'support.refund-retried',
+        targetType: 'order',
+        targetId: order.id,
+        data: { orderId: order.id, cents: remaining, auto: true, stepUp: steppedUp },
+      });
+    }
+    return out;
+  });
+  if (outcome.outcome === 'changed') {
+    throw new AppError('ORDER_CHANGED', 'This order changed a moment ago. Check it again.', 409, {
+      details: { orderId: order.id },
+    });
+  }
+  if (outcome.outcome !== 'done') {
+    throw new AppError('HELP_NOT_OFFERED', "There's no refund to retry on this order.", 409, {
+      details: { why: 'no-refund' },
+    });
+  }
+  const refundPaymentId = repo.outcomeText(outcome.refundPaymentId);
+  await runSupportEffects([{ kind: 'refund', refundPaymentId, orderId: order.id }]);
+  return { orderId: order.id, refundPaymentId };
 }

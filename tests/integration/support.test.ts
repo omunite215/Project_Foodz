@@ -810,3 +810,77 @@ describe('disputes, order help and couriers (M8, A75, A79)', () => {
     ).toBe('FORBIDDEN');
   });
 });
+
+describe('refunds from the order page (A76, M2.3, A77.2)', () => {
+  it('never refunds more than was paid, whatever is sent at once (M2.3)', async () => {
+    const order = await deliveredOrder(priya.userId);
+    const send = () =>
+      call(daniel, () =>
+        staffActions.refundFromOrderAction({
+          orderId: order.id,
+          idempotencyKey: uuid(),
+          expectedRefundableCents: 5897,
+          lines: [{ orderItemId: order.gimbap, count: 1, problem: 'missing', choice: 'all' }],
+          staffNote: 'Customer called about the missing Gimbap.',
+        }),
+      );
+    const results = await Promise.all(Array.from({ length: 20 }, () => send()));
+    const done = results.filter((result) => result?.data);
+    expect(done.length).toBe(4);
+    expect([
+      ...new Set(
+        results.flatMap((result) => (result?.serverError ? [result.serverError.code] : [])),
+      ),
+    ]).toEqual(['MONEY_CHANGED']);
+    const total = await migrator.order.findUniqueOrThrow({ where: { id: order.id } });
+    expect(total.creditedCents + total.refundedCents).toBeLessThanOrEqual(total.totalCents);
+    expect(total.creditedCents).toBe(4 * 1390);
+  });
+
+  it('refuses a phone refund while the customer has a request open (A76.3)', async () => {
+    const order = await deliveredOrder(priya.userId);
+    await fileFood(priya, order);
+    const refused = await call(morgan, () =>
+      staffActions.refundFromOrderAction({
+        orderId: order.id,
+        idempotencyKey: uuid(),
+        expectedRefundableCents: 5897,
+        lines: [{ orderItemId: order.gimbap, count: 1, problem: 'missing', choice: 'all' }],
+        staffNote: 'Customer called.',
+      }),
+    );
+    expect(refused?.serverError?.code).toBe('HELP_ALREADY_REQUESTED');
+  });
+
+  it('retries an automatic refund that gave up with a new key (A77.2)', async () => {
+    const order = await deliveredOrder(maya.userId, { card: true, status: 'PREPARING' });
+    await migrator.order.update({
+      where: { id: order.id },
+      data: {
+        status: 'CANCELLED',
+        autoRefundReason: 'staff-cancel',
+        cancelledAt: new Date(),
+        cancelReason: 'staff',
+        cancelCode: 'other',
+      },
+    });
+    const current = await migrator.order.findUniqueOrThrow({ where: { id: order.id } });
+    const retried = await call(morgan, () =>
+      staffActions.retryAutoRefundAction({ orderId: order.id, orderVersion: current.version }),
+    );
+    const row = await migrator.refundPayment.findUniqueOrThrow({
+      where: { id: retried?.data?.refundPaymentId ?? '' },
+    });
+    expect(row).toMatchObject({
+      kind: 'auto-retry',
+      attempt: 1,
+      amountCents: 5897,
+      idempotencyKey: `refund-${order.id}-staff-cancel-retry-1`,
+    });
+    await refunds.processCaseRefund(row.id);
+    expect(fake.refunds.map((refund) => refund.amountCents)).toEqual([5897]);
+    expect(
+      (await migrator.order.findUniqueOrThrow({ where: { id: order.id } })).paymentStatus,
+    ).toBe('REFUNDED');
+  });
+});
