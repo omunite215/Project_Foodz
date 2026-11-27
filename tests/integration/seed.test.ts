@@ -690,11 +690,12 @@ describe('F5 board fixtures and sample staff (local and CI only)', () => {
         isSample: true,
         isDemo: false,
         twoFactorEnabled: member.twoFactor,
-      })).toSorted((a, b) => a.email.localeCompare(b.email)),
+      })).toSorted((a, b) => (a.email < b.email ? -1 : 1)),
     );
     expect(first.staffTwoFactor?.map((member) => member.email)).toEqual([
       'kitchen@foodz.example',
       'support@foodz.example',
+      'support2@foodz.example',
       'editor@foodz.example',
     ]);
     expect(second.staffTwoFactor?.map((member) => member.totpUri)).toEqual(

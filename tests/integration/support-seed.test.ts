@@ -5,6 +5,7 @@ import { runAsSystem } from '@/server/db/context';
 import { PrismaClient } from '@/server/db/generated/client';
 import { seedCatalog } from '../../prisma/seeding';
 import {
+  CASE_NUMBERS,
   clearSupportFixtures,
   HANA_EXPIRED_CREDIT,
   JORDAN,
@@ -79,7 +80,7 @@ describe('seed:support (Q10.1)', () => {
     expect(await reset()).toBe(11);
     expect(await reset()).toBe(11);
     const cases = await migrator.supportCase.findMany({
-      where: { number: { gte: 501, lte: 521 } },
+      where: { number: { in: CASE_NUMBERS } },
       select: { number: true, status: true, dueAt: true, kind: true },
       orderBy: { number: 'asc' },
     });
@@ -111,7 +112,9 @@ describe('seed:support (Q10.1)', () => {
     ]);
     const sequence = await migrator.$queryRaw<{ last_value: bigint; is_called: boolean }[]>`
       SELECT last_value, is_called FROM support_case_number_seq`;
-    expect(sequence[0]).toEqual({ last_value: 522n, is_called: false });
+    const highest = await migrator.supportCase.aggregate({ _max: { number: true } });
+    const next = (highest._max.number ?? 0n) > 521n ? highest._max.number! + 1n : 522n;
+    expect(sequence[0]).toEqual({ last_value: next, is_called: false });
     const held = await migrator.supportCaseStaff.findFirstOrThrow({
       where: { supportCase: { number: 503 } },
       select: { holderId: true },
@@ -158,7 +161,7 @@ describe('seed:support (Q10.1)', () => {
   it("clears a courier's cases before the partner seed deletes him, and the seed puts them back", async () => {
     await migrator.$transaction((tx) => clearSupportRows(tx, { partnerIds: [people.diego] }));
     const left = await migrator.supportCase.findMany({
-      where: { number: { gte: 501, lte: 521 } },
+      where: { number: { in: CASE_NUMBERS } },
       select: { number: true },
     });
     expect(left.map((row) => Number(row.number)).toSorted((a, b) => a - b)).toEqual([

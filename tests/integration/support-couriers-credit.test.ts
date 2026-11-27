@@ -107,16 +107,20 @@ async function order(
   const delivery = await migrator.delivery.create({
     data: {
       orderId: created.id,
-      status,
+      status: 'PICKED_UP',
       partnerId: courier.partnerId,
-      endedPartnerId: status === 'DELIVERED' ? courier.partnerId : null,
       partnerFeeCents: 764,
-      deliveredAt,
-      endedAt: deliveredAt,
       pickedUpAt: new Date(Date.now() - 50 * 60_000),
     },
     select: { id: true },
   });
+  // Delivered as the app does it, so F9's ledger trigger writes the courier's entries.
+  if (deliveredAt) {
+    await migrator.$executeRaw`
+      UPDATE deliveries SET status = 'DELIVERED', delivered_at = ${deliveredAt}::timestamp(3),
+        ended_at = ${deliveredAt}::timestamp(3), handover_how = 'code'
+      WHERE id = ${delivery.id}::uuid`;
+  }
   return { ...created, deliveryId: delivery.id, itemId: created.items[0]!.id };
 }
 
@@ -297,6 +301,9 @@ async function creditFor(cents: number) {
 describe('store credit spent and left over (M6, S5)', () => {
   it('applies a credit by id in the cart without ever showing its code (S5.2, M5.2)', async () => {
     const credit = await creditFor(800);
+    // Issued on the database's clock, which may run ahead of this one: still usable at once.
+    await migrator.$executeRaw`
+      UPDATE coupons SET starts_at = starts_at + interval '30 seconds' WHERE id = ${credit.id}::uuid`;
     const quote = await cart.quoteCart(
       priya.actor,
       {
@@ -517,16 +524,17 @@ describe('store credit spent and left over (M6, S5)', () => {
     });
     const detail = await call(morgan, () => board.getStaffOrderDetail(morgan.actor, found.orderId));
     const entries = (detail?.timeline ?? []).filter((entry) => entry.type === 'support');
-    expect(entries.map((entry) => (entry.type === 'support' ? entry.event : null))).toEqual([
-      'help-requested',
-      'credit-issued',
-      'refund-approved',
-    ]);
-    expect(entries[0]).toMatchObject({
+    // credit-issued and refund-approved share the decision's instant, so their order is open.
+    expect(
+      entries.map((entry) => (entry.type === 'support' ? entry.event : '')).toSorted(),
+    ).toEqual(['credit-issued', 'help-requested', 'refund-approved']);
+    const eventOf = (name: string) =>
+      entries.find((entry) => entry.type === 'support' && entry.event === name);
+    expect(eventOf('help-requested')).toMatchObject({
       by: { kind: 'customer' },
       caseNumber: Number(found.number),
     });
-    expect(entries[2]).toMatchObject({
+    expect(eventOf('refund-approved')).toMatchObject({
       cents: 500,
       to: 'credit',
       by: { kind: 'staff', name: 'Morgan Diaz', role: 'support' },

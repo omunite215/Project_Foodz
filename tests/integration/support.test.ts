@@ -78,6 +78,8 @@ async function deliveredOrder(
     minutesAgo?: number;
     courier?: TestPartner;
     status?: 'DELIVERED' | 'PREPARING' | 'PICKED_UP';
+    /** A bigger total than the cart's (the $100.00 limit), set before the courier's ledger is written. */
+    totalCents?: number;
   } = {},
 ) {
   counter += 1;
@@ -120,7 +122,7 @@ async function deliveredOrder(
       taxCents: 336,
       taxRateBps: 700,
       tipCents: 500,
-      totalCents: 5897,
+      totalCents: options.totalCents ?? 5897,
       placedAt,
       arrivalFromMinutes: 25,
       arrivalToMinutes: 35,
@@ -155,19 +157,23 @@ async function deliveredOrder(
     },
   });
   const courier = options.courier ?? luis;
-  await migrator.delivery.create({
+  const delivery = await migrator.delivery.create({
     data: {
       orderId: order.id,
-      status:
-        status === 'DELIVERED' ? 'DELIVERED' : status === 'PICKED_UP' ? 'PICKED_UP' : 'ASSIGNED',
+      status: status === 'DELIVERED' || status === 'PICKED_UP' ? 'PICKED_UP' : 'ASSIGNED',
       partnerId: courier.partnerId,
-      endedPartnerId: status === 'DELIVERED' ? courier.partnerId : null,
       partnerFeeCents: 764,
       tipCents: 500,
-      deliveredAt,
-      endedAt: deliveredAt,
     },
+    select: { id: true },
   });
+  // Delivered as the app does it, so F9's ledger trigger writes the courier's entries.
+  if (status === 'DELIVERED' && deliveredAt) {
+    await migrator.$executeRaw`
+      UPDATE deliveries SET status = 'DELIVERED', delivered_at = ${deliveredAt}::timestamp(3),
+        ended_at = ${deliveredAt}::timestamp(3), handover_how = 'code'
+      WHERE id = ${delivery.id}::uuid`;
+  }
   const gimbap = order.items.find((item) => item.title === 'Gimbap')!.id;
   const padThai = order.items.find((item) => item.title === 'Pad Thai')!.id;
   return { id: order.id, number: order.number, gimbap, padThai };
@@ -566,7 +572,7 @@ describe('deciding a refund (A73, M2, M3, M5)', () => {
   });
 
   it('keeps SUPPORT under $100.00, asks for a code when stale, and refuses the kitchen and the demo admin', async () => {
-    const order = await deliveredOrder(priya.userId);
+    const order = await deliveredOrder(priya.userId, { totalCents: 15_000 });
     await call(priya, () =>
       actions.requestHelpAction({
         kind: 'never-arrived',
@@ -577,12 +583,7 @@ describe('deciding a refund (A73, M2, M3, M5)', () => {
     );
     const found = await caseOf(order.id);
     const [whole] = await linesOf(found.id);
-    expect(whole!.figureCents).toBe(5897);
-    await migrator.order.update({ where: { id: order.id }, data: { totalCents: 15_000 } });
-    await migrator.refundRequestLine.update({
-      where: { id: whole!.id },
-      data: { figureCents: 15_000 },
-    });
+    expect(whole!.figureCents).toBe(15_000);
     const input = {
       caseId: found.id,
       caseVersion: found.version,

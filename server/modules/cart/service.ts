@@ -70,7 +70,14 @@ type CouponBase = Omit<CouponRow, 'sourceOrder'>;
 type DishRow = Awaited<ReturnType<typeof findDishes>>[number];
 type RedemptionRow = Awaited<ReturnType<typeof findRedemptions>>[number];
 
-const toFacts = (row: CouponBase): CouponFacts => ({
+/**
+ * F10 (M5): a store credit works from the moment it is issued. Its start is the database's clock,
+ * which can run a moment ahead of this server's, so it never counts as "not started yet".
+ */
+const startOf = (row: CouponBase, now: Date) =>
+  row.isStoreCredit && row.startsAt.getTime() > now.getTime() ? now : row.startsAt;
+
+const toFacts = (row: CouponBase, now: Date): CouponFacts => ({
   code: row.code,
   description: row.description,
   type: row.type,
@@ -84,7 +91,7 @@ const toFacts = (row: CouponBase): CouponFacts => ({
   ownerUserId: row.ownerUserId,
   isStoreCredit: row.isStoreCredit,
   isActive: row.isActive,
-  startsAt: row.startsAt,
+  startsAt: startOf(row, now),
   endsAt: row.endsAt,
 });
 
@@ -369,6 +376,7 @@ export interface CheckoutPricing {
     usageLimit: number | null;
     perUserLimit: number | null;
     ownerUserId: string | null;
+    isStoreCredit: boolean;
   } | null;
   /** Each priced dish's current title, by menu item id. */
   titles: Map<string, string>;
@@ -459,7 +467,7 @@ async function priceCart(
 
   let code: CodeCheck | null = null;
   if (parsed.code) {
-    const coupon = facts.coupon ? toFacts(facts.coupon) : null;
+    const coupon = facts.coupon ? toFacts(facts.coupon, now) : null;
     const customer = facts.coupon
       ? customerFacts(userId, facts.coupon.id, facts.redemptions)
       : { userId, redeemed: 0, heldBy: [] };
@@ -502,7 +510,7 @@ async function priceCart(
       {
         kind: 'lookup',
         code: row.code,
-        coupon: toFacts(row),
+        coupon: toFacts(row, now),
         customer: customerFacts(userId, row.id, facts.redemptions),
       },
       { lines: lines.map((line) => line.priced), deliveryFeeCents: figures.delivery.feeCents, now },
@@ -564,6 +572,7 @@ async function priceCart(
           usageLimit: facts.coupon.usageLimit,
           perUserLimit: facts.coupon.perUserLimit,
           ownerUserId: facts.coupon.ownerUserId,
+          isStoreCredit: facts.coupon.isStoreCredit,
         }
       : null;
 

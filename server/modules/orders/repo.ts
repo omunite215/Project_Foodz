@@ -154,13 +154,14 @@ export function countCustomerUses(ctx: DbContext, couponId: string, userId: stri
  */
 export async function takeCouponUse(
   ctx: DbContext,
-  coupon: { id: string; usageLimit: number | null },
+  coupon: { id: string; usageLimit: number | null; isStoreCredit?: boolean },
   now: Date,
 ) {
   const window: Prisma.CouponWhereInput = {
     id: coupon.id,
     isActive: true,
-    startsAt: { lte: now },
+    // F10: a store credit works from its issue, whatever the two clocks say (cart/service.ts).
+    ...(!coupon.isStoreCredit && { startsAt: { lte: now } }),
     OR: [{ endsAt: null }, { endsAt: { gt: now } }],
   };
   if (coupon.usageLimit === null) {

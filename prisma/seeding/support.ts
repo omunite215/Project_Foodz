@@ -39,7 +39,7 @@ export const SUPPORT_ORDER_NUMBERS = [
   'S3030',
   'S3031',
 ] as const;
-const CASE_NUMBERS = [501, 502, 503, 504, 505, 506, 507, 510, 511, 520, 521];
+export const CASE_NUMBERS = [501, 502, 503, 504, 505, 506, 507, 510, 511, 520, 521];
 
 export interface SupportPeople {
   luis: string;
