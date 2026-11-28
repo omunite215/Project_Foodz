@@ -1,4 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { channelPeriod } from '@/lib/realtime/channels';
 
 const mocks = vi.hoisted(() => ({
   trigger: vi.fn<(channel: string, event: string, data: unknown) => Promise<Response>>(),
@@ -36,14 +37,13 @@ beforeEach(() => {
 });
 
 describe('publish', () => {
-  it('sends the event to the channel', async () => {
+  it("sends the event to the channel's current period name (F11 Y3.2)", async () => {
     mocks.trigger.mockResolvedValue(new Response('{}'));
+    const period = channelPeriod(Date.now());
     await publish('private-user-1', 'notification.created', notification);
-    expect(mocks.trigger).toHaveBeenCalledWith(
-      'private-user-1',
-      'notification.created',
-      notification,
-    );
+    const [channel] = mocks.trigger.mock.calls[0] ?? [];
+    expect([`private-user-1.e${period}`, `private-user-1.e${period + 1}`]).toContain(channel);
+    expect(mocks.trigger).toHaveBeenCalledWith(channel, 'notification.created', notification);
     expect(mocks.error).not.toHaveBeenCalled();
   });
 

@@ -33,11 +33,25 @@ export const channels = {
   support: 'private-support',
   /** F10: demo cases only, for the demo admin (Q4.2). */
   supportDemo: 'private-support-demo',
+  /** F11: customer, applicant and partner accounts changed (SUPPORT, ADMIN, the demo admin). */
+  users: 'private-users',
+  /** F11: staff accounts changed (ADMIN and the demo admin; never SUPPORT, U16). */
+  usersStaff: 'private-users-staff',
 } as const;
 
 export type ParsedChannel =
   | { kind: 'order' | 'user' | 'partner' | 'track'; id: string }
-  | { kind: 'ops' | 'opsDemo' | 'opsMap' | 'opsMapDemo' | 'support' | 'supportDemo' };
+  | {
+      kind:
+        | 'ops'
+        | 'opsDemo'
+        | 'opsMap'
+        | 'opsMapDemo'
+        | 'support'
+        | 'supportDemo'
+        | 'users'
+        | 'usersStaff';
+    };
 
 /** Returns null for anything that is not exactly one of the channels above. */
 export function parseChannel(name: string): ParsedChannel | null {
@@ -47,6 +61,8 @@ export function parseChannel(name: string): ParsedChannel | null {
   if (name === channels.opsMapDemo) return { kind: 'opsMapDemo' };
   if (name === channels.support) return { kind: 'support' };
   if (name === channels.supportDemo) return { kind: 'supportDemo' };
+  if (name === channels.users) return { kind: 'users' };
+  if (name === channels.usersStaff) return { kind: 'usersStaff' };
   const match = SCOPED.exec(name);
   const kind = match?.[1];
   const id = match?.[2];
@@ -54,4 +70,33 @@ export function parseChannel(name: string): ParsedChannel | null {
     return null;
   }
   return { kind, id };
+}
+
+/*
+ * F11 (Y3.2): every private channel is renewed every 30 seconds. The server publishes only on
+ * the current period's name (`private-ops.e1234`) and authorises a subscription only for the
+ * period before, the current one and the next. A client whose sessions ended can't authorise
+ * the next name, so within 60 seconds it hears nothing more, whatever its code does. Clients
+ * subscribe to the next name a little before each change and leave the old one a little after,
+ * so clocks a few seconds apart lose nothing.
+ */
+export const CHANNEL_PERIOD_MS = 30_000;
+/** How early a client joins the next period's name, and how long it keeps the last one. */
+export const CHANNEL_OVERLAP_MS = 10_000;
+
+export const channelPeriod = (atMs: number) => Math.floor(atMs / CHANNEL_PERIOD_MS);
+
+export const periodChannel = (channel: string, period: number) => `${channel}.e${period}`;
+
+/** The channel and period of a period name; null for anything else. */
+export function splitPeriod(name: string): { channel: string; period: number } | null {
+  const match = /^(.+)\.e(\d{1,12})$/.exec(name);
+  if (!match?.[1] || !match[2]) return null;
+  return { channel: match[1], period: Number(match[2]) };
+}
+
+/** Whether a subscription to `period` may be authorised now: the last, current or next one. */
+export function periodAllowed(period: number, nowMs: number) {
+  const current = channelPeriod(nowMs);
+  return period >= current - 1 && period <= current + 1;
 }

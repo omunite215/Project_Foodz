@@ -212,6 +212,14 @@ export interface RealtimeEvents {
   'help.changed': { at: string };
   /** F10, on `private-partner-{id}`: one of his reports or notices changed. */
   'report.changed': { at: string };
+  /**
+   * F11, on `private-user-{id}` (and `private-partner-{id}` for a courier): this account's
+   * sessions ended (a ban, a role change, staff's sign-out everywhere). No reason and no text
+   * (Y3.1); open screens show the signed-out notice.
+   */
+  'session.ended': { at: string };
+  /** F11, on `private-users` or `private-users-staff`: one account's row changed; lists refetch it. */
+  'users.changed': { id: string; at: string };
 }
 
 export type RealtimeEventName = keyof RealtimeEvents;

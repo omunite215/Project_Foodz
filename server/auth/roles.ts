@@ -33,6 +33,17 @@ export function roleHome(role: Role): '/admin' | '/partner' | null {
 /** Everything a signed-in actor can be allowed to do. Deny unless listed. */
 export const statements = {
   ...defaultStatements,
+  // F11: the library's own user verbs stay for its plugin (its HTTP endpoints are closed, Y1.4);
+  // the rest are the user list, bans, lifting, changing a ban and staff's sign-out everywhere.
+  user: [
+    ...defaultStatements.user,
+    'read-member',
+    'read-staff',
+    'ban-staff',
+    'lift-ban',
+    'change-ban',
+    'sign-out',
+  ],
   // F5: `refuse` turns down a New order (the kitchen has no `cancel`, U2); `move-back` and
   // `hand-over` are ADMIN's overrides (A8.3, A9).
   order: [
@@ -125,6 +136,7 @@ const support = ac.newRole({
   partner: ['review-application', 'suspend'],
   delivery: ['track-any', 'assign', 'confirm-handover'],
   support: ['read-case', 'decide-refund', 'resolve-report', 'ban-member'],
+  user: ['read-member', 'sign-out'],
   contact: ['read', 'update'],
   review: ['moderate'],
   earnings: ['read', 'record-cash'],
@@ -141,7 +153,22 @@ const contentEditor = ac.newRole({
 // Admins get Better Auth's user management, except impersonation.
 const admin = ac.newRole({
   ...selfService,
-  user: ['create', 'list', 'set-role', 'ban', 'delete', 'set-password', 'get', 'update'],
+  user: [
+    'create',
+    'list',
+    'set-role',
+    'ban',
+    'delete',
+    'set-password',
+    'get',
+    'update',
+    'read-member',
+    'read-staff',
+    'ban-staff',
+    'lift-ban',
+    'change-ban',
+    'sign-out',
+  ],
   session: ['list', 'revoke', 'delete'],
   // No `refuse`: ADMIN cancels New orders as a staff cancellation (design D14).
   order: ['read-any', 'update-status', 'move-back', 'hand-over', 'cancel', 'refund'],

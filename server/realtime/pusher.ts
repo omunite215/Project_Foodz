@@ -1,5 +1,6 @@
 import 'server-only';
 import Pusher from 'pusher';
+import { channelPeriod, periodChannel } from '@/lib/realtime/channels';
 import type { RealtimeEventName, RealtimeEvents } from '@/lib/realtime/events';
 import { logger } from '@/server/logger';
 import { isRealtimeConfigured } from './config';
@@ -32,7 +33,12 @@ export async function publish<E extends RealtimeEventName>(
 ) {
   if (!isRealtimeConfigured()) return;
   try {
-    const response = await getPusher().trigger(channel, event, data);
+    // Only the current period's name hears it (F11 Y3.2, lib/realtime/channels.ts).
+    const response = await getPusher().trigger(
+      periodChannel(channel, channelPeriod(Date.now())),
+      event,
+      data,
+    );
     // Soketi reports some rejections (a wrong secret, for one) as 200 with an error body.
     const body = await response.text();
     if (body.includes('"error"')) {

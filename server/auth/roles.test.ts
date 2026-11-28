@@ -43,6 +43,13 @@ const MATRIX: [Permission, Role[]][] = [
   [{ user: ['ban'] }, ['admin']],
   [{ user: ['impersonate'] }, []],
   [{ user: ['get'] }, ['admin']],
+  // F11 (B3, K6.1).
+  [{ user: ['read-member'] }, ['support', 'admin']],
+  [{ user: ['read-staff'] }, ['admin']],
+  [{ user: ['ban-staff'] }, ['admin']],
+  [{ user: ['lift-ban'] }, ['admin']],
+  [{ user: ['change-ban'] }, ['admin']],
+  [{ user: ['sign-out'] }, ['support', 'admin']],
   [
     { account: ['update-own'] },
     ['customer', 'partner', 'kitchen', 'support', 'content_editor', 'admin'],

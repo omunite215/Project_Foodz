@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { channels, parseChannel } from './channels';
+import {
+  CHANNEL_PERIOD_MS,
+  channelPeriod,
+  channels,
+  parseChannel,
+  periodAllowed,
+  periodChannel,
+  splitPeriod,
+} from './channels';
 
 const ID = '0196a1b2-0000-7000-8000-000000000001';
 
@@ -37,5 +45,25 @@ describe('parseChannel', () => {
     '',
   ])('rejects %j', (name) => {
     expect(parseChannel(name)).toBeNull();
+  });
+});
+
+describe('channel periods (F11 Y3.2)', () => {
+  it('names, splits and limits period names', () => {
+    const at = 1000 * CHANNEL_PERIOD_MS + 5;
+    expect(channelPeriod(at)).toBe(1000);
+    expect(periodChannel(channels.ops, 1000)).toBe('private-ops.e1000');
+    expect(splitPeriod('private-ops.e1000')).toEqual({ channel: 'private-ops', period: 1000 });
+    expect(splitPeriod(`private-user-${ID}.e7`)).toEqual({ channel: channels.user(ID), period: 7 });
+    expect(splitPeriod('private-ops')).toBeNull();
+    expect(splitPeriod('private-ops.e')).toBeNull();
+    expect(splitPeriod('private-ops.ex1')).toBeNull();
+    expect([999, 1000, 1001].map((p) => periodAllowed(p, at))).toEqual([true, true, true]);
+    expect([998, 1002].map((p) => periodAllowed(p, at))).toEqual([false, false]);
+  });
+
+  it('names the F11 user list channels', () => {
+    expect(parseChannel(channels.users)).toEqual({ kind: 'users' });
+    expect(parseChannel(channels.usersStaff)).toEqual({ kind: 'usersStaff' });
   });
 });

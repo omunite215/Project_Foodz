@@ -392,7 +392,9 @@ const POLICIES = {
     message: "You've opened a lot of routes. Try again in {wait}.",
   },
   'support.photo-link': { points: 120, duration: 600 },
-  'realtime.auth': { points: 60, duration: 60 },
+  // F11 (Y3.2): channels are renewed every 30 s, so each one a tab listens to authorises twice a
+  // minute; a few tabs with a handful of channels each stay well under this.
+  'realtime.auth': { points: 240, duration: 60 },
   'upload.request': { points: 30, duration: 600 },
   // Address suggestions while typing (debounced in the browser).
   'geo.search': { points: 30, duration: 60 },
