@@ -75,6 +75,18 @@ test("a report about a courier shows the courier's side", async ({ page }) => {
   await expect(page.getByRole('heading', { name: "Hana's report" })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Open partner page' })).toBeVisible();
   await expectAccessibleBothThemes(page);
+
+  // The partner page's fourth tab (design 3.23).
+  await page.getByRole('link', { name: 'Open partner page' }).click();
+  await expect(page).toHaveTitle('Partner reports | Foodz Admin', { timeout: 30_000 });
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Partner sections' })
+      .getByRole('link', { name: 'Reports' }),
+  ).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('heading', { name: /^Reports about / })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Case 505' }).first()).toBeVisible();
+  await expectAccessibleBothThemes(page);
 });
 
 test('the demo admin reads a real case masked', async ({ page }) => {

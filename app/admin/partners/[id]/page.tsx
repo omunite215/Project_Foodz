@@ -7,6 +7,7 @@ import type { PartnerReview } from '@/server/modules/partners/review-schema';
 import { listQueryFromSearch } from '@/server/modules/partners/review-schema';
 import { getPartnerReview } from '@/server/modules/partners/review-service';
 import { getPartnerRatings } from '@/server/modules/ratings/service';
+import { getPartnerReports } from '@/server/modules/support/queue';
 import { AdminPage } from '@/components/admin/admin-page';
 import { StaffGate } from '@/components/admin/staff-gate';
 import {
@@ -65,6 +66,8 @@ async function loadSection(
       page: Number.isFinite(page) && page > 0 ? page : 1,
       dir: firstParam(search.entriesDir) === 'asc' ? 'asc' : 'desc',
     }).catch(() => null);
+  } else if (view === 'reports') {
+    sections.reports = await getPartnerReports(actor, { partnerId }).catch(() => null);
   } else if (view === 'ratings') {
     sections.ratings = await getPartnerRatings(actor, { partnerId, cursor: null }).catch(
       () => null,

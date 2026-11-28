@@ -1,6 +1,6 @@
 'use client';
 
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Bike,
   Flag,
@@ -91,35 +91,38 @@ const CHIP =
 export function CasePage({ initial }: { initial: CasePageView }) {
   const shell = useStaffShell();
   const queryClient = useQueryClient();
-  const query = useQuery({
-    queryKey: SUPPORT_KEYS.case(initial.caseId),
-    initialData: initial,
-    queryFn: async () => {
-      const outcome = await callAction(() => caseAction({ caseId: initial.caseId }));
-      if (!outcome.ok) throw new Error(outcome.error.message);
-      return outcome.data;
-    },
-  });
-  const view = query.data;
+  // The server's render is the first view, and every fresh render (a router refresh) replaces it.
+  const [shown, setShown] = useState({ from: initial, view: initial });
+  if (shown.from !== initial) setShown({ from: initial, view: initial });
+  const view = shown.view;
+  const caseId = initial.caseId;
+  const read = async () => {
+    const outcome = await callAction(() => caseAction({ caseId }));
+    if (outcome.ok) setShown((current) => ({ ...current, view: outcome.data }));
+  };
   const refetch = async () => {
-    await query.refetch();
+    await read();
     void queryClient.invalidateQueries({ queryKey: SUPPORT_KEYS.queue });
     void queryClient.invalidateQueries({ queryKey: SUPPORT_KEYS.badge });
   };
+  const readRef = useRef(read);
+  useEffect(() => {
+    readRef.current = read;
+  });
   useChannelEvent(
     shell.readOnly ? channels.supportDemo : channels.support,
     'support.changed',
     (event) => {
-      if (event.caseId === initial.caseId) void query.refetch();
+      if (event.caseId === caseId) void readRef.current();
     },
   );
   useEffect(() => {
     const onVisible = () => {
-      if (document.visibilityState === 'visible') void query.refetch();
+      if (document.visibilityState === 'visible') void readRef.current();
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
-  }, [query]);
+  }, []);
 
   return (
     <AdminPage title={`Case ${view.number}`}>
