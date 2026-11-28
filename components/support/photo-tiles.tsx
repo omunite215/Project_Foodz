@@ -54,6 +54,8 @@ export interface PhotoUploads {
   clear: () => void;
   /** A thumbnail's link lapsed: ask for a fresh one. */
   refresh: (key: string) => void;
+  /** A draft read after the page drew (S2.10): its uploads join and draw again. */
+  keep: (kept: KeptUpload[]) => void;
 }
 
 export interface UsePhotoUploadsOptions {
@@ -98,6 +100,7 @@ export function usePhotoUploads(options: UsePhotoUploadsOptions): PhotoUploads {
     remove: (key) => queue.remove(key),
     clear: () => queue.clear(),
     refresh: (key) => queue.refresh(key),
+    keep: (kept) => queue.keep(kept),
   };
 }
 

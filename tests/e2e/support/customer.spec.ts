@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { TestInfo } from '@playwright/test';
 import { Client } from 'pg';
 import { newCreditCode } from '../../../server/modules/support/credit-code';
@@ -19,6 +20,10 @@ test.describe.configure({ mode: 'serial' });
 const MINE = ['S3005', 'S3007', 'S3008', 'S3009', 'S3010'];
 const ids = new Map<string, string>();
 const wide = (testInfo: TestInfo) => testInfo.project.name === 'support-1440';
+const phone = (testInfo: TestInfo) => testInfo.project.name === 'support-375';
+
+/** A real image from the app's own files, for the photo check to accept and re-encode. */
+const PNG = readFileSync('public/partner/icons/icon-192.png');
 
 test.beforeAll(async () => {
   const client = new Client({
@@ -139,6 +144,44 @@ test('the food form asks for what is missing, quotes the amount and sends one re
   // The Orders list words the row (design 1.15).
   await page.goto('/account/orders');
   await expect(page.getByText('Help requested').first()).toBeVisible();
+});
+
+test('her ticks, note and photo come back after a reload and after Back (S2.10)', async ({
+  page,
+}, testInfo) => {
+  test.skip(!phone(testInfo), 'One width: the draft lives in this tab.');
+  const id = orderId('S3007');
+  await page.goto(`/orders/${id}/help?kind=food`);
+  await page.waitForLoadState('networkidle');
+  const tick = page.getByRole('checkbox', { name: /^Kimchi × 1/ });
+  await tick.check();
+  await page
+    .getByRole('group', { name: 'What was wrong with Kimchi?' })
+    .getByText('Missing')
+    .click();
+  await page.getByLabel('Tell us more (optional)').fill('The bag was torn at the side.');
+  await page
+    .getByLabel(/^Add photos, /)
+    .setInputFiles({ name: 'bag.png', mimeType: 'image/png', buffer: PNG });
+  await expect(page.getByRole('img', { name: 'Your photo 1' })).toBeVisible({ timeout: 30_000 });
+
+  await page.reload();
+  await page.waitForLoadState('networkidle');
+  await expect(tick).toBeChecked();
+  await expect(page.getByLabel('Tell us more (optional)')).toHaveValue(
+    'The bag was torn at the side.',
+  );
+  await expect(page.getByRole('img', { name: 'Your photo 1' })).toBeVisible({ timeout: 15_000 });
+
+  // Back inside the form steps back to the choices; Back again finds everything.
+  await page.getByRole('link', { name: 'Get help', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Get help' })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('checkbox', { name: /^Kimchi × 1/ })).toBeChecked();
+  await expect(page.getByLabel('Tell us more (optional)')).toHaveValue(
+    'The bag was torn at the side.',
+  );
+  await expect(page.getByRole('img', { name: 'Your photo 1' })).toBeVisible({ timeout: 15_000 });
 });
 
 test('the last minutes, a closed window and a disputed payment each say so', async ({ page }) => {

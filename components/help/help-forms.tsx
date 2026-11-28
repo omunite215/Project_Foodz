@@ -42,7 +42,7 @@ import { PhotoTiles, usePhotoUploads } from '@/components/support/photo-tiles';
 import { Spinner } from '@/components/ui/spinner';
 import { callAction, type ActionFailure } from '@/lib/action-result';
 import { announce } from '@/lib/announce';
-import { forgetDraft, saveDraft, takeDraft } from '@/lib/form-draft';
+import { forgetDraft, peekDraft, saveDraft } from '@/lib/form-draft';
 import { formatPrice } from '@/lib/format';
 import {
   CANCEL_CHOICES,
@@ -204,8 +204,12 @@ const draftSchema = z.object({
     }),
   ),
   note: z.string().max(1000),
+  /** Photos already checked stay attached with the draft (S2.10). */
+  uploads: z.array(z.uuid()).max(3).default([]),
 });
-type SavedFood = z.infer<typeof draftSchema>;
+
+/** S2.10: photos stay attached for 24 hours; the draft lives as long. */
+const DRAFT_DAY_MS = 24 * 60 * 60 * 1000;
 
 const draftPath = (orderId: string) => `/orders/${orderId}/help?kind=food`;
 
@@ -235,10 +239,7 @@ export function FoodForm({
     problem: (item: string) => `${id}-problem-${item}`,
     note: `${id}-note`,
   };
-  const [saved] = useState<SavedFood | null>(() =>
-    typeof window === 'undefined' ? null : takeDraft(draftPath(orderId), orderId, draftSchema),
-  );
-  const [key] = useState(() => saved?.key ?? crypto.randomUUID());
+  const [key, setKey] = useState(() => crypto.randomUUID());
   const initial: FoodDraft = prefill
     ? {
         note: prefill.note,
@@ -249,11 +250,16 @@ export function FoodForm({
           ]),
         ),
       }
-    : saved
-      ? { dishes: saved.dishes, note: saved.note }
-      : { dishes: {}, note: '' };
+    : { dishes: {}, note: '' };
   const problems = useProblems();
-  const uploads = usePhotoUploads({ purpose: 'REFUND_PHOTO' });
+  const readyRef = useRef<string[]>([]);
+  const uploads = usePhotoUploads({
+    purpose: 'REFUND_PHOTO',
+    onReadyChange: (ready) => {
+      readyRef.current = ready;
+      remember(form.state.values);
+    },
+  });
   const refusals = useRefusals(context, 'requests');
 
   const form = useForm({
@@ -261,6 +267,23 @@ export function FoodForm({
     onSubmit: () => sender.start(),
   });
   const values = useStore(form.store, (state) => state.values);
+
+  // S2.10: her ticks, counts, note and checked photos come back after a reload or Back. Read
+  // after the page drew (the server has no session storage) and left in place until she sends.
+  const restoredFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (prefill || restoredFor.current === orderId) return;
+    restoredFor.current = orderId;
+    const saved = peekDraft(draftPath(orderId), orderId, draftSchema, { lifetimeMs: DRAFT_DAY_MS });
+    if (!saved) return;
+    setKey(saved.key);
+    readyRef.current = saved.uploads;
+    // Kept defaults: otherwise the next render's defaults (empty) would undo the restore.
+    form.reset({ dishes: saved.dishes, note: saved.note }, { keepDefaultValues: true });
+    if (saved.uploads.length > 0) uploads.keep(saved.uploads.map((uploadId) => ({ uploadId })));
+    // Once per order, on arrival.
+    // oxlint-disable-next-line react/exhaustive-deps
+  }, [orderId]);
   const dishOf = (item: string, quantity: number): DishDraft =>
     values.dishes[item] ?? { ticked: false, problem: null, count: quantity, gotInstead: '' };
   const setDish = (item: string, quantity: number, change: Partial<DishDraft>) => {
@@ -268,7 +291,8 @@ export function FoodForm({
     form.setFieldValue('dishes', next);
     remember({ ...values, dishes: next });
   };
-  const remember = (next: FoodDraft) => saveDraft(draftPath(orderId), orderId, { key, ...next });
+  const remember = (next: FoodDraft) =>
+    saveDraft(draftPath(orderId), orderId, { key, ...next, uploads: readyRef.current });
 
   const lines = help.dishes.flatMap((dish) => {
     const draft = values.dishes[dish.orderItemId];
