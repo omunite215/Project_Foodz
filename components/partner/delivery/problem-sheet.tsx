@@ -359,7 +359,7 @@ function ProblemGroupList({
 }
 
 /** The 911 step (design 2.3, P67): "Call 911" first, then Foodz Kitchen, then the status line. */
-function UrgentStep({
+export function UrgentStep({
   status,
   kitchenPhone,
   onDetails,
