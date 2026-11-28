@@ -209,7 +209,7 @@ function focusSoon(target: HTMLElement | null | undefined) {
   requestAnimationFrame(() => target?.focus());
 }
 
-const NO_CART_META = { code: null, addressId: null, placed: null };
+const NO_CART_META = { code: null, creditId: null, addressId: null, placed: null };
 
 const COARSE_NARROW = '(pointer: coarse) and (width < 64rem)';
 const TEXT_TYPES = new Set(['text', 'tel', 'email', 'search', 'number', '']);
@@ -493,7 +493,7 @@ export function Checkout({
   const request: QuoteRequest = {
     lines: lines.map(toQuoteLine),
     delivery: addressId ? { kind: 'saved', addressId } : { kind: 'none' },
-    ...(meta.code ? { code: meta.code } : {}),
+    ...(meta.code ? { code: meta.code } : meta.creditId ? { creditId: meta.creditId } : {}),
     tip,
     method,
   };
@@ -1233,7 +1233,11 @@ export function Checkout({
     const input: PlaceOrderInput = {
       attemptKey,
       lines: request.lines,
-      ...(code ? { code } : {}),
+      ...(code
+        ? { code }
+        : !options.withoutCode && meta.creditId
+          ? { creditId: meta.creditId }
+          : {}),
       addressId,
       tip,
       method,

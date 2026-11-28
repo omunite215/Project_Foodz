@@ -164,7 +164,8 @@ export function PriceBreakdown({
             // Green figures stay at full strength while a new total is on its way: at 75 % they
             // drop under 4.5:1. The neutral ones still dim.
             dim={false}
-            label={`Promo · ${promo.code}`}
+            // F10 (design 1.20): a credit never shows its code.
+            label={promo.credit ? 'Store credit' : `Promo · ${promo.code}`}
             value={
               promo.freeDelivery ? (
                 <span className="text-brand-strong">Free delivery</span>

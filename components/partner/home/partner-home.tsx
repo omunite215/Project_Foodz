@@ -76,6 +76,7 @@ import { DeliverDock, DeliverScreen } from '../delivery/deliver-screen';
 import { PartnerMapCard } from '../delivery/partner-map';
 import { OpenInMapsButton, PickUpDock, PickUpScreen } from '../delivery/pick-up-screen';
 import { ProblemSheet } from '../delivery/problem-sheet';
+import { SupportNoticeSlot } from '../support/support-notices';
 import { GiveBackSheet, LeavingDialog } from '../delivery/give-back-sheet';
 import { Doodle } from '../doodle';
 import { InstallCard } from '../install';
@@ -528,6 +529,7 @@ export function PartnerHome({
   const holdingNotices = (
     <>
       <MoneyNoticeSlot userId={userId} />
+      <SupportNoticeSlot userId={userId} />
       <DispatchNoticeSlot />
     </>
   );
@@ -612,6 +614,8 @@ export function PartnerHome({
             setLeaving(true);
           }}
           onRetryLocation={() => void retryLocationWhileHolding()}
+          onOpenProblems={() => setProblemsOpen(true)}
+          problemRef={problemRef}
         />
       );
   } else if (online) {
@@ -622,6 +626,7 @@ export function PartnerHome({
         <SoundUnlockBanner />
         <MissedOffersNotice />
         <MoneyNoticeSlot userId={userId} />
+        <SupportNoticeSlot userId={userId} />
         <DispatchNoticeSlot />
         {battery !== null ? (
           <PartnerNotice tone="warning" icon={BatteryLow}>
@@ -711,6 +716,7 @@ export function PartnerHome({
           {demoBanner}
           {sharing.notice ? <NoticeView notice={sharing.notice} onDismiss={clearNotice} /> : null}
           <MoneyNoticeSlot userId={userId} />
+          <SupportNoticeSlot userId={userId} />
           <DispatchNoticeSlot />
         </div>
         {sharing.help ? (

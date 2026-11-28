@@ -9,6 +9,7 @@ import {
   MapPin,
   Receipt,
   ShieldCheck,
+  Ticket,
   UserRound,
 } from 'lucide-react';
 import type { Route } from 'next';
@@ -33,6 +34,8 @@ interface Section {
 const SECTIONS: readonly Section[] = [
   { href: '/account', label: 'Account', icon: UserRound },
   { href: '/account/orders', label: 'Orders', icon: Receipt },
+  // F10 (design 1.19): "Credit" on the phone bar.
+  { href: '/account/credit', label: 'Credit', longLabel: 'Store credit', icon: Ticket },
   { href: '/account/favorites', label: 'Favorites', icon: Heart },
   { href: '/account/addresses', label: 'Addresses', icon: MapPin },
   { href: '/account/cards', label: 'Saved cards', icon: CreditCard },
@@ -48,21 +51,13 @@ const isSubPage = (pathname: string) =>
   /^\/account\/(addresses\/[^/]+|privacy\/delete)\/?$/.test(pathname);
 
 /**
- * Where each section sits in the phone bar (F4 design 1.2): 3 + 3 + 1 under 360 px, 4 + 3 to
- * 767, one row of seven from md.
+ * Where each section sits in the phone bar (F4 design 1.2, F10 1.19): 3 + 3 + 2 under 360 px,
+ * 4 + 4 to 767, one row of eight from md.
  */
-const BAR_SPANS = [
-  'min-[360px]:col-span-3',
-  'min-[360px]:col-span-3',
-  'min-[360px]:col-span-3',
-  'min-[360px]:col-span-3',
-  'min-[360px]:col-span-4',
-  'min-[360px]:col-span-4',
-  'col-span-3 min-[360px]:col-span-4',
-] as const;
+const BAR_SPANS = Array.from({ length: 8 }, () => 'min-[360px]:col-span-3');
 
 /**
- * The account sections below `lg`: seven segments with the icon above the label (F4 design
+ * The account sections below `lg`: eight segments with the icon above the label (F4 design
  * 1.2, D42). Hidden on sub-pages, which show their back link instead (F2 design 4.1).
  */
 export function AccountNavBar() {
@@ -71,7 +66,7 @@ export function AccountNavBar() {
 
   return (
     <nav aria-label="Account" className="mb-8 md:mb-10 lg:hidden">
-      <ul className="mx-auto grid grid-cols-3 gap-1 rounded-lg bg-white p-1.5 shadow-card min-[360px]:grid-cols-12 md:max-w-[672px] md:grid-cols-7">
+      <ul className="mx-auto grid grid-cols-3 gap-1 rounded-lg bg-white p-1.5 shadow-card min-[360px]:grid-cols-12 md:max-w-[768px] md:grid-cols-8">
         {SECTIONS.map((section, index) => {
           const current = isCurrent(section.href, pathname);
           const Icon = section.icon;

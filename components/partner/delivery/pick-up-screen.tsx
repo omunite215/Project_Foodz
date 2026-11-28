@@ -15,6 +15,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import type { Ref } from 'react';
 import type { PartnerDeliveryF8 } from '@/server/modules/tracking/schema';
 import {
   AlertDialog,
@@ -356,6 +357,8 @@ export function PickUpScreen({
   atKitchenAtLoad,
   onGiveBack,
   onGoOffline,
+  onOpenProblems,
+  problemRef,
   onRetryLocation,
 }: {
   delivery: PartnerDeliveryF8;
@@ -371,6 +374,9 @@ export function PickUpScreen({
   atKitchenAtLoad: boolean;
   onGiveBack: () => void;
   onGoOffline: () => void;
+  /** F10 (design 2.2): "Problem with this pickup". */
+  onOpenProblems?: () => void;
+  problemRef?: Ref<HTMLButtonElement>;
   onRetryLocation: () => void;
 }) {
   const atKitchen = delivery.stage === 'atKitchen';
@@ -435,6 +441,14 @@ export function PickUpScreen({
         </Fact>
       </dl>
       <CallKitchenLink phone={delivery.kitchen.phone} />
+      {onOpenProblems ? (
+        // F10 (design 2.2): from accepting until pickup, also at the counter.
+        <div className="mt-2 text-center">
+          <button ref={problemRef} type="button" onClick={onOpenProblems} className={LINK_BUTTON}>
+            {DELIVERY_COPY.pickupProblemTrigger}
+          </button>
+        </div>
+      ) : null}
       {delivery.canGiveBack ? (
         <div className="mt-2 flex flex-wrap items-center justify-center gap-x-6">
           <button type="button" onClick={onGiveBack} className={LINK_BUTTON}>

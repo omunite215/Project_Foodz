@@ -1,6 +1,6 @@
 'use client';
 
-import { ImageOff, Minus, Plus, RotateCw, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ImageOff, Minus, Plus, RotateCw, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { BLOCKED_BUTTON_CLASS } from '@/components/forms/submit-button';
 import { Button } from '@/components/ui/button';
@@ -35,6 +35,15 @@ export interface ViewerLink {
 
 type Status = 'loading' | 'ready' | 'expired' | 'failed';
 
+/**
+ * F10 (design 3.9, D24): several photos in one viewer. At fit the Left and Right keys switch
+ * photos; zoomed in they pan as before and Page Up / Page Down switch. Null at an end.
+ */
+export interface ViewerGallery {
+  onPrevious: (() => void) | null;
+  onNext: (() => void) | null;
+}
+
 export function DocumentViewer({
   open,
   title,
@@ -42,6 +51,7 @@ export function DocumentViewer({
   link,
   onFreshLink,
   onClose,
+  gallery,
 }: {
   open: boolean;
   title: string;
@@ -50,6 +60,7 @@ export function DocumentViewer({
   /** A new 5-minute link, or null when none can be made. */
   onFreshLink: () => Promise<ViewerLink | null>;
   onClose: () => void;
+  gallery?: ViewerGallery;
 }) {
   return (
     <Dialog
@@ -60,11 +71,14 @@ export function DocumentViewer({
     >
       {open ? (
         <ViewerContent
+          // A new photo in the gallery starts at fit with its own link.
+          key={title}
           title={title}
           alt={alt}
           link={link}
           onFreshLink={onFreshLink}
           onClose={onClose}
+          gallery={gallery}
         />
       ) : null}
     </Dialog>
@@ -77,12 +91,14 @@ function ViewerContent({
   link,
   onFreshLink,
   onClose,
+  gallery,
 }: {
   title: string;
   alt: string;
   link: ViewerLink | null;
   onFreshLink: () => Promise<ViewerLink | null>;
   onClose: () => void;
+  gallery?: ViewerGallery;
 }) {
   const hintId = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -180,10 +196,20 @@ function ViewerContent({
         reset();
         break;
       case 'ArrowLeft':
-        move(step, 0);
+        if (gallery && zoom === 1) gallery.onPrevious?.();
+        else move(step, 0);
         break;
       case 'ArrowRight':
-        move(-step, 0);
+        if (gallery && zoom === 1) gallery.onNext?.();
+        else move(-step, 0);
+        break;
+      case 'PageUp':
+        if (!gallery) return;
+        gallery.onPrevious?.();
+        break;
+      case 'PageDown':
+        if (!gallery) return;
+        gallery.onNext?.();
         break;
       case 'ArrowUp':
         move(0, step);
@@ -327,7 +353,21 @@ function ViewerContent({
           </div>
         ) : null}
       </div>
-      <div className="flex shrink-0 items-center justify-center gap-2 border-t border-neutral-6 bg-white px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <div className="flex shrink-0 flex-wrap items-center justify-center gap-2 border-t border-neutral-6 bg-white px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        {gallery ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="touch"
+            aria-disabled={gallery.onPrevious ? undefined : true}
+            aria-describedby={gallery.onPrevious ? undefined : `${hintId}-first`}
+            className={cn(!gallery.onPrevious && BLOCKED_BUTTON_CLASS)}
+            onClick={() => gallery.onPrevious?.()}
+          >
+            <ChevronLeft className="size-5" aria-hidden />
+            Previous photo
+          </Button>
+        ) : null}
         <Button
           type="button"
           variant="outline"
@@ -362,6 +402,26 @@ function ViewerContent({
           <RotateCw className="size-5" aria-hidden />
           Rotate
         </Button>
+        {gallery ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="touch"
+            aria-disabled={gallery.onNext ? undefined : true}
+            aria-describedby={gallery.onNext ? undefined : `${hintId}-last`}
+            className={cn(!gallery.onNext && BLOCKED_BUTTON_CLASS)}
+            onClick={() => gallery.onNext?.()}
+          >
+            Next photo
+            <ChevronRight className="size-5" aria-hidden />
+          </Button>
+        ) : null}
+        {gallery ? (
+          <span className="sr-only">
+            <span id={`${hintId}-first`}>This is the first photo.</span>
+            <span id={`${hintId}-last`}>This is the last photo.</span>
+          </span>
+        ) : null}
       </div>
     </DialogContent>
   );

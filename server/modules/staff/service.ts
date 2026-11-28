@@ -72,8 +72,11 @@ export function staffShellOf(
   const expires = facts.session.expiresAt < ends ? facts.session.expiresAt : ends;
   // F8 A46.1: the live map for SUPPORT, ADMIN and the demo admin (never the kitchen).
   const liveMap = role !== 'kitchen' && can(role, { delivery: ['track-any'] });
+  // F10 A70.1: the support queue for SUPPORT, ADMIN and the demo admin (masked).
+  const support = can(role, { support: ['read-case'] });
   const screens: StaffScreen[] = [
     ...(board ? (['orderBoard'] as const) : []),
+    ...(support ? (['support'] as const) : []),
     ...(liveMap ? (['liveMap'] as const) : []),
     ...(partners ? (['partners'] as const) : []),
   ];

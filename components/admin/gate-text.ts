@@ -13,7 +13,11 @@ export type GateKind =
   /** F6 A20.1: an unknown, non-UUID or withdrawn application. */
   | 'applicationNotFound'
   /** F8 A47.2: KITCHEN and CONTENT_EDITOR at the live map's address. */
-  | 'liveMapNoAccess';
+  | 'liveMapNoAccess'
+  /** F10 design 3.1: KITCHEN and CONTENT_EDITOR at a support address. */
+  | 'supportNoAccess'
+  /** F10: an unknown case number. */
+  | 'caseNotFound';
 
 export const GATE_TITLES: Record<GateKind, string> = {
   twoFactor: 'Two-factor sign-in needed',
@@ -23,6 +27,8 @@ export const GATE_TITLES: Record<GateKind, string> = {
   partnersNoAccess: "You don't have access to this page",
   applicationNotFound: 'Application not found',
   liveMapNoAccess: 'No access',
+  supportNoAccess: 'No access',
+  caseNotFound: 'Case not found',
 };
 
 /** Before " | Foodz Admin". */
@@ -34,4 +40,6 @@ export const GATE_TAB_TITLES: Record<GateKind, string> = {
   partnersNoAccess: 'No access',
   applicationNotFound: 'Application not found',
   liveMapNoAccess: 'No access',
+  supportNoAccess: 'No access',
+  caseNotFound: 'Case not found',
 };

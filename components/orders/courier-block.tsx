@@ -1,6 +1,8 @@
 'use client';
 
-import { RefreshCw, Star } from 'lucide-react';
+import { RefreshCw, Star, Flag } from 'lucide-react';
+import type { Route } from 'next';
+import Link from 'next/link';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { CustomerDispatchView } from '@/server/modules/delivery/schema';
 import { announce } from '@/lib/announce';
@@ -47,9 +49,12 @@ export function CourierBlock({
   courier,
   changed,
   animateIn = false,
+  reportHref = null,
 }: {
   courier: Courier;
   changed: boolean;
+  /** F10 (design 1.2, S6.1): "Report a problem with Luis" while he's on his way. */
+  reportHref?: Route | null;
   /** Rise in when it appears live; off when it is in the server's HTML. */
   animateIn?: boolean;
 }) {
@@ -108,6 +113,15 @@ export function CourierBlock({
           ) : null}
         </div>
       </div>
+      {reportHref ? (
+        <Link
+          href={reportHref}
+          className="mt-3 inline-flex min-h-11 items-center gap-1.5 text-body-5 font-medium text-neutral-1 underline underline-offset-4"
+        >
+          <Flag className="size-4" aria-hidden />
+          Report a problem with {courier.firstName}
+        </Link>
+      ) : null}
     </section>
   );
 }

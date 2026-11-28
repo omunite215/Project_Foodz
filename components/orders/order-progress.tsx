@@ -28,6 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import Link from 'next/link';
+import { orderPath } from '@/lib/help-text';
 import { gsap } from 'gsap';
 import { type ReactNode, type Ref, type RefObject, useRef, useState } from 'react';
 import type { OrderView } from '@/server/modules/orders/schema';
@@ -377,6 +378,13 @@ export function ProgressCard({
       courier={courier}
       changed={courierChangedShown(view)}
       animateIn={courierAtLoad !== courier.firstName}
+      reportHref={
+        view.progress.help?.offers.includes('courier') &&
+        !view.progress.help.courierReport &&
+        view.status === 'PICKED_UP'
+          ? orderPath(view.id, '/help?kind=courier')
+          : null
+      }
     />
   ) : null;
   return (

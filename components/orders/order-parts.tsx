@@ -427,7 +427,11 @@ export function Receipt({ view, state }: { view: OrderView; state: OrderState })
           <Row label="Subtotal" value={formatPrice(breakdown.subtotalCents)} />
           {promo && promo.foodDiscountCents > 0 ? (
             <Row
-              label={`Promo · ${promo.code}`}
+              label={
+                promo.credit
+                  ? `Store credit${promo.credit.sourceOrderNumber ? ` (from order ${promo.credit.sourceOrderNumber})` : ''}`
+                  : `Promo · ${promo.code}`
+              }
               value={
                 <span className="text-brand-strong">{discountText(promo.foodDiscountCents)}</span>
               }

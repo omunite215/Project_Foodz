@@ -15,6 +15,7 @@ import {
   TriangleAlert,
   Truck,
   X,
+  MessageCircleQuestion,
 } from 'lucide-react';
 import Link from 'next/link';
 import { type Ref, useEffect, useRef } from 'react';
@@ -31,6 +32,7 @@ import {
 } from '@/lib/order-text';
 import { arrivalText } from '@/lib/order-progress';
 import { RATING_COPY, rateHref, rateOrderName } from '@/lib/rating-text';
+import { helpWord } from '@/lib/help-text';
 import { cn } from '@/lib/utils';
 import { OrderAgainButton } from './use-reorder';
 
@@ -78,6 +80,25 @@ export function MoneyChip({ flag }: { flag: NonNullable<OrderSummary['moneyFlag'
   return (
     <span className="inline-flex h-6 items-center rounded-md bg-neutral-7 px-2 text-caption font-medium whitespace-nowrap text-neutral-1">
       {MONEY_FLAG_WORDS[flag]}
+    </span>
+  );
+}
+
+/** F10 (design 1.15): her request's word in the money chip's place. */
+export function HelpWordChip({ help }: { help: NonNullable<OrderSummary['help']> }) {
+  const words = helpWord(help);
+  if (!words) return null;
+  return (
+    <span
+      className={cn(
+        'inline-flex h-6 items-center gap-1 rounded-md px-2 text-caption font-medium whitespace-nowrap text-neutral-1 tabular-nums',
+        help.word === 'moreInfo' ? 'bg-tag-6-bg' : 'bg-neutral-7',
+      )}
+    >
+      {help.word === 'moreInfo' ? (
+        <MessageCircleQuestion className="size-3 text-warning-strong" aria-hidden />
+      ) : null}
+      {words}
     </span>
   );
 }
@@ -163,7 +184,11 @@ export function OrderRow({
           <span className="text-body-3 font-semibold text-neutral-1 tabular-nums">
             {formatPrice(order.totalCents)}
           </span>
-          {order.moneyFlag ? <MoneyChip flag={order.moneyFlag} /> : null}
+          {order.help ? (
+            <HelpWordChip help={order.help} />
+          ) : order.moneyFlag ? (
+            <MoneyChip flag={order.moneyFlag} />
+          ) : null}
         </span>
       </div>
       {rate ? (

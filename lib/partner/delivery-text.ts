@@ -31,6 +31,7 @@ export const DELIVERY_COPY = {
   cashTick: 'Tick this once you have the cash.',
   locked: 'Too many wrong codes. Call Foodz Kitchen so they can confirm this delivery.',
   problemTrigger: 'Problem with this delivery',
+  pickupProblemTrigger: 'Problem with this pickup',
   problemLimit: "You've reported several problems. Call Foodz Kitchen.",
   tellNobody: 'Tell Foodz nobody answered',
   telling: 'Telling Foodz…',
@@ -152,13 +153,43 @@ export const deliveredAnnouncement = (orderNumber: string, pay: string) =>
 
 // ------------------------------------------------------------------ problems (2.8, 2.9)
 
-export const PROBLEM_ORDER: readonly ProblemKind[] = [
-  'no-answer',
-  'address',
-  'refused',
-  'cant-finish',
-  'other',
-];
+/** F10 (design 2.1, 2.2): the sheet's groups, "Your safety" first; cash rows on cash orders only. */
+export interface ProblemGroup {
+  title: string;
+  kinds: readonly ProblemKind[];
+}
+
+export function problemGroups(stage: 'pickup' | 'deliver', cash: boolean): ProblemGroup[] {
+  if (stage === 'pickup') {
+    return [
+      { title: 'Your safety', kinds: ['accident', 'unsafe'] },
+      { title: 'At the kitchen', kinds: ['food-not-ready', 'food-damaged', 'items-missing'] },
+      { title: '', kinds: ['other'] },
+    ];
+  }
+  return [
+    { title: 'Your safety', kinds: ['accident', 'unsafe', 'vehicle'] },
+    {
+      title: 'At the door',
+      kinds: [
+        'no-answer',
+        'address',
+        'refused',
+        ...(cash ? (['cash-not-paid'] as const) : []),
+        'customer-rude',
+      ],
+    },
+    { title: '', kinds: ['other'] },
+  ];
+}
+
+/** Every kind a deliver sheet can show, in order (stories and tests). */
+export const PROBLEM_ORDER: readonly ProblemKind[] = problemGroups('deliver', true).flatMap(
+  (group) => group.kinds,
+);
+
+/** Accident and "I don't feel safe" go on to the 911 step (P67). */
+export const URGENT_PROBLEMS: readonly ProblemKind[] = ['accident', 'unsafe'];
 
 export function problemLabel(kind: ProblemKind, customerFirst: string): string {
   switch (kind) {
@@ -170,6 +201,22 @@ export function problemLabel(kind: ProblemKind, customerFirst: string): string {
       return `${customerFirst} refused the order`;
     case 'cant-finish':
       return "I can't finish this delivery";
+    case 'accident':
+      return 'I had an accident';
+    case 'unsafe':
+      return "I don't feel safe";
+    case 'vehicle':
+      return 'My vehicle broke down';
+    case 'customer-rude':
+      return `${customerFirst} was rude or threatening`;
+    case 'cash-not-paid':
+      return `${customerFirst} didn't pay the cash`;
+    case 'food-not-ready':
+      return "The food isn't ready yet";
+    case 'food-damaged':
+      return 'Food or packaging is damaged';
+    case 'items-missing':
+      return 'Items are missing';
     default:
       return 'Something else';
   }
@@ -177,11 +224,11 @@ export function problemLabel(kind: ProblemKind, customerFirst: string): string {
 
 export type NoticeTone = 'muted' | 'warning' | 'error' | 'success';
 
-/** The outcome notice after a problem other than "isn't answering" (2.8's table). */
+/** The outcome notice after a problem other than "isn't answering" (F8 2.8, F10 2.1, 2.2). */
 export function problemNotice(
   kind: Exclude<ProblemKind, 'no-answer'>,
   customerFirst: string,
-): { text: string; tone: NoticeTone; callCustomer: boolean } {
+): { text: string; tone: NoticeTone; callCustomer: boolean; call911?: boolean } {
   switch (kind) {
     case 'address':
       return {
@@ -197,6 +244,46 @@ export function problemNotice(
       };
     case 'cant-finish':
       return { text: 'Stay safe. Call Foodz Kitchen now.', tone: 'error', callCustomer: false };
+    case 'accident':
+    case 'unsafe':
+      return {
+        text: 'Stay safe. Foodz support will call you.',
+        tone: 'error',
+        callCustomer: false,
+        call911: true,
+      };
+    case 'vehicle':
+      return {
+        text: 'Keep the food safe and call Foodz Kitchen.',
+        tone: 'warning',
+        callCustomer: false,
+      };
+    case 'cash-not-paid':
+      return {
+        text: "Don't hand over the food without the cash. Call Foodz Kitchen.",
+        tone: 'warning',
+        callCustomer: false,
+      };
+    case 'customer-rude':
+      return {
+        text: 'Step away if you feel unsafe. Call Foodz Kitchen.',
+        tone: 'warning',
+        callCustomer: false,
+        call911: true,
+      };
+    case 'food-not-ready':
+      return {
+        text: 'Foodz Kitchen has been told. Wait at the counter, or call them.',
+        tone: 'muted',
+        callCustomer: false,
+      };
+    case 'food-damaged':
+    case 'items-missing':
+      return {
+        text: "Show the counter what's wrong before you leave.",
+        tone: 'warning',
+        callCustomer: false,
+      };
     default:
       return { text: 'Call Foodz Kitchen.', tone: 'muted', callCustomer: false };
   }

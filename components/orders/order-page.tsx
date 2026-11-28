@@ -3,6 +3,7 @@
 import { WifiOff } from 'lucide-react';
 import type { Route } from 'next';
 import Link from 'next/link';
+import { orderPath } from '@/lib/help-text';
 import { useEffect, useRef, useState } from 'react';
 import {
   cancelOrderAction,
@@ -43,6 +44,8 @@ import {
   stepLine,
 } from '@/lib/order-progress';
 import { tracksLive } from '@/lib/order-tracking';
+import { channels } from '@/lib/realtime/channels';
+import { useChannelEvent } from '@/lib/realtime/client';
 import { useMediaQuery } from '@/lib/use-media-query';
 import { cancelDescription, moneyNotices, orderStateOf, telOf } from '@/lib/order-text';
 import { useMinuteClock } from '@/lib/use-minute-clock';
@@ -63,6 +66,8 @@ import {
   TimelineCard,
   WithPhone,
 } from './order-progress';
+import { GetHelpButton, RatingHelpLine } from '@/components/help/get-help';
+import { OrderHelpCardView, RequestSummaryCard } from '@/components/help/request-card';
 import { PaymentStep } from './payment-step';
 import { RatingCard } from './rating-card';
 import { AtDoorBanner, TrackingMapCard } from './tracking';
@@ -292,6 +297,20 @@ export function OrderPage({ view: initial, payment }: OrderPageProps) {
     requestAnimationFrame(() => refusalRef.current?.focus());
   }
 
+  // F10 (design 1.15): her request's card follows `help.changed`; a change is read once and
+  // focus never moves on this page.
+  useChannelEvent(channels.order(view.id), 'help.changed', () => void refetchRef.current());
+  const requestState = view.progress.help?.request?.state ?? null;
+  const shownRequest = useRef(requestState);
+  useEffect(() => {
+    const before = shownRequest.current;
+    shownRequest.current = requestState;
+    const card = view.progress.help?.request;
+    if (card && before !== null && before !== requestState) {
+      announce(`${card.headingWords}. ${card.lineWords}`);
+    }
+  }, [requestState, view.progress.help?.request]);
+
   // F5: live updates, the stepper's connection line and the tab title (design 6.6, 6.12).
   const liveLine = useLiveOrder({ view, refetch: () => refetchRef.current(), signedOut });
   useEffect(() => {
@@ -420,6 +439,15 @@ export function OrderPage({ view: initial, payment }: OrderPageProps) {
           ? null
           : { href: '/menu' as Route, label: 'Keep browsing' };
   const tel = telOf(view.store.phone);
+  // F10 (design 1.1, 1.2): "Get help" wherever the help page offers more than the phone.
+  const help = view.progress.help ?? null;
+  const helpShown =
+    help !== null &&
+    (help.offers.some((offer) => offer !== 'call') ||
+      help.request !== null ||
+      help.courierReport !== null ||
+      help.disputed);
+  const activeOrderHelp = view.status !== 'DELIVERED' ? (help?.orderHelp.at(-1) ?? null) : null;
 
   return (
     <div
@@ -438,8 +466,9 @@ export function OrderPage({ view: initial, payment }: OrderPageProps) {
             live={!atDoorAtLoad}
           />
         ) : null}
-        <div className="mb-6">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
           <BackLink href="/account/orders">Your orders</BackLink>
+          {helpShown ? <GetHelpButton orderId={view.id} number={view.number} /> : null}
         </div>
         {online ? null : (
           <FormAlert variant="info" icon={WifiOff} className="mb-6">
@@ -456,6 +485,16 @@ export function OrderPage({ view: initial, payment }: OrderPageProps) {
           markHiddenOnPhone={liveTracking !== null}
         />
         <OrderNumber number={view.number} />
+        {help?.request ? (
+          <RequestSummaryCard card={help.request} orderId={view.id} />
+        ) : activeOrderHelp && help ? (
+          <OrderHelpCardView
+            card={activeOrderHelp}
+            timeZone={view.store.timeZone}
+            headingId="order-help-summary"
+            compact
+          />
+        ) : null}
         <RatingCard
           orderId={view.id}
           orderNumber={view.number}
@@ -463,6 +502,11 @@ export function OrderPage({ view: initial, payment }: OrderPageProps) {
           customerFirst={view.contact.firstName || null}
           courierPhotoUrl={view.progress.dispatch?.courier?.photoUrl ?? null}
           onChange={setRating}
+          helpLine={
+            help?.offers.includes('food') && !help.request ? (
+              <RatingHelpLine orderId={view.id} number={view.number} />
+            ) : null
+          }
         />
         {storeCancelled ? (
           <CancellationCard
@@ -634,15 +678,27 @@ export function OrderPage({ view: initial, payment }: OrderPageProps) {
             </FormAlert>
           ) : null}
         </div>
-        <p className="mt-6 text-center text-body-5 text-neutral-3">
-          Need help? Call{' '}
-          <a
-            href={`tel:${tel}`}
-            className={cn('text-neutral-1 underline underline-offset-4', PHONE_LINK_TARGET)}
-          >
-            {view.store.phone}
-          </a>
-        </p>
+        {helpShown ? (
+          <p className="mt-6 text-center text-body-5 text-neutral-3">
+            Something not right?{' '}
+            <Link
+              href={orderPath(view.id, '/help')}
+              className="inline-flex min-h-11 items-center font-medium text-neutral-1 underline underline-offset-4"
+            >
+              Get help<span className="sr-only"> with order {view.number}</span>
+            </Link>
+          </p>
+        ) : (
+          <p className="mt-6 text-center text-body-5 text-neutral-3">
+            Need help? Call{' '}
+            <a
+              href={`tel:${tel}`}
+              className={cn('text-neutral-1 underline underline-offset-4', PHONE_LINK_TARGET)}
+            >
+              {view.store.phone}
+            </a>
+          </p>
+        )}
       </div>
       {twoColumns ? (
         <aside aria-label="Your delivery" className="hidden space-y-6 lg:sticky lg:top-6 lg:block">

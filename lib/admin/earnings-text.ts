@@ -139,22 +139,30 @@ export const NO_PARTNERS_OWE = 'No partners owe cash.';
 
 // ------------------------------------------------------------------ the partner page (3.3, 3.4)
 
-export type PartnerSection = 'earnings' | 'ratings' | 'application';
-export const PARTNER_SECTIONS: readonly PartnerSection[] = ['earnings', 'ratings', 'application'];
+export type PartnerSection = 'earnings' | 'ratings' | 'reports' | 'application';
+/** F10 (design 3.23, D25): Reports joins as the fourth tab. */
+export const PARTNER_SECTIONS: readonly PartnerSection[] = [
+  'earnings',
+  'ratings',
+  'reports',
+  'application',
+];
 export const SECTION_LABELS: Record<PartnerSection, string> = {
   earnings: 'Earnings',
   ratings: 'Ratings',
+  reports: 'Reports',
   application: 'Application',
 };
 export const SECTION_TITLES: Record<PartnerSection, string> = {
   earnings: 'Partner earnings',
   ratings: 'Partner ratings',
+  reports: 'Partner reports',
   application: 'Partner application',
 };
 
 /** `?view=` read leniently: anything else is Earnings. */
 export const sectionOf = (value: string | undefined | null): PartnerSection =>
-  value === 'ratings' || value === 'application' ? value : 'earnings';
+  value === 'ratings' || value === 'reports' || value === 'application' ? value : 'earnings';
 
 /** "Foodz owes Luis $67.05" / "Diego owes Foodz $142.70 in cash · since Tue, Nov 17" / "All square". */
 export function balanceHeading(balance: PartnerBalance, name: string, timeZone: string): string {

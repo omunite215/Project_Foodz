@@ -12,9 +12,11 @@ import {
   STEPS_OFFLINE,
   stepWords,
 } from '@/lib/partner/earnings-text';
+import { useMinuteClock } from '@/lib/use-minute-clock';
 import { useOnline } from '@/lib/use-online';
 import { DetailRows } from '../shell';
 import { EarningsReadError, useDeliveryDetail } from './earnings-data';
+import { HistoryReports } from './history-reports';
 import { PartnerSheet } from './partner-sheet';
 import { useSkeleton } from './earnings-list';
 
@@ -70,6 +72,7 @@ export function DeliverySheet({
   returnFocus: () => void;
 }) {
   const online = useOnline();
+  const now = useMinuteClock();
   const fetchable = open && row !== null && !practice && row.deliveryId !== null;
   const query = useDeliveryDetail(partnerId, fetchable ? row.deliveryId : null);
   const skeleton = useSkeleton(query.isPending && fetchable);
@@ -155,6 +158,17 @@ export function DeliverySheet({
           )}
           {endedWords(how, (detail?.orderTipCents ?? 0) > 0)}
         </p>
+      ) : null}
+      {detail && row.deliveryId && !practice ? (
+        <HistoryReports
+          partnerId={partnerId}
+          deliveryId={row.deliveryId}
+          orderNumber={row.orderNumber ?? ''}
+          dateWords={deliverySubtitle({ date, areaWords: null, distanceKm: null })}
+          detail={detail}
+          cash={(row.cashCents ?? 0) > 0}
+          now={now}
+        />
       ) : null}
       <Button
         type="button"
