@@ -23,7 +23,7 @@ test.beforeAll(async () => {
   try {
     const result = await client.query<{ id: string; number: string }>(
       'SELECT id::text AS id, number::text AS number FROM support_cases WHERE number = ANY($1::bigint[])',
-      [[502, 504, 505]],
+      [[501, 502, 503, 504, 505, 506]],
     );
     for (const row of result.rows) ids.set(Number(row.number), row.id);
   } finally {
@@ -47,6 +47,12 @@ test('Morgan reads a refund request, takes and releases it, and adds a note', as
   ).toBeVisible();
   await expect(page.getByRole('heading', { name: 'What Hana asked for' })).toBeVisible();
   await expect(page.getByText('Paid in cash: money goes back as Foodz credit.')).toBeVisible();
+  // The money block leads with what can still go back, then F5's rows (design 3.10, A72.1).
+  const money = page.locator('section[aria-labelledby="case-money"]');
+  await expect(money.getByText('Refundable now')).toBeVisible();
+  await expect(money.getByText(/^Paid \$\d+\.\d{2} · refunded \$/)).toBeVisible();
+  await expect(money.getByText('Subtotal')).toBeVisible();
+  await expect(money.getByText('Total', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Customer', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Decide' }).first()).toBeVisible();
   await expectNoSidewaysScroll(page);
@@ -61,6 +67,30 @@ test('Morgan reads a refund request, takes and releases it, and adds a note', as
   await page.getByLabel('Add a note').fill('Called the kitchen about the late run.');
   await page.getByRole('button', { name: 'Add note' }).click();
   await expect(page.getByText('Called the kitchen about the late run.')).toBeVisible();
+});
+
+test('flags, lines and the courier history read as words, never codes (U11, 3.13, 3.19)', async ({
+  page,
+}) => {
+  await signInStaff(page, STAFF.support, caseUrl(501));
+  const customer = page.locator('section[aria-labelledby="case-customer"]');
+  await expect(customer.getByText(/^\d+ requests in 30 days: /)).toBeVisible();
+  await expect(customer.getByRole('link', { name: /^Request \d/ })).toHaveCount(0);
+  await expect(customer.getByText(/· New$/)).toHaveCount(0);
+  await expectAccessibleBothThemes(page);
+
+  await page.goto(caseUrl(503));
+  await expect(
+    page.locator('section[aria-labelledby="case-request"]').getByText('Never arrived'),
+  ).toBeVisible();
+  await expect(page.getByText('never-arrived')).toHaveCount(0);
+
+  await page.goto(caseUrl(506));
+  const courier = page.locator('section[aria-labelledby="case-courier"]');
+  await expect(
+    courier.getByText(/^\w{3} \d{1,2} · [A-Z][a-z ]+ · (warned|suspended|upheld)$/).first(),
+  ).toBeVisible();
+  await expect(courier.getByText(/\b(RUDE|LATE|EXTRA_MONEY)\b/)).toHaveCount(0);
 });
 
 test('a request waiting for the customer says so', async ({ page }) => {

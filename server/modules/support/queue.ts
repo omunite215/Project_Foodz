@@ -7,7 +7,14 @@ import { notFound } from '@/server/errors';
 import { presignDownload } from '@/server/storage/s3';
 import { type StoreClock, storeClock } from './clock';
 import * as repo from './repo';
-import { courierFlagged, customerFlags, dueState, holderIdle } from './rules';
+import {
+  courierFlagged,
+  customerFlags,
+  dueState,
+  holderIdle,
+  paidCentsOf,
+  refundableNow,
+} from './rules';
 import {
   CASE_KINDS,
   CASE_STATUSES,
@@ -26,12 +33,16 @@ import {
 } from './schema';
 import {
   CASE_STATUS_WORDS,
-  CATEGORY_WORDS,
-  FLAG_WORDS,
+  STAFF_CATEGORY_WORDS,
   INCIDENT_WORDS,
   REJECT_WORDS,
   accountAgeWords,
   caseOutcomeWords,
+  dayWords,
+  flagLeadWords,
+  flagOutcomeWords,
+  requestLineWords,
+  upheldActionWords,
   askedWords,
   codeLast4,
   dueWords,
@@ -39,6 +50,7 @@ import {
   reasonsWords,
   urgentWords,
 } from './text';
+import { shortName } from '@/server/modules/delivery/text';
 
 /*
  * Staff reads for F10 (contract §7.1, §7.2): the queue in due order, the sidebar count and the
@@ -123,10 +135,16 @@ function toRow(
   const courierName = row.courier_name;
   // A83.1 (gate S3): a real case shows the demo admin its kind, status, due and order number only.
   const masked = row.masked;
+  // Who filed it, short (design 0): the courier for his own reports, else the customer, even
+  // when the case is about a courier (the title names him).
   const fromWords =
-    kind === 'FROM_COURIER' || kind === 'ABOUT_COURIER'
-      ? (courierName ?? 'Courier')
-      : (row.customer_name ?? 'Deleted customer');
+    kind === 'FROM_COURIER'
+      ? courierName
+        ? shortName(courierName)
+        : 'Courier'
+      : row.customer_name
+        ? shortName(row.customer_name)
+        : 'Deleted customer';
   return {
     caseId: row.id,
     number: Number(row.number),
@@ -307,7 +325,21 @@ export async function getCase(actor: UserActor, input: unknown, now = new Date()
           new Date(now.getTime() - 30 * DAY_MS),
         )
       : null;
-    return { directory, detail, photos, credits, others, history, stats, courier };
+    // M2.1: what is left to give back, from the order's own figures (the dialogs read Stripe).
+    const ours = await repo.oursRefundedCents(ctx, directory.order_id);
+    const succeeded = await repo.succeededRefundedCents(ctx, directory.order_id);
+    return {
+      directory,
+      detail,
+      photos,
+      credits,
+      others,
+      history,
+      stats,
+      courier,
+      ours,
+      succeeded,
+    };
   });
   if (!loaded) throw notFound('That case');
   const { directory, detail } = loaded;
@@ -378,7 +410,11 @@ export async function getCase(actor: UserActor, input: unknown, now = new Date()
           paidCourier: detail.refundRequest.paidCourier,
           lines: detail.requestLines.map((line) => ({
             lineId: line.id,
-            words: `${detail.order.items.find((item) => item.id === line.orderItemId)?.title ?? (line.kind === 'delivery-fee' ? 'Delivery fee' : 'Whole order')} · ${line.problem}${line.gotInstead ? ` (got ${line.gotInstead})` : ''}`,
+            words: requestLineWords({
+              title: detail.order.items.find((item) => item.id === line.orderItemId)?.title ?? null,
+              problem: line.problem,
+              gotInstead: line.gotInstead,
+            }),
             figureCents: line.figureCents,
           })),
         }
@@ -386,7 +422,7 @@ export async function getCase(actor: UserActor, input: unknown, now = new Date()
     report: detail.report
       ? {
           category: detail.report.category,
-          categoryWords: CATEGORY_WORDS[detail.report.category],
+          categoryWords: STAFF_CATEGORY_WORDS[detail.report.category],
           description: detail.report.description,
         }
       : null,
@@ -404,6 +440,8 @@ export async function getCase(actor: UserActor, input: unknown, now = new Date()
     photos,
     money: {
       paidWith: directory.paid_with,
+      method: detail.order.paymentMethod === 'CASH' ? ('cash' as const) : ('card' as const),
+      ...moneyLeft(detail.order, loaded.ours, loaded.succeeded),
       cardLabel:
         detail.order.cardBrand && detail.order.cardLast4
           ? `${detail.order.cardBrand} •••• ${detail.order.cardLast4}`
@@ -435,13 +473,16 @@ export async function getCase(actor: UserActor, input: unknown, now = new Date()
       email: detail.order.user.email,
       phone: detail.order.user.phone,
       joinedAt: detail.order.user.createdAt.toISOString(),
-      ...customerFigures(
-        loaded.history,
-        loaded.stats,
-        detail.order.user.createdAt,
-        now,
-        kind === 'REFUND',
-      ),
+      ...customerFigures(loaded.history, loaded.stats, detail.order.user.createdAt, now, {
+        thisCase:
+          kind === 'REFUND'
+            ? {
+                sentAt: directory.sent_at,
+                neverArrived: detail.refundRequest?.requestKind === 'never-arrived',
+              }
+            : null,
+        timeZone: clock.timeZone,
+      }),
       credits: loaded.credits.map((credit) => ({
         couponId: credit.id,
         last4: codeLast4(credit.code),
@@ -521,6 +562,44 @@ export async function getCase(actor: UserActor, input: unknown, now = new Date()
   };
 }
 
+/** M2.1 for the case page: paid (nothing yet for undelivered cash) and refundable now. */
+function moneyLeft(
+  order: Pick<
+    NonNullable<Awaited<ReturnType<typeof repo.findCaseDetail>>>['order'],
+    | 'paymentMethod'
+    | 'paymentStatus'
+    | 'status'
+    | 'totalCents'
+    | 'refundedCents'
+    | 'creditedCents'
+    | 'stripePaymentIntentId'
+    | 'user'
+  >,
+  ours: number,
+  succeeded: number,
+) {
+  const paidCents = paidCentsOf(
+    {
+      paymentMethod: order.paymentMethod,
+      paymentStatus: order.paymentStatus,
+      status: order.status,
+      totalCents: order.totalCents,
+      hasPaymentIntent: order.stripePaymentIntentId !== null,
+      demo: order.user.isDemo,
+    },
+    order.totalCents,
+  );
+  return {
+    paidCents,
+    refundableNowCents: refundableNow({
+      paidCents,
+      externalRefundedCents: Math.max(0, order.refundedCents - succeeded),
+      oursCents: ours,
+      creditedCents: order.creditedCents,
+    }),
+  };
+}
+
 type CustomerHistory = Awaited<ReturnType<typeof repo.findCustomerHistory>>;
 type CustomerStatRow = Awaited<ReturnType<typeof repo.customerFlagStats>>[number];
 
@@ -530,8 +609,12 @@ function customerFigures(
   stats: CustomerStatRow | null,
   joinedAt: Date,
   now: Date,
-  thisIsARequest: boolean,
+  {
+    thisCase,
+    timeZone,
+  }: { thisCase: { sentAt: Date; neverArrived: boolean } | null; timeZone: string },
 ) {
+  const thisIsARequest = thisCase !== null;
   const since30 = now.getTime() - 30 * DAY_MS;
   const requests = (history?.cases ?? []).filter((row) => row.kind === 'REFUND');
   const flags = stats
@@ -542,14 +625,34 @@ function customerFigures(
         back90dCents: Number(stats.back_90d_cents),
       })
     : [];
-  const flagCases = (flag: string) =>
-    flag === 'frequent-requests'
-      ? requests.filter((row) => row.sentAt.getTime() >= since30).map((row) => row.id)
-      : flag === 'never-arrived-repeat'
-        ? requests
-            .filter((row) => row.refundRequest?.requestKind === 'never-arrived')
-            .map((row) => row.id)
-        : [];
+  // Each flag's requests, oldest first, with this one last: "Nov 2 (approved, $13.90 credit),
+  // Nov 9 (not approved), Nov 20 (this one)" (U11, design 3.13).
+  const flagCases = (flag: string) => {
+    const rows =
+      flag === 'frequent-requests'
+        ? requests.filter((row) => row.sentAt.getTime() >= since30)
+        : flag === 'never-arrived-repeat'
+          ? requests.filter((row) => row.refundRequest?.requestKind === 'never-arrived')
+          : [];
+    const withThis =
+      thisCase &&
+      (flag === 'frequent-requests' || (flag === 'never-arrived-repeat' && thisCase.neverArrived));
+    const listed: { caseId: string | null; at: Date; outcome: string }[] = rows.map((row) => ({
+      caseId: row.id,
+      at: row.sentAt,
+      outcome: flagOutcomeWords(row.status, row.decision),
+    }));
+    if (withThis && rows.length > 0) {
+      listed.push({ caseId: null, at: thisCase.sentAt, outcome: 'this one' });
+    }
+    return listed
+      .toSorted((a, b) => a.at.getTime() - b.at.getTime())
+      .map((row) => ({
+        caseId: row.caseId,
+        day: dayWords(row.at, timeZone),
+        outcome: row.outcome,
+      }));
+  };
   return {
     accountAge: accountAgeWords(joinedAt, now),
     orders90d: history?.orders.count ?? 0,
@@ -558,11 +661,18 @@ function customerFigures(
     requests90d: requests.length + (thisIsARequest ? 1 : 0),
     refunded90dCents: history?.orders.refundedCents ?? 0,
     credited90dCents: history?.orders.creditedCents ?? 0,
-    flags: flags.map((flag) => ({
-      kind: flag,
-      words: FLAG_WORDS[flag],
-      caseIds: flagCases(flag),
-    })),
+    flags: flags.map((flag) => {
+      const cases = flagCases(flag);
+      return {
+        kind: flag,
+        words: flagLeadWords(flag, {
+          count: cases.length,
+          backCents: Number(stats?.back_90d_cents ?? 0),
+          paidCents: Number(stats?.paid_90d_cents ?? 0),
+        }),
+        cases,
+      };
+    }),
     earlier: (history?.cases ?? []).map((row) => ({
       caseId: row.id,
       number: Number(row.number),
@@ -584,10 +694,17 @@ function courierPanel(
     name: panel.partner.user.name,
     rating: panel.partner.ratingCount > 0 ? Math.round(panel.partner.ratingAvg * 10) / 10 : null,
     deliveries30d: panel.deliveries30d,
-    upheld30d: panel.upheld.map((row) => ({
-      at: row.decidedAt.toISOString(),
-      category: row.supportCase.reasons[0] ?? 'OTHER',
-    })),
+    upheld30d: panel.upheld.map((row) => {
+      const category = row.supportCase.reasons[0] ?? 'OTHER';
+      return {
+        at: row.decidedAt.toISOString(),
+        category,
+        categoryWords:
+          Object.entries(STAFF_CATEGORY_WORDS).find(([key]) => key === category)?.[1] ??
+          'Something else',
+        actionWords: upheldActionWords(row.reportAction),
+      };
+    }),
     warnings30d: panel.warnings.map((row) => ({ at: row.createdAt.toISOString() })),
     open: panel.open,
     suspended: panel.partner.status === 'SUSPENDED' || panel.partner.suspendedAt !== null,

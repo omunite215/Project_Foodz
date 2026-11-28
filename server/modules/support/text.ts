@@ -161,6 +161,22 @@ export function dishLineWords(
 export const LATE_LINE = 'Late delivery';
 export const NEVER_ARRIVED_LINE = 'Never arrived';
 
+/**
+ * A request line as staff read it (design 3.8): "Kimchi · missing", "Gimbap · wrong dish (got
+ * Bibimbap)", "Never arrived", "Late delivery". Never the stored code.
+ */
+export function requestLineWords(line: {
+  title: string | null;
+  problem: string;
+  gotInstead: string | null;
+}): string {
+  if (line.problem === 'never-arrived') return NEVER_ARRIVED_LINE;
+  if (line.problem === 'late') return LATE_LINE;
+  const problem = lookup(PROBLEM_WORDS, line.problem) ?? 'something else';
+  const got = line.gotInstead ? ` (got ${line.gotInstead})` : '';
+  return `${line.title ?? 'A dish'} · ${problem}${got}`;
+}
+
 /** S4.6: where the money goes, said before sending. */
 export function whereWords(route: MoneyRoute, cardWords: string | null): string {
   if (route === 'card') return `back to ${cardWords ?? 'your card'}`;
@@ -401,6 +417,12 @@ export const CATEGORY_WORDS: Record<ReportCategory, string> = {
   OTHER: 'Something else',
 };
 
+/** The same categories in staff words (design 0): "Asked for extra money", not "me". */
+export const STAFF_CATEGORY_WORDS: Record<ReportCategory, string> = {
+  ...CATEGORY_WORDS,
+  EXTRA_MONEY: 'Asked for extra money',
+};
+
 /** What a warned courier reads (P69.1): "A customer reported unsafe driving." */
 export const WARNING_KIND_WORDS: Record<ReportCategory, string> = {
   LATE: 'A customer reported a very late delivery.',
@@ -454,6 +476,26 @@ export const CLOSE_PRESET_WORDS = {
   'told-kitchen': "We've passed this to the kitchen.",
 } as const;
 
+/**
+ * What the courier is told when his report closes (A80.3): with pay added, exactly the preview
+ * the dialog showed, "Thanks, Luis. We've added $3.00 for the wait.", then any words of staff's.
+ */
+export function closeMessageWords(facts: {
+  preset: keyof typeof CLOSE_PRESET_WORDS | undefined;
+  text: string | undefined;
+  payCents: number | null;
+  courierName: string | null;
+}): string {
+  const first = facts.courierName ? firstNameOf(facts.courierName) : null;
+  const lead =
+    facts.preset === 'pay-added' && facts.payCents
+      ? `Thanks${first ? `, ${first}` : ''}. We've added ${formatPrice(facts.payCents)} for the wait.`
+      : facts.preset
+        ? CLOSE_PRESET_WORDS[facts.preset]
+        : null;
+  return [lead, facts.text?.trim()].filter(Boolean).join(' ');
+}
+
 export const NOTICE_RULES_WORDS = [
   'Repeated warnings can lead to a suspension.',
   'If you think this is unfair, call Foodz Kitchen.',
@@ -474,7 +516,7 @@ export const KIND_WORDS: Record<CaseKind, string> = {
 
 /** Staff words for a case's status (case page, other cases, earlier requests). */
 export const CASE_STATUS_WORDS: Record<string, string> = {
-  SENT: 'New',
+  SENT: 'Sent',
   IN_REVIEW: 'In review',
   NEEDS_INFO: 'Waiting for the customer',
   ON_HOLD: 'On hold',
@@ -484,7 +526,7 @@ export const CASE_STATUS_WORDS: Record<string, string> = {
   UPHELD: 'Upheld',
   DISMISSED: 'Dismissed',
   CLOSED: 'Closed',
-  CLOSED_NO_REPLY: 'Closed, no reply',
+  CLOSED_NO_REPLY: 'Closed: no reply',
   WITHDRAWN: 'Withdrawn',
 };
 
@@ -532,6 +574,48 @@ export function deletionWarningWords(creditCents: number, openRequests: number):
   return `You have ${parts.join(' and ')}. Deleting your account removes ${them}.`;
 }
 
+/** One request in a flag's sentence: "approved, $13.90 credit", "not approved" (design 3.13). */
+export function flagOutcomeWords(
+  status: string,
+  decision: { totalCents: number; route: string } | null,
+): string {
+  if (status === 'APPROVED' || status === 'PART_APPROVED') {
+    const lead = status === 'APPROVED' ? 'approved' : 'partly approved';
+    if (!decision || decision.totalCents === 0) return lead;
+    const how =
+      decision.route === 'card' ? 'to the card' : decision.route === 'sample' ? 'sample' : 'credit';
+    return `${lead}, ${formatPrice(decision.totalCents)} ${how}`;
+  }
+  if (status === 'REJECTED') return 'not approved';
+  return (lookup(CASE_STATUS_WORDS, status) ?? status).toLowerCase();
+}
+
+/**
+ * A customer flag as a sentence's lead (U11, design 3.13): "3 requests in 30 days", "2 \"never
+ * arrived\" requests in 90 days", "Got back $45.00 of $120.00 paid in 90 days". The requests behind
+ * it follow, dated.
+ */
+export function flagLeadWords(
+  flag: QueueFlag,
+  facts: { count: number; backCents: number; paidCents: number },
+): string {
+  switch (flag) {
+    case 'frequent-requests':
+      return `${facts.count} requests in 30 days`;
+    case 'never-arrived-repeat':
+      return `${facts.count} "never arrived" requests in 90 days`;
+    case 'high-refunds':
+      return `Got back ${formatPrice(facts.backCents)} of ${formatPrice(facts.paidCents)} paid in 90 days`;
+    case 'courier-flagged':
+    default:
+      return FLAG_WORDS[flag];
+  }
+}
+
+/** What a courier's upheld report led to, for his panel: "warned", "suspended", "upheld". */
+export const upheldActionWords = (action: string | null) =>
+  action === 'warned' ? 'warned' : action === 'suspended' ? 'suspended' : 'upheld';
+
 export const FLAG_WORDS: Record<QueueFlag, string> = {
   'frequent-requests': 'Frequent requests',
   'high-refunds': 'High refunds',
@@ -549,7 +633,7 @@ export function reasonsWords(
   courierName: string | null,
 ): string {
   const labels = reasons.map((reason) => {
-    if (kind === 'ABOUT_COURIER') return lookup(CATEGORY_WORDS, reason) ?? reason;
+    if (kind === 'ABOUT_COURIER') return lookup(STAFF_CATEGORY_WORDS, reason) ?? reason;
     if (kind === 'FROM_COURIER') return lookup(INCIDENT_WORDS, reason) ?? reason;
     if (kind === 'ORDER_HELP') return reason === 'cancel' ? 'Ask to cancel' : 'Late while coming';
     return (
@@ -688,11 +772,10 @@ export const NOTICES = {
     title: `Foodz removed a ${formatPrice(cents)} credit`,
     body: reason,
   }),
-  reportClosed: (orderNumber: string, payCents: number | null, message: string) => ({
-    title: payCents
-      ? `Foodz support answered your report and added ${formatPrice(payCents)}`
-      : `Foodz support answered your report about order ${orderNumber}`,
-    body: message,
+  /** 2.9: "Foodz support closed your report about order S3007: Thanks, Luis. We've added…". */
+  reportClosed: (orderNumber: string, message: string) => ({
+    title: `Foodz support closed your report about order ${orderNumber}`,
+    body: `Foodz support closed your report about order ${orderNumber}: ${message}`,
   }),
   warning: () => ({
     title: 'A notice from Foodz about your deliveries',

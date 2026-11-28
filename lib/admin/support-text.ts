@@ -346,3 +346,25 @@ export function dueParts(words: string): { lead: string; figure: string } {
   const match = /^(.*?)(\d.*)$/.exec(words);
   return match ? { lead: match[1] ?? '', figure: match[2] ?? '' } : { lead: words, figure: '' };
 }
+
+const wordFor = (table: Readonly<Record<string, string>>, key: string) =>
+  Object.entries(table).find(([entry]) => entry.toLowerCase() === key.toLowerCase())?.[1];
+
+/** A report's decision as the partner page's Reports tab words it: "Upheld", "Dismissed", "Open". */
+export const reportDecisionWords = (outcome: string | null) =>
+  outcome ? (wordFor({ upheld: 'Upheld', dismissed: 'Dismissed' }, outcome) ?? 'Decided') : 'Open';
+
+/** What an upheld report led to: "Warned", "Suspended", "No further action". */
+export const reportActionWords = (action: string | null) =>
+  action
+    ? (wordFor(
+        {
+          warned: 'Warned',
+          warn: 'Warned',
+          suspended: 'Suspended',
+          suspend: 'Suspended',
+          none: 'No further action',
+        },
+        action,
+      ) ?? '—')
+    : '—';

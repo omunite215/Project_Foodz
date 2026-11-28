@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   activeChips,
   dueParts,
+  reportActionWords,
+  reportDecisionWords,
   caseCountWords,
   caseTitle,
   clearFilters,
@@ -135,5 +137,17 @@ describe('due timer words (F10 S8)', () => {
       lead: 'Paused · opens ',
       figure: '11:00 am',
     });
+  });
+});
+
+describe("the Reports tab's words (F10 S5)", () => {
+  it('capitalises the stored decision and action', () => {
+    expect(reportDecisionWords('upheld')).toBe('Upheld');
+    expect(reportDecisionWords('dismissed')).toBe('Dismissed');
+    expect(reportDecisionWords(null)).toBe('Open');
+    expect(reportActionWords('warned')).toBe('Warned');
+    expect(reportActionWords('suspended')).toBe('Suspended');
+    expect(reportActionWords('none')).toBe('No further action');
+    expect(reportActionWords(null)).toBe('—');
   });
 });

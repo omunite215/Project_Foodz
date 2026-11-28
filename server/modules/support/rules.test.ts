@@ -23,13 +23,19 @@ import {
 } from './rules';
 import { decideRefundInput, requestHelpInput } from './schema';
 import {
+  NOTICES,
+  closeMessageWords,
   requestCardWords,
   caseOutcomeWords,
   deletionWarningWords,
   dishLineWords,
   dueWords,
   expiresOnWords,
+  flagLeadWords,
+  flagOutcomeWords,
   quoteTotalWords,
+  requestLineWords,
+  upheldActionWords,
   reasonsWords,
   windowWords,
 } from './text';
@@ -548,7 +554,7 @@ describe('words', () => {
   it('words queue reasons', () => {
     expect(reasonsWords('REFUND', ['missing', 'cold'], null)).toBe('Refund · Missing, Cold');
     expect(reasonsWords('ABOUT_COURIER', ['EXTRA_MONEY'], 'Diego Alvarez')).toBe(
-      'About Diego A. · Asked me for extra money',
+      'About Diego A. · Asked for extra money',
     );
     expect(reasonsWords('FROM_COURIER', ['food-not-ready'], 'Luis Moreno')).toBe(
       'From Luis M. · Waited too long for the food',
@@ -579,5 +585,79 @@ describe('the delete dialog and the case page words (S8.8, U11)', () => {
     );
     expect(caseOutcomeWords('REJECTED', { totalCents: 0, route: 'none' })).toBe('Rejected');
     expect(caseOutcomeWords('WITHDRAWN', null)).toBe('Withdrawn');
+  });
+});
+
+describe('staff words, never codes (F10 S5)', () => {
+  it('words request lines', () => {
+    expect(requestLineWords({ title: null, problem: 'never-arrived', gotInstead: null })).toBe(
+      'Never arrived',
+    );
+    expect(requestLineWords({ title: null, problem: 'late', gotInstead: null })).toBe(
+      'Late delivery',
+    );
+    expect(requestLineWords({ title: 'Kimchi', problem: 'missing', gotInstead: null })).toBe(
+      'Kimchi · missing',
+    );
+    expect(requestLineWords({ title: 'Gimbap', problem: 'wrong', gotInstead: 'Bibimbap' })).toBe(
+      'Gimbap · wrong dish (got Bibimbap)',
+    );
+  });
+  it('words a flag as a sentence lead with its requests outcomes', () => {
+    expect(flagLeadWords('frequent-requests', { count: 3, backCents: 0, paidCents: 0 })).toBe(
+      '3 requests in 30 days',
+    );
+    expect(flagLeadWords('never-arrived-repeat', { count: 2, backCents: 0, paidCents: 0 })).toBe(
+      '2 "never arrived" requests in 90 days',
+    );
+    expect(flagLeadWords('high-refunds', { count: 0, backCents: 4500, paidCents: 12000 })).toBe(
+      'Got back $45.00 of $120.00 paid in 90 days',
+    );
+    expect(flagOutcomeWords('APPROVED', { totalCents: 1390, route: 'credit' })).toBe(
+      'approved, $13.90 credit',
+    );
+    expect(flagOutcomeWords('PART_APPROVED', { totalCents: 500, route: 'card' })).toBe(
+      'partly approved, $5.00 to the card',
+    );
+    expect(flagOutcomeWords('REJECTED', null)).toBe('not approved');
+    expect(flagOutcomeWords('SENT', null)).toBe('sent');
+    expect(flagOutcomeWords('WITHDRAWN', null)).toBe('withdrawn');
+  });
+  it('says what an upheld report led to, and the statuses as the spec words them', () => {
+    expect(upheldActionWords('warned')).toBe('warned');
+    expect(upheldActionWords('suspended')).toBe('suspended');
+    expect(upheldActionWords('none')).toBe('upheld');
+    expect(caseOutcomeWords('SENT', null)).toBe('Sent');
+  });
+});
+
+describe("the courier's report closes with the words previewed (A80.3, design 2.9)", () => {
+  it('says the amount added, then any words of staff', () => {
+    expect(
+      closeMessageWords({
+        preset: 'pay-added',
+        text: undefined,
+        payCents: 300,
+        courierName: 'Luis Moreno',
+      }),
+    ).toBe("Thanks, Luis. We've added $3.00 for the wait.");
+    expect(
+      closeMessageWords({
+        preset: 'noted',
+        text: 'See you soon.',
+        payCents: null,
+        courierName: null,
+      }),
+    ).toBe("Thanks for telling us. We've noted it. See you soon.");
+    expect(
+      closeMessageWords({ preset: undefined, text: 'Thanks.', payCents: null, courierName: null }),
+    ).toBe('Thanks.');
+  });
+  it('leads the notice with the order sentence', () => {
+    expect(
+      NOTICES.reportClosed('S3007', "Thanks, Luis. We've added $3.00 for the wait.").body,
+    ).toBe(
+      "Foodz support closed your report about order S3007: Thanks, Luis. We've added $3.00 for the wait.",
+    );
   });
 });

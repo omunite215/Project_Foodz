@@ -209,6 +209,9 @@ export const REFUND_CASE: FullCaseView = {
   photos: [],
   money: {
     paidWith: 'cash',
+    method: 'cash',
+    paidCents: 4113,
+    refundableNowCents: 4113,
     cardLabel: null,
     paymentStatus: 'PAID',
     totalCents: 4113,
@@ -222,16 +225,26 @@ export const REFUND_CASE: FullCaseView = {
     userId: 'hana',
     name: 'Hana Kim',
     email: 'history.customer@foodz.example',
-    phone: '(617) 555-0177',
+    phone: '+16175550177',
     joinedAt: at(-60 * 24 * 60),
     accountAge: 'customer since Sep 21, 2026',
     orders90d: 12,
     paid90dCents: 41260,
-    requests30d: 1,
-    requests90d: 1,
+    requests30d: 3,
+    requests90d: 3,
     refunded90dCents: 0,
-    credited90dCents: 0,
-    flags: [],
+    credited90dCents: 1390,
+    flags: [
+      {
+        kind: 'frequent-requests',
+        words: '3 requests in 30 days',
+        cases: [
+          { caseId: 'case-480', day: 'Nov 2', outcome: 'approved, $13.90 credit' },
+          { caseId: 'case-490', day: 'Nov 9', outcome: 'not approved' },
+          { caseId: null, day: 'Nov 20', outcome: 'this one' },
+        ],
+      },
+    ],
     earlier: [],
     credits: [],
   },
@@ -243,6 +256,7 @@ export const REFUND_CASE: FullCaseView = {
   actions,
   timeline: [],
   feedback: null,
+  payment: null,
 };
 
 export const COURIER_CASE: FullCaseView = {
@@ -303,4 +317,5 @@ export const MASKED_CASE: MaskedCaseView = {
   actions: { readOnly: true },
   timeline: [],
   feedback: null,
+  payment: null,
 };

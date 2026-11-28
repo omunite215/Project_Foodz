@@ -1010,8 +1010,18 @@ export function findCaseDetail(ctx: DbContext, caseId: string) {
           cardLast4: true,
           deliveredAt: true,
           disputeStatus: true,
+          stripePaymentIntentId: true,
           items: { select: { id: true, title: true, quantity: true } },
-          user: { select: { id: true, name: true, email: true, phone: true, createdAt: true } },
+          user: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              phone: true,
+              createdAt: true,
+              isDemo: true,
+            },
+          },
         },
       },
     },
@@ -1108,7 +1118,7 @@ export async function findCourierPanel(ctx: DbContext, partnerId: string, since3
       supportCase: { partnerId },
     },
     orderBy: { decidedAt: 'desc' },
-    select: { decidedAt: true, supportCase: { select: { reasons: true } } },
+    select: { decidedAt: true, reportAction: true, supportCase: { select: { reasons: true } } },
   });
   const warnings = await db(ctx).partnerWarning.findMany({
     where: { partnerId, createdAt: { gte: since30 } },

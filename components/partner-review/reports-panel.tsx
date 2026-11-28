@@ -5,11 +5,11 @@ import { Flag } from 'lucide-react';
 import Link from 'next/link';
 import type { Ref } from 'react';
 import { partnerReportsAction } from '@/server/modules/support/staff-actions';
-import { CATEGORY_WORDS, INCIDENT_WORDS } from '@/server/modules/support/text';
+import { INCIDENT_WORDS, STAFF_CATEGORY_WORDS } from '@/server/modules/support/text';
 import { FormAlert } from '@/components/forms/form-alert';
 import { Button } from '@/components/ui/button';
 import { callAction } from '@/lib/action-result';
-import { STATUS_CHIPS } from '@/lib/admin/support-text';
+import { reportActionWords, reportDecisionWords, STATUS_CHIPS } from '@/lib/admin/support-text';
 import { isSitePath } from '@/lib/navigation';
 
 /*
@@ -39,12 +39,6 @@ const lookup = (table: Record<string, string>, key: string | null) =>
 const caseHref = (caseId: string) => {
   const href = `/admin/support/${caseId}`;
   return isSitePath(href) ? href : '/admin/support';
-};
-const DECISIONS: Record<string, string> = { UPHELD: 'Upheld', DISMISSED: 'Dismissed' };
-const ACTIONS: Record<string, string> = {
-  warn: 'Warned',
-  suspend: 'Suspended',
-  none: 'No further action',
 };
 
 export function PartnerReportsPanel({
@@ -140,11 +134,9 @@ export function PartnerReportsPanel({
                     {data.about.map((row) => (
                       <tr key={row.caseId}>
                         <td className="px-3 py-3">{day(row.at)}</td>
-                        <td className="px-3 py-3">{lookup(CATEGORY_WORDS, row.category)}</td>
-                        <td className="px-3 py-3">
-                          {row.outcome ? lookup(DECISIONS, row.outcome) : 'Open'}
-                        </td>
-                        <td className="px-3 py-3">{lookup(ACTIONS, row.action)}</td>
+                        <td className="px-3 py-3">{lookup(STAFF_CATEGORY_WORDS, row.category)}</td>
+                        <td className="px-3 py-3">{reportDecisionWords(row.outcome)}</td>
+                        <td className="px-3 py-3">{reportActionWords(row.action)}</td>
                         <td className="px-3 py-3">{row.byName ?? '—'}</td>
                         <td className="px-3 py-3">
                           <Link
@@ -165,11 +157,11 @@ export function PartnerReportsPanel({
                       className="rounded-2xl border border-neutral-6 bg-white p-4 text-body-5 text-neutral-1"
                     >
                       <p className="text-body-4 font-medium">
-                        {lookup(CATEGORY_WORDS, row.category)}
+                        {lookup(STAFF_CATEGORY_WORDS, row.category)}
                       </p>
                       <p className="text-neutral-3">
-                        {day(row.at)} · {row.outcome ? lookup(DECISIONS, row.outcome) : 'Open'}
-                        {row.action ? ` · ${lookup(ACTIONS, row.action)}` : ''}
+                        {day(row.at)} · {reportDecisionWords(row.outcome)}
+                        {row.action ? ` · ${reportActionWords(row.action)}` : ''}
                       </p>
                       <Link
                         href={caseHref(row.caseId)}
