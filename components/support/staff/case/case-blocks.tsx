@@ -505,7 +505,7 @@ export function CustomerPanel({
                       <Link
                         key={caseId}
                         href={caseLink(caseId)}
-                        className="underline underline-offset-4"
+                        className="inline-flex min-h-11 items-center underline underline-offset-4"
                       >
                         Request {index + 1}
                       </Link>
@@ -533,7 +533,10 @@ export function CustomerPanel({
           <ul className="mt-1 space-y-1 text-body-5">
             {customer.earlier.map((row) => (
               <li key={row.caseId}>
-                <Link href={caseLink(row.caseId)} className="underline underline-offset-4">
+                <Link
+                  href={caseLink(row.caseId)}
+                  className="inline-flex min-h-11 items-center underline underline-offset-4"
+                >
                   {shortDay(row.at, timeZone)} · Case {row.number} · {kindChip(row.kind)}
                   {row.outcomeWords ? ` · ${row.outcomeWords}` : ''}
                 </Link>

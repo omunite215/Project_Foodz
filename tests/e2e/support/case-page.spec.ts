@@ -65,14 +65,21 @@ test('Morgan reads a refund request, takes and releases it, and adds a note', as
 
 test('a request waiting for the customer says so', async ({ page }) => {
   await signInStaff(page, STAFF.support, caseUrl(504));
-  await expect(page.getByText(/^Waiting for Hana's answer/).first()).toBeVisible();
+  // The bar is drawn once per breakpoint; the visible one counts.
+  await expect(
+    page
+      .getByText(/^Waiting for Hana's answer/)
+      .filter({ visible: true })
+      .first(),
+  ).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Messages with Hana' })).toBeVisible();
   await expect(page.getByText('Question').first()).toBeVisible();
 });
 
 test("a report about a courier shows the courier's side", async ({ page }) => {
   await signInStaff(page, STAFF.support, caseUrl(505));
-  await expect(page.getByRole('heading', { name: "Hana's report" })).toBeVisible();
+  // S3005's customer is whoever the customer spec handed it to: the heading names her.
+  await expect(page.getByRole('heading', { name: /^\p{Lu}\p{Ll}+'s report$/u })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Open partner page' })).toBeVisible();
   await expectAccessibleBothThemes(page);
 

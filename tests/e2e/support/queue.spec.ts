@@ -53,6 +53,7 @@ test('Morgan sees the queue in due order, filters it in the address and opens a 
   await expect(page).not.toHaveURL(/paid=cash/);
 
   await page.goto('/admin/support');
+  await page.waitForLoadState('networkidle');
   await row502.getByRole('link', { name: /Refund · Late/ }).click();
   await expect(page).toHaveURL(/\/admin\/support\/[0-9a-f-]{36}$/);
 });
@@ -60,7 +61,9 @@ test('Morgan sees the queue in due order, filters it in the address and opens a 
 test('the demo admin reads real cases masked', async ({ page }) => {
   await signInDemoAdmin(page, '/admin/support');
   await expect(page).toHaveTitle('Support | Foodz Admin');
-  await expect(page.getByText('Hidden for demo staff').first()).toBeVisible();
+  await expect(
+    page.getByText('Hidden for demo staff').filter({ visible: true }).first(),
+  ).toBeVisible();
   await expect(page.getByText(/Refund · Late/)).toHaveCount(0);
 });
 

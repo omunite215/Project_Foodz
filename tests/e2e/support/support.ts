@@ -10,6 +10,8 @@ export async function expectAccessibleBothThemes(page: Page) {
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
     await settleBeforeScan(page);
+    // A background refresh (the badge, a realtime refetch) re-renders the head for a moment.
+    await page.waitForFunction(() => document.title.trim() !== '', null, { timeout: 10_000 });
     const results = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
       .analyze();

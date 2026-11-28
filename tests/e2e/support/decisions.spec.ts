@@ -6,14 +6,14 @@ import { expectAccessibleBothThemes } from './support';
 /*
  * The staff decisions (F10 design 3.15 to 3.19): deciding 501 as credit with the code step,
  * rejecting 503 with a required reason, dismissing 505 and upholding 506 with a warning. They
- * change these cases for good, so they run once, at 1440, after a fresh `seed:support`; the
- * dialogs' layout is checked at every width without sending.
+ * change these cases for good, so they run in their own project after the read-only ones, once,
+ * at 1440 (playwright.config.ts `support-decisions`).
  */
 
 test.describe.configure({ mode: 'serial' });
 
 const ids = new Map<number, string>();
-const wide = (testInfo: TestInfo) => testInfo.project.name === 'support-1440';
+const wide = (testInfo: TestInfo) => testInfo.project.name === 'support-decisions';
 
 test.beforeAll(async () => {
   const client = new Client({
