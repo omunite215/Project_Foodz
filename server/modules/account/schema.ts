@@ -55,6 +55,39 @@ export const deleteAccountInput = z
   .object({ password: z.string().min(1).max(128).optional() })
   .strict();
 
+// ------------------------------------------------------------------ two-factor sign-in (F11 §12)
+
+const passwordField = z.string().min(1, 'Enter your password.').max(128);
+
+export const startTwoFactorSetupInput = z.object({ password: passwordField }).strict();
+export const confirmTwoFactorInput = z
+  .object({
+    code: z
+      .string()
+      .max(20)
+      .transform((value) => value.replace(/\s+/g, ''))
+      .pipe(z.string().regex(/^\d{6}$/, 'Enter the 6-digit code from your app.')),
+  })
+  .strict();
+export const newBackupCodesInput = z.object({ password: passwordField }).strict();
+export const turnOffTwoFactorInput = z.object({ password: passwordField }).strict();
+
+export interface TwoFactorSetup {
+  /** The QR code's modules, row by row, without the quiet zone (the client draws 4 modules). */
+  qr: boolean[][];
+  /** The key for typing in, in groups of four: "JBSW Y3DP …". */
+  keyWords: string;
+}
+
+export interface TwoFactorState {
+  on: boolean;
+  canTurnOff: boolean;
+  /** Google-only accounts set a password first. */
+  needsPassword: boolean;
+  /** Staff without two-factor sign-in are sent here by the staff gate (A97.4). */
+  staffMustSetUp: boolean;
+}
+
 export const NOTICES = ['welcome', 'flash', 'demo'] as const;
 export const dismissNoticeInput = z.object({ notice: z.enum(NOTICES) }).strict();
 
@@ -77,6 +110,7 @@ export interface AccountDto {
   isDemo: boolean;
   isStaff: boolean;
   twoFactorEnabled: boolean;
+  twoFactor: TwoFactorState;
   hasPassword: boolean;
   googleLinked: boolean;
   signInMethods: SignInMethod[];
