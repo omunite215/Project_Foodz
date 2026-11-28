@@ -173,6 +173,17 @@ export function courierOnItsWayLine(view: Pick<OrderView, 'progress'>): string |
   return `${dispatch.courier.firstName} is bringing your order.`;
 }
 
+/**
+ * F11 S6.2: while the courier was signed out mid-delivery, nothing on her page names them: the
+ * line under the heading, the timeline and the code card all read without the courier.
+ */
+export function courierHidden<V extends Pick<OrderView, 'progress'>>(view: V): V {
+  if (view.progress.delivery?.problem !== 'courier-signed-out') return view;
+  const dispatch = view.progress.dispatch;
+  if (!dispatch?.courier) return view;
+  return { ...view, progress: { ...view.progress, dispatch: { ...dispatch, courier: null } } };
+}
+
 /** "Delivered by Luis." on its own line after the delivered line (F7 design 3.1). */
 export function deliveredByLine(view: Pick<OrderView, 'progress'>): string | null {
   const dispatch = view.progress.dispatch;

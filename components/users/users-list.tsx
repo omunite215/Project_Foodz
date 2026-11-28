@@ -736,13 +736,14 @@ function ResultsTable({
             ? 'orders'
             : null;
   const width: Record<string, string> = {
-    account: 'w-[32%] xl:w-[25%]',
-    role: 'hidden xl:table-cell xl:w-[11%]',
-    status: 'w-[20%] xl:w-[15%]',
+    // Design 1.4 (corrected after review S1): the chips fit; a long status wraps in its fill.
+    account: 'w-[32%] xl:w-[22%]',
+    role: 'hidden xl:table-cell xl:w-[15%]',
+    status: 'w-[20%] xl:w-[18%]',
     joined: 'hidden xl:table-cell xl:w-[9%]',
     seen: 'w-[14%] xl:w-[9%]',
-    orders: 'w-[12%] xl:w-[10%] text-right',
-    flags: 'w-[22%] xl:w-[21%]',
+    orders: 'w-[12%] xl:w-[9%] text-right',
+    flags: 'w-[22%] xl:w-[18%]',
     actions: 'w-14',
   };
   const sortName = (id: string, label: string) => {
@@ -846,6 +847,7 @@ function ResultsTable({
                           kind={row.statusKind}
                           words={row.statusWords}
                           spoken={row.statusSpokenWords}
+                          wrap
                         />
                       </td>
                       <td className="hidden px-3 py-3 text-body-5 text-neutral-1 tabular-nums xl:table-cell">

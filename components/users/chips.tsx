@@ -62,17 +62,26 @@ export function AccountStatusChip({
   kind,
   words,
   spoken,
+  wrap = false,
 }: {
   kind: StatusKind;
   words: string;
   /** "Banned, ends in 12 minutes": read in place of the short form. */
   spoken?: string;
+  /** In a table cell: a long status wraps inside its fill rather than overflow (design 1.4). */
+  wrap?: boolean;
 }) {
   const status = STATUS[kind];
   const Icon = status.icon;
   return (
-    <span className={cn(CHIP, status.box)}>
-      <Icon className={cn('size-3.5', status.mark)} aria-hidden />
+    <span
+      className={cn(
+        CHIP,
+        status.box,
+        wrap && 'h-auto min-h-7 max-w-full shrink py-1 whitespace-normal',
+      )}
+    >
+      <Icon className={cn('size-3.5 shrink-0', status.mark)} aria-hidden />
       {spoken && spoken !== words ? (
         <>
           <span aria-hidden>{words}</span>

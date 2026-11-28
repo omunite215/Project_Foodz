@@ -4,7 +4,7 @@ import { useForm } from '@tanstack/react-form';
 import { Check, Copy, Download, ShieldAlert } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import {
   confirmTwoFactorAction,
   newBackupCodesAction,
@@ -179,17 +179,7 @@ function PasswordStep({
   );
 }
 
-function CopyButton({
-  text,
-  label,
-  name,
-  done,
-}: {
-  text: string;
-  label: string;
-  name: string;
-  done: string;
-}) {
+function CopyButton({ text, label, done }: { text: string; label: string; done: string }) {
   const [failed, setFailed] = useState(false);
   const copy = async () => {
     try {
@@ -208,7 +198,6 @@ function CopyButton({
         variant="outline"
         size="touch"
         className="bg-white"
-        aria-label={name}
         onClick={() => void copy()}
       >
         <Copy className="size-4" aria-hidden />
@@ -273,12 +262,7 @@ function ScanStep({
         {keyWords}
       </p>
       <div className="mt-2 flex flex-wrap gap-3">
-        <CopyButton
-          text={keyWords.replaceAll(' ', '')}
-          label="Copy key"
-          name="Copy key"
-          done="Key copied."
-        />
+        <CopyButton text={keyWords.replaceAll(' ', '')} label="Copy key" done="Key copied." />
       </div>
     </div>
   );
@@ -386,22 +370,16 @@ function CodesStep({
         ))}
       </ol>
       <div className="flex flex-wrap gap-3">
-        <CopyButton
-          text={codes.join('\n')}
-          label="Copy codes"
-          name="Copy backup codes"
-          done="Backup codes copied."
-        />
+        <CopyButton text={codes.join('\n')} label="Copy backup codes" done="Backup codes copied." />
         <Button
           type="button"
           variant="outline"
           size="touch"
           className="bg-white"
-          aria-label="Download backup codes"
           onClick={download}
         >
           <Download className="size-4" aria-hidden />
-          Download codes
+          Download backup codes
         </Button>
       </div>
       <TickRow
@@ -460,7 +438,9 @@ export function TwoFactorCard() {
   const resultRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLButtonElement | null>(null);
-  const [staffSetUp] = useState(state.staffMustSetUp);
+  // Staff from the account's role, not a snapshot: the card may be drawn again mid-setup
+  // (review S6), and new staff must still end on "Go to staff tools".
+  const staffSetUp = account.isStaff;
 
   // Arriving at #two-factor (the staff gate's link) focuses the card's heading.
   useEffect(() => {
@@ -674,7 +654,11 @@ const isSetup = (value: unknown): value is { qr: boolean[][]; keyWords: string }
 const hasCodes = (value: unknown): value is { backupCodes: string[] } =>
   typeof value === 'object' && value !== null && 'backupCodes' in value;
 
-/** Staff without two-factor see its card first on the page (design 5); the order is the DOM's. */
+/**
+ * Staff see the two-factor card first on the page (design 5). The cards are keyed, so React
+ * moves them rather than drawing them again, and the order follows the role, which doesn't
+ * change mid-setup, so the card never jumps while a code is being confirmed (review S6).
+ */
 export function SecurityCards({
   password,
   twoFactor,
@@ -683,16 +667,9 @@ export function SecurityCards({
   twoFactor: React.ReactNode;
 }) {
   const account = useAccount();
-  const first = account.twoFactor.staffMustSetUp && !account.twoFactor.on;
-  return first ? (
-    <>
-      {twoFactor}
-      {password}
-    </>
-  ) : (
-    <>
-      {password}
-      {twoFactor}
-    </>
-  );
+  const cards = [
+    <Fragment key="password">{password}</Fragment>,
+    <Fragment key="two-factor">{twoFactor}</Fragment>,
+  ];
+  return <>{account.isStaff ? cards.toReversed() : cards}</>;
 }

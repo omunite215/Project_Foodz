@@ -96,12 +96,15 @@ function useRun<T extends { noticeWords: string }>() {
     ) {
       setPending(true);
       const outcome = await callAction(action);
-      setPending(false);
       if (outcome.ok) {
-        void queryClient.invalidateQueries({ queryKey: userKeys.all });
+        // Review S3: the page reads the new state before the dialog closes, so the notice and
+        // the page agree and focus never lands on a control that is about to go.
+        await queryClient.invalidateQueries({ queryKey: userKeys.all }).catch(() => undefined);
+        setPending(false);
         onDone(outcome.data);
         return;
       }
+      setPending(false);
       if (handle(outcome)) return;
       alert.show(outcome.error);
       // A race: the page behind refreshes (A99.4).

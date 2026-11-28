@@ -512,7 +512,7 @@ export function DeliveryCodeCard({
   animateIn = false,
 }: {
   code: string;
-  courierFirst: string;
+  courierFirst: string | null;
   /** "Almost there" or the at-the-door banner (S3.4). */
   highlighted: boolean;
   animateIn?: boolean;

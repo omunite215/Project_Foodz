@@ -37,6 +37,7 @@ import {
 import { useCartActions } from '@/lib/data/cart';
 import {
   acceptedCancelSentence,
+  courierHidden,
   courierShown,
   currentStep,
   isCollected,
@@ -109,7 +110,8 @@ export function OrderPage({ view: initial, payment }: OrderPageProps) {
   const cart = useCartActions();
   const [shown, setShown] = useState({ from: initial, view: initial });
   if (shown.from !== initial) setShown({ from: initial, view: initial });
-  const view = shown.view;
+  // F11 S6.2: a courier signed out mid-delivery is named nowhere on this page.
+  const view = courierHidden(shown.view);
   const setView = (next: OrderView) => setShown((current) => ({ ...current, view: next }));
   // F9 (design 2.3): the rating card's answer replaces the order's card in place.
   const setRating = (rating: NonNullable<OrderView['progress']['rating']>) =>

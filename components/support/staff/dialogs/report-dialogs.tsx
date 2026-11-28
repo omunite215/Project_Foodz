@@ -274,8 +274,8 @@ export function DecideReportDialog({
             ...(action === 'suspend' || banning ? stepUp.payload() : {}),
           }),
         ).then(async (result) => {
-          setPending(false);
           if (result.ok) {
+            // Still pending while the case page reads its new state (review S3).
             onDone(
               result.data.boardNotice,
               false,
@@ -283,6 +283,7 @@ export function DecideReportDialog({
             );
             return true;
           }
+          setPending(false);
           const failure = result.error;
           if (stepUp.handle(failure)) return false;
           if (banning && failure.code === 'BAN_PREVIEW_CHANGED') {

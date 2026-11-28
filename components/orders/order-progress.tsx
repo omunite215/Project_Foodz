@@ -427,7 +427,7 @@ export function ProgressCard({
           {tracking.tracking.code ? (
             <DeliveryCodeCard
               code={tracking.tracking.code}
-              courierFirst={tracking.courierFirst}
+              courierFirst={problem ? null : tracking.courierFirst}
               highlighted={tracking.tracking.almost || tracking.atDoor}
               animateIn={tracking.codeAnimateIn}
             />

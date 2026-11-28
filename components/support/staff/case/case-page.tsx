@@ -481,7 +481,10 @@ function FullCase({ view, refetch }: { view: FullCaseView; refetch: () => Promis
           setDialog(null);
           requestAnimationFrame(() => opener.current?.focus());
         }}
-        onDone={(done) => {
+        onDone={async (done) => {
+          // Review S3: the case reads its new state first, then the dialog closes and the notice
+          // shows, so "Report upheld" never sits over a case still "In review".
+          await refetch().catch(() => undefined);
           setDialog(null);
           const undo = done.undoBan;
           if (done.boardNotice) {
@@ -490,10 +493,7 @@ function FullCase({ view, refetch }: { view: FullCaseView; refetch: () => Promis
               undo ? { action: { label: 'Undo', onSelect: () => setUndoBan(undo) } } : {},
             );
           }
-          void refetch().then(() => {
-            requestAnimationFrame(() => (outcomeRef.current ?? opener.current)?.focus());
-            return undefined;
-          });
+          requestAnimationFrame(() => (outcomeRef.current ?? opener.current)?.focus());
         }}
       />
       {undoBan ? (
@@ -505,9 +505,13 @@ function FullCase({ view, refetch }: { view: FullCaseView; refetch: () => Promis
           timeZone={timeZone}
           onClose={() => setUndoBan(null)}
           onDone={(done) => {
-            setUndoBan(null);
-            showBoardNotice(done.notice);
-            void refetch();
+            void refetch()
+              .catch(() => undefined)
+              .then(() => {
+                setUndoBan(null);
+                showBoardNotice(done.notice);
+                return undefined;
+              });
           }}
         />
       ) : null}

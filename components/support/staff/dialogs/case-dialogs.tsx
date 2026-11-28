@@ -54,7 +54,7 @@ export interface CaseDialogsProps {
   /** Closing without a decision: focus goes back to the opener. */
   onClose: () => void;
   /** A decision was written: the page refetches, shows the notice and moves focus. */
-  onDone: (done: CaseDialogDone) => void;
+  onDone: (done: CaseDialogDone) => void | Promise<void>;
   /** Where focus returns when the dialog closes without a decision. */
   returnFocusRef?: RefObject<HTMLElement | null>;
   /** The store's time zone, for the ban's end date. */
@@ -74,7 +74,7 @@ export function CaseDialogs({
     boardNotice: string | null,
     askedAdmin = false,
     undoBan?: { userId: string; name: string },
-  ) => onDone({ boardNotice, askedAdmin, ...(undoBan ? { undoBan } : {}) });
+  ) => void onDone({ boardNotice, askedAdmin, ...(undoBan ? { undoBan } : {}) });
   const base = { view, onClose, onDone: done, timeZone };
   switch (open) {
     case 'decide-refund':

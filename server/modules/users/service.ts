@@ -21,6 +21,7 @@ import { audit } from '@/server/modules/audit/service';
 import { getStoreStatus } from '@/server/modules/menu/service';
 import { cardLabel } from '@/server/modules/orders/text';
 import { passStepUp, stepUpFreshUntilFor } from '@/server/modules/staff/service';
+import { announceCourierSignedOut } from '@/server/modules/tracking/service';
 import { warningProblem } from '@/server/modules/support/rules';
 import { announceReleasedCases, announceSessionEnded, announceUserChanged } from './live';
 import * as repo from './repo';
@@ -867,6 +868,10 @@ export async function banUser(
     };
   }
   await announceSessionEnded(parsed.userId, box.partnerId, now);
+  // S6.2 within 5 s: the customer's page and the boards hear of a courier signed out with food
+  // in the bag at once, not when the job gets to it (it repeats this).
+  const carriedNow = parsed.startAfterDelivery === false ? target.extras.carryingDeliveryId : null;
+  if (carriedNow) await announceCourierSignedOut(carriedNow).catch(() => 'none');
   await announceUserChanged(parsed.userId, staff, now);
   await announceReleasedCases(Array.isArray(outcome.caseIds) ? outcome.caseIds.map(String) : []);
   const events: Parameters<typeof inngest.send>[0][] = [
