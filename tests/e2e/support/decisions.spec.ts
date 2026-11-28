@@ -121,3 +121,23 @@ test('Dismiss 505 and uphold 506 with a warning', async ({ page }, testInfo) => 
   await expect(dialog).toBeHidden({ timeout: 15_000 });
   await expect(page.getByText('Upheld').first()).toBeVisible();
 });
+
+test("the order detail lists the order's cases in its Support section", async ({ page }) => {
+  const client = new Client({
+    connectionString: process.env.DATABASE_MIGRATOR_URL ?? process.env.DATABASE_URL,
+  });
+  await client.connect();
+  let orderId: string | undefined;
+  try {
+    const found = await client.query<{ id: string }>(
+      "SELECT id::text AS id FROM orders WHERE number = 'S3006'",
+    );
+    orderId = found.rows[0]?.id;
+  } finally {
+    await client.end();
+  }
+  test.skip(!orderId, 'S3006 is missing: run seed:support first.');
+  await signInStaff(page, STAFF.support, `/admin/orders/${orderId}`);
+  const section = page.getByRole('region', { name: 'Support' });
+  await expect(section.getByRole('link', { name: /^Case 506 · About a courier · / })).toBeVisible();
+});

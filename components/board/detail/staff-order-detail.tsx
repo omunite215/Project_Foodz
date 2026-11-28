@@ -72,6 +72,7 @@ import { useChannelEvent } from '@/lib/realtime/client';
 import { useHydrated } from '@/lib/use-hydrated';
 import { useOnline } from '@/lib/use-online';
 import { cn } from '@/lib/utils';
+import { OrderSupportSection, SlowRefundAlert } from '@/components/support/staff/order-support';
 import {
   DishList,
   FlagChips,
@@ -290,10 +291,13 @@ function PaymentSection({
         </p>
       ) : null}
       {money.refund.state === 'slow' ? (
-        <FormAlert variant="warning" className="mt-3">
-          This refund hasn&apos;t gone through yet. We keep trying; if it stays like this, refund it
-          in the Stripe dashboard.
-        </FormAlert>
+        // F10 (design 3.21): "Retry refund" where the retry is offered; F5's words otherwise.
+        <SlowRefundAlert detail={detail}>
+          <FormAlert variant="warning" className="mt-3">
+            This refund hasn&apos;t gone through yet. We keep trying; if it stays like this, refund
+            it in the Stripe dashboard.
+          </FormAlert>
+        </SlowRefundAlert>
       ) : null}
       {money.refund.state === 'sample' ? (
         <p className="mt-2 text-body-4 text-neutral-1">
@@ -891,6 +895,9 @@ export function StaffOrderDetailView({
         </Section>
         {detail.view === 'full' ? (
           <PaymentSection detail={detail} level={level} timeZone={timeZone} />
+        ) : null}
+        {detail.view === 'full' && detail.support ? (
+          <OrderSupportSection detail={detail} support={detail.support} level={level} />
         ) : null}
         {detail.view === 'full' ? <CustomerSection detail={detail} level={level} /> : null}
         {detail.view === 'full' && detail.feedback ? (
