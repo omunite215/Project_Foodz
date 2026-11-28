@@ -1,5 +1,14 @@
 import type { TestInfo } from '@playwright/test';
-import { ACCOUNTS, expectNoSidewaysScroll, open, SAMPLE_PASSWORD } from '../account/support';
+import {
+  ACCOUNTS,
+  ADMIN_EMAIL,
+  ADMIN_PASSWORD,
+  adminTotpSecret,
+  expectNoSidewaysScroll,
+  open,
+  SAMPLE_PASSWORD,
+  totp,
+} from '../account/support';
 import { expect, signInDemoAdmin, signInStaff, STAFF, test } from '../admin/support';
 import { expectAccessibleBothThemes } from '../support/support';
 
@@ -10,7 +19,6 @@ import { expectAccessibleBothThemes } from '../support/support';
  * password. At 375, 1024 and 1440, with axe in both colour schemes.
  */
 
-const ROBIN = 'robin.admin@foodz.example';
 const phone = (testInfo: TestInfo) => testInfo.project.name === 'users-375';
 
 test('Morgan finds an account by phone, reads the flags and the tabs, all in the address', async ({
@@ -42,6 +50,7 @@ test('Morgan finds an account by phone, reads the flags and the tabs, all in the
     ezra
       .first()
       .getByText(/Same phone as a banned account|2 flags/)
+      .filter({ visible: true })
       .first(),
   ).toBeVisible();
 
@@ -65,7 +74,7 @@ test('Morgan finds an account by phone, reads the flags and the tabs, all in the
   await expect(flags.getByText(/Same phone as a banned account: /)).toBeVisible();
   await expect(flags.getByText(/Only the card's fingerprint is compared\./)).toBeVisible();
   await expect(flags.getByRole('link').first()).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Ban' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Ban', exact: true })).toBeVisible();
   await expectNoSidewaysScroll(page);
   await expectAccessibleBothThemes(page);
 
@@ -82,6 +91,7 @@ test('the banned tab, a backfilled ban and the ban panel', async ({ page }) => {
   await signInStaff(page, STAFF.support, '/admin/users?tab=banned');
   await expect(page.getByText('Sam Rivera').filter({ visible: true }).first()).toBeVisible();
   await page.getByRole('link', { name: 'Sam Rivera' }).filter({ visible: true }).first().click();
+  await expect(page).toHaveTitle('Customer account | Foodz Admin');
   await expect(page.getByRole('heading', { level: 2, name: 'Banned' })).toBeVisible();
   await expect(page.getByText('Reason Sam sees')).toBeVisible();
   // SUPPORT can't lift (A93.3); the panel says so.
@@ -92,7 +102,19 @@ test('the banned tab, a backfilled ban and the ban panel', async ({ page }) => {
 
 test('an admin sees the Staff tab and staff accounts', async ({ page }, testInfo) => {
   test.skip(phone(testInfo), 'The tab menu is covered at 375 by the list test.');
-  await signInStaff(page, ROBIN, '/admin/users?tab=staff');
+  const secret = adminTotpSecret();
+  test.skip(
+    !secret || !ADMIN_PASSWORD,
+    'Needs the seeded admin (SEED_ADMIN_PASSWORD, E2E_SEED_OUTPUT).',
+  );
+  await open(page, `/sign-in?callbackUrl=${encodeURIComponent('/admin/users?tab=staff')}`);
+  await page.getByLabel('Email').fill(ADMIN_EMAIL);
+  await page.getByLabel('Password', { exact: true }).fill(ADMIN_PASSWORD);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByLabel('6-digit code').fill(totp(secret ?? ''));
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.waitForURL(/\/admin\/users/, { timeout: 30_000 });
+  await page.waitForLoadState('networkidle');
   await expect(page.getByRole('link', { name: /^Staff, / })).toHaveAttribute(
     'aria-current',
     'page',
@@ -118,7 +140,8 @@ test('the demo admin reads real people masked', async ({ page }) => {
   await expect(
     page.getByText('Hidden for demo staff').filter({ visible: true }).first(),
   ).toBeVisible();
-  await expect(page.getByText('ezra.customer@foodz.example')).toHaveCount(0);
+  // Sample and demo accounts show in full; real people are masked (A100.1).
+  await expect(page.getByText(/^[A-Z]•••$/).first()).toBeAttached();
 });
 
 test('Sam signs in and reads the ban screen, never the word "ban"', async ({ page }) => {
@@ -141,8 +164,11 @@ test('Sam signs in and reads the ban screen, never the word "ban"', async ({ pag
 
   // S1.4: a reload shows the ordinary form; nothing about the ban is kept.
   await page.reload();
+  await page.waitForLoadState('networkidle');
+  await page.locator('html[data-hydrated]').waitFor({ state: 'attached', timeout: 20_000 });
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   await expect(page).toHaveTitle('Sign in | Foodz');
+  await expect(page.getByLabel('Email')).toHaveValue('');
 
   // D15: "Sign in with another account" brings back an empty form.
   await page.getByLabel('Email').fill(ACCOUNTS.suspended);
@@ -158,7 +184,7 @@ test('a wrong password on a suspended account reads like any wrong password', as
   await page.getByLabel('Email').fill(ACCOUNTS.suspended);
   await page.getByLabel('Password', { exact: true }).fill('not-the-password-123');
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByText(/That email and password don't match/)).toBeVisible();
+  await expect(page.getByText(/That email and password don't match/).first()).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Your Foodz account is suspended' })).toHaveCount(
     0,
   );

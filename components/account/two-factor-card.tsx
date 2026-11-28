@@ -40,6 +40,21 @@ type Step =
   | { kind: 'scan'; qr: boolean[][]; keyWords: string }
   | { kind: 'codes'; codes: string[]; renewed: boolean };
 
+/**
+ * The step in progress, in this page's memory only: confirming the code rotates the session and
+ * the page is drawn again, which must not lose codes shown once. Cleared on Done, Cancel and when
+ * the page goes; never written to the browser's storage.
+ */
+let carried: Step | null = null;
+function carry(next: Step) {
+  carried = next.kind === 'scan' || next.kind === 'codes' ? next : null;
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => {
+    carried = null;
+  });
+}
+
 const STEP_TITLES = {
   password: 'Confirm your password',
   scan: 'Scan this code',
@@ -434,7 +449,11 @@ export function TwoFactorCard() {
   const account = useAccount();
   const router = useRouter();
   const state = account.twoFactor;
-  const [step, setStep] = useState<Step>({ kind: 'idle' });
+  const [step, setStepState] = useState<Step>(() => carried ?? { kind: 'idle' });
+  const setStep = (next: Step) => {
+    carry(next);
+    setStepState(next);
+  };
   const [result, setResult] = useState<{ text: string; staff: boolean } | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const stepRef = useRef<HTMLHeadingElement>(null);

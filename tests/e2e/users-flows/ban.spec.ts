@@ -52,29 +52,52 @@ test('Morgan bans Priya with the preview and the code, Priya reads the ban scree
   await signInStaff(page, STAFF.support, '/admin/users?q=second.customer');
   await page.getByRole('link', { name: 'Priya Shah' }).filter({ visible: true }).first().click();
   await expect(page.getByRole('heading', { level: 1, name: 'Priya Shah' })).toBeVisible();
+  // A run stopped half way left her banned: put her back first (Morgan's own ban, within 10 min).
+  const leftover = page.getByRole('button', { name: /^Undo ban, / });
+  if (await leftover.isVisible()) {
+    await leftover.click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Undo ban' }).click();
+    await expect(page.getByRole('button', { name: 'Ban', exact: true })).toBeVisible({
+      timeout: 20_000,
+    });
+  }
 
   // The ban dialog: what will happen, from the server, before anything happens (A88.2).
-  await page.getByRole('button', { name: 'Ban' }).click();
+  await page.getByRole('button', { name: 'Ban', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Ban Priya Shah?' });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('heading', { name: 'What will happen' })).toBeVisible();
   await expect(dialog.getByText("We'll email Priya.")).toBeVisible();
   await dialog.getByLabel('Start with').selectOption({ label: 'Breaking our Terms' });
   await expect(dialog.getByLabel('Reason Priya sees (optional)')).toHaveValue('Breaking our Terms');
+  // Any order Priya has open is let finish, so the test never cancels one (A90.1).
+  const finishes = dialog.getByText('Let it finish', { exact: true });
+  for (let index = 0; index < (await finishes.count()); index += 1) {
+    await finishes.nth(index).click();
+  }
+  const notes = dialog.getByLabel('Why it can finish');
+  for (let index = 0; index < (await notes.count()); index += 1) {
+    await notes.nth(index).fill('A test hand-over; the ban is undone at once.');
+  }
   await dialog.getByText('7 days', { exact: true }).click();
   await expect(dialog.getByText(/^Until .* \(Boston time\)$/)).toBeVisible();
   await expectAccessibleBothThemes(page);
 
-  // The code step (A99.1): asked at most every 10 minutes.
+  // The code step (A99.1): asked at most every 10 minutes, so a fresh session may not need it.
   const code = dialog.getByLabel('6-digit code from your authenticator app');
-  if (!(await code.isVisible())) {
-    await dialog.getByRole('button', { name: 'Ban Priya' }).click();
-    await expect(code).toBeFocused();
-  }
-  await code.fill(await codeFor(STAFF.support));
+  if (await code.isVisible()) await code.fill(await codeFor(STAFF.support));
   await dialog.getByRole('button', { name: 'Ban Priya' }).click();
+  // Either it went through, or the server asked for the code (STEP_UP_REQUIRED).
+  await Promise.race([
+    dialog.waitFor({ state: 'hidden', timeout: 20_000 }),
+    code.waitFor({ state: 'visible', timeout: 20_000 }),
+  ]);
+  if (await code.isVisible()) {
+    await code.fill(await codeFor(STAFF.support));
+    await dialog.getByRole('button', { name: 'Ban Priya' }).click();
+  }
   await expect(dialog).toBeHidden({ timeout: 20_000 });
-  await expect(page.getByText('Priya Shah is banned.')).toBeVisible();
+  await expect(page.getByText('Priya Shah is banned.').first()).toBeVisible();
   await expect(page.getByRole('heading', { level: 2, name: 'Banned' })).toBeFocused();
   await expect(page.getByText('Breaking our Terms').first()).toBeVisible();
   const undo = page.getByRole('button', { name: /^Undo ban, / });
@@ -96,7 +119,7 @@ test('Morgan bans Priya with the preview and the code, Priya reads the ban scree
   await expect(undoDialog).toBeVisible();
   await undoDialog.getByRole('button', { name: 'Undo ban' }).click();
   await expect(undoDialog).toBeHidden({ timeout: 20_000 });
-  await expect(page.getByText("Priya Shah's ban is undone.")).toBeVisible();
+  await expect(page.getByText("Priya Shah's ban is undone.").first()).toBeVisible();
   await expect(page.getByRole('heading', { level: 2, name: 'Banned' })).toHaveCount(0);
   await expect(page.getByRole('heading', { level: 1, name: 'Priya Shah' })).toBeFocused();
 });

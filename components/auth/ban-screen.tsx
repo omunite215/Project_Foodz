@@ -87,9 +87,11 @@ export function BanScreenSwitch({
   }, [googleSuspended]);
   const context = useMemo(() => ({ show: setBan, fresh: formKey > 0 }), [formKey]);
 
-  // S1.4: a reload, Back or the page leaving drops the details.
+  // S1.4: a reload, Back or the page leaving drops the details. The email the form carried
+  // goes too, so nothing of the suspended account stays in this browser (D15).
   useEffect(() => {
     if (!ban) return undefined;
+    forgetEmail();
     const before = document.title;
     document.title = TITLES[tone];
     const drop = () => setBan(null);
