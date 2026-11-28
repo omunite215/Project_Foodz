@@ -7,6 +7,7 @@ import {
   Images,
   MessageSquareText,
   Search,
+  ShieldBan,
   ShieldCheck,
   Siren,
   SlidersHorizontal,
@@ -64,6 +65,7 @@ const FLAG_WORDS: Record<QueueRow['flags'][number], string> = {
   'high-refunds': 'High refunds',
   'never-arrived-repeat': 'Never arrived twice',
   'courier-flagged': 'Courier flagged',
+  'account-banned': 'Account banned',
 };
 
 const caseHref = (caseId: string): Route => {
@@ -514,14 +516,24 @@ function Flags({ row }: { row: QueueRow }) {
   if (row.flags.length === 0) return null;
   return (
     <ul className="mt-1 flex flex-wrap gap-1.5">
-      {row.flags.map((flag) => (
-        <li
-          key={flag}
-          className="inline-flex h-6 items-center rounded-md bg-tag-6-bg px-2 text-caption font-medium text-neutral-1"
-        >
-          {FLAG_WORDS[flag]}
-        </li>
-      ))}
+      {row.flags.map((flag) =>
+        flag === 'account-banned' ? (
+          <li
+            key={flag}
+            className="inline-flex h-6 items-center gap-1 rounded-md bg-tag-4-bg px-2 text-caption font-medium text-neutral-1"
+          >
+            <ShieldBan className="size-3 text-destructive" aria-hidden />
+            {FLAG_WORDS[flag]}
+          </li>
+        ) : (
+          <li
+            key={flag}
+            className="inline-flex h-6 items-center rounded-md bg-tag-6-bg px-2 text-caption font-medium text-neutral-1"
+          >
+            {FLAG_WORDS[flag]}
+          </li>
+        ),
+      )}
     </ul>
   );
 }
