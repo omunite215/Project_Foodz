@@ -286,7 +286,8 @@ describe("couriers' reports (P65–P68, A80)", () => {
     );
     expect(reply).toMatchObject({
       status: 'closed',
-      reply: { text: "We've added pay for the wait." },
+      // A80.3: the words the dialog previewed, amount included.
+      reply: { text: "Thanks, Luis. We've added $3.00 for the wait." },
     });
   });
 });
