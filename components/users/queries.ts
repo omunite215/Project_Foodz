@@ -105,8 +105,15 @@ export function useUserHistory(userId: string, initial: HistoryPage | null, enab
 }
 
 /** "What will happen" (A88.2): read on open and again before submit, never cached across opens. */
-export function useBanPreview(userId: string, startAfterDelivery: boolean, enabled = true) {
+export function useBanPreview(
+  userId: string,
+  startAfterDelivery: boolean,
+  enabled = true,
+  /** Stories and tests: a preview already read. */
+  seed?: BanPreview,
+) {
   return useQuery<BanPreview>({
+    ...(seed ? { initialData: seed } : {}),
     queryKey: userKeys.preview(userId, startAfterDelivery),
     queryFn: () =>
       read(() =>
@@ -114,7 +121,8 @@ export function useBanPreview(userId: string, startAfterDelivery: boolean, enabl
       ),
     enabled,
     gcTime: 0,
-    staleTime: 0,
+    // A seeded preview (stories) isn't read again on mount; a real one is read on every open.
+    staleTime: seed ? Number.POSITIVE_INFINITY : 0,
     retry: false,
     refetchOnWindowFocus: false,
   });

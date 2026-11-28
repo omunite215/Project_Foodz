@@ -45,6 +45,8 @@ export interface BanDialogProps {
   onClose: () => void;
   onCloseFocus?: () => boolean;
   onDone: (result: BanResult) => void;
+  /** Stories: a preview already read. */
+  previewSeed?: BanPreview;
 }
 
 export function BanDialog({
@@ -57,12 +59,13 @@ export function BanDialog({
   onClose,
   onCloseFocus,
   onDone,
+  previewSeed,
 }: BanDialogProps) {
   const first = firstNameOf(name);
   const formRef = useRef<HTMLFormElement>(null);
   const queryClient = useQueryClient();
   const online = useOnline();
-  const preview = useBanPreview(userId, true);
+  const preview = useBanPreview(userId, true, true, previewSeed);
   const [state, setState] = useState<BanFormState>(() =>
     initialBanForm(
       source ? { reason: source.reason, note: `Case ${source.caseNumber}` } : undefined,

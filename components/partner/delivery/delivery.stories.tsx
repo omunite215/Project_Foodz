@@ -326,3 +326,18 @@ export const ProblemSheetOpen: Story = {
     </Frame>
   ),
 };
+
+/** F11 7.3: staff let a banned customer's order finish; the dock calls the kitchen. */
+export const DeliverHandOverByStaff: Story = {
+  render: () => (
+    <Both>
+      <DeliverScreen
+        delivery={{ ...DELIVERING, handOverByStaff: true }}
+        mapCard={mapCard(DELIVERING)}
+        serverNow={NOW}
+        onEnterCode={noop}
+        {...deliverProps}
+      />
+    </Both>
+  ),
+};
