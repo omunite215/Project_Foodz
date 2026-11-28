@@ -47,7 +47,6 @@ import {
 } from '@/lib/admin/support-text';
 import { announce } from '@/lib/announce';
 import { clockOf } from '@/lib/help-text';
-import { oneReadAtATime } from '@/lib/one-read-at-a-time';
 import { channels } from '@/lib/realtime/channels';
 import { useChannelEvent } from '@/lib/realtime/client';
 import { useMinuteClock } from '@/lib/use-minute-clock';
@@ -96,21 +95,23 @@ export function CasePage({ initial }: { initial: CasePageView }) {
   if (shown.from !== initial) setShown({ from: initial, view: initial });
   const view = shown.view;
   const caseId = initial.caseId;
+  // Each read stands alone: one held up in Next's action queue never delays the next. A read
+  // started later wins, so an older answer arriving last can't put back a stale case.
+  const started = useRef(0);
+  const applied = useRef(0);
   const readOnce = async () => {
+    started.current += 1;
+    const mine = started.current;
     const outcome = await callAction(() => caseAction({ caseId }));
-    if (outcome.ok) setShown((current) => ({ ...current, view: outcome.data }));
+    if (!outcome.ok || mine < applied.current) return;
+    applied.current = mine;
+    setShown((current) => ({ ...current, view: outcome.data }));
   };
   const readOnceRef = useRef(readOnce);
   useEffect(() => {
     readOnceRef.current = readOnce;
   });
-  // One read at a time: a ping during a read asks for one more after it, so the read after a
-  // decision never waits behind a queue of them (Next runs a page's actions one by one).
-  const reader = useRef<(() => Promise<void>) | null>(null);
-  useEffect(() => {
-    reader.current = oneReadAtATime(() => readOnceRef.current());
-  }, []);
-  const read = () => reader.current?.() ?? readOnceRef.current();
+  const read = () => readOnceRef.current();
   const refetch = async () => {
     await read();
     void queryClient.invalidateQueries({ queryKey: SUPPORT_KEYS.queue });
@@ -129,7 +130,7 @@ export function CasePage({ initial }: { initial: CasePageView }) {
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
-    // The reader lives in a ref.
+    // The read lives in a ref.
     // oxlint-disable-next-line react/exhaustive-deps
   }, []);
 
