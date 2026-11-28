@@ -2,6 +2,17 @@
 
 import type { RefObject } from 'react';
 import type { FullCaseView } from '../case-types';
+import { DecideRefundDialog } from './decide-refund-dialog';
+import { CloseReportDialog, DecideReportDialog } from './report-dialogs';
+import {
+  AskCustomerDialog,
+  CancelOrderDialog,
+  CantCancelDialog,
+  CreditInsteadDialog,
+  RemoveCreditDialog,
+  ReplyAndCloseDialog,
+  RetryRefundDialog,
+} from './small-dialogs';
 
 /*
  * Every decision dialog the case page opens (design 3.15 to 3.22), behind one component so the
@@ -43,7 +54,47 @@ export interface CaseDialogsProps {
   returnFocusRef?: RefObject<HTMLElement | null>;
 }
 
-export function CaseDialogs(props: CaseDialogsProps) {
-  void props;
-  return null;
+export function CaseDialogs({ view, open, couponId, onClose, onDone }: CaseDialogsProps) {
+  if (!open) return null;
+  const done = (boardNotice: string | null, askedAdmin = false) =>
+    onDone({ boardNotice, askedAdmin });
+  const base = { view, onClose, onDone: done };
+  switch (open) {
+    case 'decide-refund':
+    case 'nothing-owed':
+      return (
+        <DecideRefundDialog
+          target={{
+            mode: 'case',
+            caseId: view.caseId,
+            caseVersion: view.version,
+            customer: view.customer.name,
+            orderNumber: view.orderNumber,
+            nothingOwed: open === 'nothing-owed',
+          }}
+          onClose={onClose}
+          onDone={done}
+        />
+      );
+    case 'ask-customer':
+      return <AskCustomerDialog {...base} />;
+    case 'retry-refund':
+      return <RetryRefundDialog {...base} />;
+    case 'credit-instead':
+      return <CreditInsteadDialog {...base} />;
+    case 'cancel-order':
+      return <CancelOrderDialog {...base} />;
+    case 'cant-cancel':
+      return <CantCancelDialog {...base} />;
+    case 'reply-and-close':
+      return <ReplyAndCloseDialog {...base} />;
+    case 'decide-report':
+      return <DecideReportDialog {...base} />;
+    case 'close-report':
+      return <CloseReportDialog {...base} />;
+    case 'remove-credit':
+      return couponId ? <RemoveCreditDialog {...base} couponId={couponId} /> : null;
+    default:
+      return null;
+  }
 }

@@ -459,8 +459,8 @@ function FullCase({ view, refetch }: { view: FullCaseView; refetch: () => Promis
         ) : null}
       </header>
       <div className="mt-6 xl:grid xl:grid-cols-[minmax(0,1fr)_400px] xl:items-start xl:gap-8">
-        <div className="mx-auto max-w-[760px] space-y-6 xl:max-w-none">{left}</div>
-        <div className="mx-auto mt-6 max-w-[760px] space-y-6 xl:mt-0 xl:max-w-none">
+        <div className="mx-auto w-full max-w-[760px] space-y-6 xl:mx-0 xl:max-w-none">{left}</div>
+        <div className="mx-auto mt-6 w-full max-w-[760px] space-y-6 xl:mx-0 xl:mt-0 xl:max-w-none">
           <h2 className="sr-only">Evidence</h2>
           {evidence}
         </div>
