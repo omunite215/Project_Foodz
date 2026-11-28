@@ -1,3 +1,4 @@
+import { clearBanLinksForOrders } from './users-clear';
 import { v5 as uuidv5 } from 'uuid';
 import { openRangesFrom } from '../../server/modules/menu/hours';
 import { openingHoursSchema } from '../../server/modules/menu/schema';
@@ -319,6 +320,7 @@ export async function clearSupportFixtures(tx: Tx, dana: string | null) {
         AND NOT EXISTS (SELECT 1 FROM coupon_redemptions r WHERE r.coupon_id = c.id)`;
   }
   await clearEarningsForOrders(tx, orderIds);
+  await clearBanLinksForOrders(tx, orderIds);
   await tx.order.deleteMany({ where: { id: { in: orderIds } } });
 }
 

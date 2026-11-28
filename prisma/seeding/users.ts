@@ -1,6 +1,7 @@
 import { v5 as uuidv5 } from 'uuid';
 import { newCreditCode } from '../../server/modules/support/credit-code';
 import { clearEarningsForOrders, type Tx } from './earnings';
+import { clearBanLinksForOrders } from './users-clear';
 
 /*
  * F11's fixtures (contract §22, story "Users fixtures"), placed relative to `at` (T): Mila with
@@ -158,6 +159,7 @@ async function deliveredOrder(tx: Tx, dishId: string, facts: OrderFacts) {
 async function clearUserFixtures(tx: Tx, userIds: readonly string[]) {
   const orderIds = USER_FIXTURE_ORDERS.map((number) => seedId(`order-${number}`));
   await clearEarningsForOrders(tx, orderIds);
+  await clearBanLinksForOrders(tx, orderIds);
   await tx.$executeRaw`DELETE FROM reviews WHERE order_id = ANY (${orderIds}::uuid[])`;
   await tx.$executeRaw`DELETE FROM partner_ratings WHERE order_id = ANY (${orderIds}::uuid[])`;
   await tx.$executeRaw`DELETE FROM coupons WHERE source_order_id = ANY (${orderIds}::uuid[])`;
