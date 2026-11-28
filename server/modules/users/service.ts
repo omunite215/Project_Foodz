@@ -66,6 +66,7 @@ import {
   raceWords,
   type RaceEvent,
   ROLE_NAME,
+  utcInstant,
 } from './text';
 
 /*
@@ -262,7 +263,9 @@ function outcomeError(
       );
     case 'rate-limited': {
       const retryAt =
-        typeof outcome.retryAt === 'string' ? Date.parse(outcome.retryAt) : Date.now() + 3_600_000;
+        typeof outcome.retryAt === 'string'
+          ? utcInstant(outcome.retryAt).getTime()
+          : Date.now() + 3_600_000;
       return rateLimited(
         "You've banned 20 accounts this hour. Ask an admin to take over.",
         Math.max(1, Math.ceil((retryAt - Date.now()) / 1000)),

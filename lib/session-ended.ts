@@ -36,6 +36,9 @@ const subscribe = (listener: () => void) => {
   };
 };
 
+/** Outside React: has this tab's session ended? (Refreshes must not run after it.) */
+export const isSessionEnded = () => ended;
+
 export function useSessionEnded(): boolean {
   return useSyncExternalStore(
     subscribe,

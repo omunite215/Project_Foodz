@@ -74,7 +74,7 @@ import {
 } from '@/lib/partner/text';
 import { channels } from '@/lib/realtime/channels';
 import { useChannelEvent } from '@/lib/realtime/client';
-import { markSessionEnded, useSessionEnded } from '@/lib/session-ended';
+import { isSessionEnded, markSessionEnded, useSessionEnded } from '@/lib/session-ended';
 import { CodeSheet } from '../delivery/code-sheet';
 import { DeliverDock, DeliverScreen } from '../delivery/deliver-screen';
 import { PartnerMapCard } from '../delivery/partner-map';
@@ -189,7 +189,9 @@ export function usePartnerSession(
     const wasOnline = sharingStore.state.phase === 'online';
     onAvailabilityEvent(event);
     // The server's words for the notice (the kitchen's closing time) come with a fresh read.
-    if (wasOnline && !event.online && event.reason === 'kitchen-closed') router.refresh();
+    if (wasOnline && !event.online && event.reason === 'kitchen-closed' && !isSessionEnded()) {
+      router.refresh();
+    }
   });
   useChannelEvent(channel, 'partner.status-changed', (event) => onStatusEvent(event.status));
   // F11 7.1, 7.2: the session ended. On the partner's own channel as well as the user's.
@@ -245,7 +247,9 @@ export function usePartnerSession(
   // included, so nothing of the customer stays in the open page (P29.7).
   const heldBefore = useRef(hasDelivery);
   useEffect(() => {
-    if (heldBefore.current && !hasDelivery) router.refresh();
+    // F11 B1: never after the session ended: the page would leave for sign-in and lose the
+    // carrying cover. The cover already holds nothing of the customer.
+    if (heldBefore.current && !hasDelivery && !isSessionEnded()) router.refresh();
     heldBefore.current = hasDelivery;
   }, [hasDelivery, router]);
 

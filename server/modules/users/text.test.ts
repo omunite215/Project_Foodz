@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   accountEmail,
+  banScreenOf,
   dateTimeWords,
   effectWords,
   flagSentence,
@@ -10,6 +11,7 @@ import {
   raceWords,
   spanWords,
   statusWords,
+  utcInstant,
 } from './text';
 
 const ZONE = 'America/New_York';
@@ -403,5 +405,45 @@ describe('emails (design 8, X7.3)', () => {
       'Sign in again to use your staff tools. Your two-factor sign-in stays as it is.',
     ]);
     expect(mail.action).toEqual({ label: 'Sign in', path: '/sign-in' });
+  });
+});
+
+describe("times from a database function's JSON (review S2)", () => {
+  // The server's own zone must not move them: this machine may run on Boston time.
+  const withZone = (zone: string, run: () => void) => {
+    const before = process.env.TZ;
+    process.env.TZ = zone;
+    try {
+      run();
+    } finally {
+      process.env.TZ = before;
+    }
+  };
+
+  it('reads a zone-less timestamp as UTC', () => {
+    withZone('America/New_York', () => {
+      expect(utcInstant('2026-11-28T21:22:31.123').toISOString()).toBe('2026-11-28T21:22:31.123Z');
+      expect(utcInstant('2026-11-28T21:22:31.123Z').toISOString()).toBe('2026-11-28T21:22:31.123Z');
+      expect(utcInstant('2026-11-28T16:22:31.123-05:00').toISOString()).toBe(
+        '2026-11-28T21:22:31.123Z',
+      );
+    });
+  });
+
+  it('shows the ban screen at the time staff see, on a server in any zone', () => {
+    withZone('America/New_York', () => {
+      const screen = banScreenOf(
+        {
+          since: '2026-11-28T21:22:31.123',
+          until: '2026-12-05T21:22:31.123',
+          reason: null,
+          role: 'customer',
+        },
+        ZONE,
+      );
+      expect(screen.sinceWords).toBe('Sat, Nov 28, 2026, 4:22 pm');
+      expect(screen.untilWords).toBe('Sat, Dec 5, 2026, 4:22 pm');
+      expect(screen.since).toBe('2026-11-28T21:22:31.123Z');
+    });
   });
 });

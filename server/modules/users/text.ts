@@ -1,5 +1,6 @@
 import { formatPrice, plural } from '@/lib/format';
 import { isRole, type Role } from '@/server/auth/roles';
+import { type BanScreen, banScreenKind } from './schema';
 import type {
   BanEffectKind,
   EffectState,
@@ -16,6 +17,17 @@ import type {
  */
 
 // ------------------------------------------------------------------ dates (B9)
+
+/**
+ * A timestamp from a database function's JSON: `timestamp(3)` columns arrive without a zone
+ * ("2026-11-28T21:22:31.123") and are UTC (B9). `new Date()` would read them as the server's
+ * local time, five hours late on a Boston machine (review S2).
+ */
+export function utcInstant(value: string | Date): Date {
+  if (value instanceof Date) return value;
+  const zoned = /(Z|[+-]\d{2}:?\d{2})$/i.test(value);
+  return new Date(zoned ? value : `${value}Z`);
+}
 
 const parts = (iso: Date | string, timeZone: string, options: Intl.DateTimeFormatOptions) =>
   new Date(iso).toLocaleString('en-US', { timeZone, ...options });
@@ -466,7 +478,7 @@ export function raceWords(
     case 'ban-undone':
       return `${who} undid ${firstName}'s ban a moment ago.`;
     case 'ban-expired':
-      return `${firstName}'s ban ended on its own at ${clockWords(event.at, timeZone)}.`;
+      return `${firstName}'s ban ended on its own at ${clockWords(utcInstant(event.at), timeZone)}.`;
     case 'ban-started':
       return event.data.how === 'cap'
         ? `${firstName}'s ban started a moment ago.`
@@ -676,4 +688,29 @@ export function accountEmail(facts: AccountEmailFacts): AccountEmailWords {
         action: { label: 'Sign in', path: '/sign-in' },
       };
   }
+}
+
+// ------------------------------------------------------------------ the ban screen (S1.2)
+
+/** The screen's lines from `app_ban_screen`'s answer, whose times are zone-less UTC (S2). */
+export function banScreenOf(
+  ban: { since: string; until: string | null; reason: string | null; role: string },
+  timeZone: string,
+): BanScreen {
+  const sinceAt = utcInstant(ban.since);
+  const untilAt = ban.until ? utcInstant(ban.until) : null;
+  const since = dateTimeWords(sinceAt, timeZone);
+  const until = untilAt
+    ? dateTimeWords(untilAt, timeZone)
+    : { words: 'No end date', spoken: 'No end date' };
+  return {
+    kind: banScreenKind(isRole(ban.role) ? ban.role : 'customer'),
+    since: sinceAt.toISOString(),
+    until: untilAt ? untilAt.toISOString() : null,
+    reason: ban.reason,
+    sinceWords: since.words,
+    sinceSpoken: since.spoken,
+    untilWords: until.words,
+    untilSpoken: until.spoken,
+  };
 }

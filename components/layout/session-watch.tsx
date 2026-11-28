@@ -11,7 +11,12 @@ import { forgetDrafts, hasUnsavedChanges, onUnsavedChangesSettled } from '@/lib/
 import { forgetApplyDrafts } from '@/lib/partner/draft';
 import { channels } from '@/lib/realtime/channels';
 import { useChannelEvent } from '@/lib/realtime/client';
-import { markSessionEnded, setSessionStart, useSessionEnded } from '@/lib/session-ended';
+import {
+  isSessionEnded,
+  markSessionEnded,
+  setSessionStart,
+  useSessionEnded,
+} from '@/lib/session-ended';
 import { SessionToast, showSessionToast, SIGNED_OUT_ELSEWHERE_TEXT } from './session-toast';
 import { SignedOutNotice } from './signed-out-notice';
 
@@ -68,15 +73,20 @@ export function SessionWatch({
   useChannelEvent(userId ? channels.user(userId) : null, 'session.ended', (event) =>
     markSessionEnded(event.at),
   );
-  const storefront = !pathname.startsWith('/admin') && !pathname.startsWith('/partner');
+  // F11 B1: the customer's notice belongs to storefront pages only, never to the sign-in pages
+  // (a courier sent there from the app must not read "We emptied your cart").
+  const storefront =
+    !pathname.startsWith('/admin') && !pathname.startsWith('/partner') && !isAuthPage(pathname);
 
   useEffect(() => {
     const refreshWhenSafe = () => {
+      // After the session ended, the open page holds its cover until the person acts (F11 B1).
+      if (isSessionEnded()) return;
       if (hasUnsavedChanges()) refreshHeld.current = true;
       else router.refresh();
     };
     const stopWatching = onUnsavedChangesSettled(() => {
-      if (!refreshHeld.current) return;
+      if (!refreshHeld.current || isSessionEnded()) return;
       refreshHeld.current = false;
       router.refresh();
     });

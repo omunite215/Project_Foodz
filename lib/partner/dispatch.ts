@@ -1,4 +1,5 @@
 import { createStore } from '@tanstack/react-store';
+import { markSessionEnded } from '@/lib/session-ended';
 import {
   DISPATCH_DEFAULTS,
   type AcceptResult,
@@ -253,6 +254,9 @@ function refusedSession(answer: Answer): boolean {
     onStatusEvent('SUSPENDED');
     return true;
   }
+  // F11 7.1, 7.2: the session ended (a ban, a role change, staff's sign-out everywhere). The shell
+  // draws its signed-out or carrying cover from this, even if the realtime event never came.
+  if (answer.status === 401) markSessionEnded();
   return answer.status === 401;
 }
 
