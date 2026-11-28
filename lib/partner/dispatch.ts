@@ -719,15 +719,28 @@ export function loadDelivery(): Promise<PartnerDeliveryF8 | null | undefined> {
       const before = get().delivery;
       const next = isDelivery(answer.body) ? answer.body : null;
       if (next && before && next.deliveryId === before.deliveryId) {
-        // The kitchen moved it back while he holds it: same status, a newer version (P31).
+        // The kitchen moved it back while he holds it (P31): the order is no longer ready. A
+        // newer version alone is not that: his own problem report bumps it too (F10 2.2).
         if (
           next.status === 'ASSIGNED' &&
           before.status === 'ASSIGNED' &&
-          next.version > before.version
+          next.version > before.version &&
+          before.orderReady &&
+          !next.orderReady
         ) {
           set({ movedBackAt: next.version });
           showNotice(releaseNotice('movedBack', next.orderNumber), { persistent: true });
           vibrate(CHANGE_VIBRATION);
+        }
+        // Picked up: the kitchen's delay is behind him, so its notice goes (F10 S7).
+        if (
+          next.status === 'PICKED_UP' &&
+          before.status !== 'PICKED_UP' &&
+          get().notice?.words.icon === 'clock'
+        ) {
+          if (noticeTimer) clearTimeout(noticeTimer);
+          noticeTimer = null;
+          set({ notice: null, movedBackAt: null });
         }
       }
       set({ delivery: next });

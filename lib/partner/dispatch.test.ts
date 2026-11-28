@@ -502,7 +502,7 @@ describe('the order he holds', () => {
     dispatchStore.setState((state) => ({ ...state, delivery }));
     routes['GET /api/v1/partner/deliveries/current'] = () => ({
       status: 200,
-      body: { ...delivery, version: 5 },
+      body: { ...delivery, version: 5, orderReady: false },
     });
     onDeliveryChanged({ orderId: 'o1', status: 'ASSIGNED', version: 5, at: '' });
     await flush();
@@ -510,6 +510,26 @@ describe('the order he holds', () => {
       persistent: true,
       words: { text: 'The kitchen needs a few more minutes for order 1042. Keep heading over.' },
     });
+
+    // Picked up after all: the delay notice goes with the pick-up (F10 S7).
+    routes['GET /api/v1/partner/deliveries/current'] = () => ({
+      status: 200,
+      body: { ...delivery, version: 7, status: 'PICKED_UP', orderReady: true },
+    });
+    onDeliveryChanged({ orderId: 'o1', status: 'PICKED_UP', version: 7, at: '' });
+    await flush();
+    expect(dispatchStore.state.notice).toBeNull();
+  });
+
+  it("doesn't call his own problem report a move back (F10 S7)", async () => {
+    dispatchStore.setState((state) => ({ ...state, delivery, notice: null }));
+    routes['GET /api/v1/partner/deliveries/current'] = () => ({
+      status: 200,
+      body: { ...delivery, version: 5, problem: { kind: 'food-not-ready' } },
+    });
+    onDeliveryChanged({ orderId: 'o1', status: 'ASSIGNED', version: 5, at: '' });
+    await flush();
+    expect(dispatchStore.state.notice?.words.text ?? '').not.toContain('Keep heading over');
   });
 
   it('tells him when support took the order off him', async () => {

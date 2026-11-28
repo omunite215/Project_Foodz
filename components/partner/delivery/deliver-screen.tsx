@@ -202,8 +202,18 @@ const PROBLEM_ICONS: Record<Exclude<ProblemKind, 'no-answer'>, LucideIcon> = {
   'items-missing': PackageX,
 };
 
+/** Problems at the counter: their outcome is about the pick-up and ends with it (F10 2.2). */
+const PICKUP_PROBLEMS: ReadonlySet<ProblemKind> = new Set([
+  'food-not-ready',
+  'food-damaged',
+  'items-missing',
+]);
+
+/** The outcome notice of his last problem report, on the pick-up and deliver screens (2.2, 2.8). */
 export function ProblemOutcome({ delivery }: { delivery: PartnerDeliveryF8 }) {
-  const kind = delivery.problem?.kind ?? null;
+  const reported = delivery.problem?.kind ?? null;
+  const kind =
+    reported && delivery.status === 'PICKED_UP' && PICKUP_PROBLEMS.has(reported) ? null : reported;
   const first = delivery.dropoff?.firstName ?? 'the customer';
   const words = kind && kind !== 'no-answer' ? problemNotice(kind, first) : null;
   // Read once when reported while the screen is open (not on load).

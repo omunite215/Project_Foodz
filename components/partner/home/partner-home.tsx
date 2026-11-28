@@ -72,7 +72,7 @@ import {
 import { channels } from '@/lib/realtime/channels';
 import { useChannelEvent } from '@/lib/realtime/client';
 import { CodeSheet } from '../delivery/code-sheet';
-import { DeliverDock, DeliverScreen } from '../delivery/deliver-screen';
+import { DeliverDock, DeliverScreen, ProblemOutcome } from '../delivery/deliver-screen';
 import { PartnerMapCard } from '../delivery/partner-map';
 import { OpenInMapsButton, PickUpDock, PickUpScreen } from '../delivery/pick-up-screen';
 import { ProblemSheet } from '../delivery/problem-sheet';
@@ -602,7 +602,12 @@ export function PartnerHome({
           delivery={holding}
           distance={toKitchen}
           locationOff={sharing.locationOff}
-          notices={holdingNotices}
+          notices={
+            <>
+              <ProblemOutcome delivery={holding} />
+              {holdingNotices}
+            </>
+          }
           mapCard={mapCard}
           atKitchenAtLoad={atKitchenAtLoad}
           onGiveBack={() => {
