@@ -7,6 +7,10 @@ import type { IncidentKind, PartnerReportRow } from '@/server/modules/support/sc
  */
 
 export const REPORT_WORDS = {
+  /** P68: his own photos open from Your reports. */
+  seePhotos: (count: number) => (count === 1 ? 'See your photo' : `See your ${count} photos`),
+  photosChecking: 'Your photos are still being checked. Try again in a minute.',
+  photosFailed: "We couldn't open your photos. Try again.",
   told: 'Foodz support has been told and will call you.',
   savedOffline: "Saved. We'll send it as soon as you're back online.",
   sentLine: 'Sent. Foodz support will look at it.',

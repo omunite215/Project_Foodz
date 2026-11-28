@@ -17,7 +17,12 @@ import {
 import Link from 'next/link';
 import { type ReactNode, useEffect, useState } from 'react';
 import type { PartnerState } from '@/server/modules/partners/schema';
-import type { PartnerNoticeRow, PartnerReportRow } from '@/server/modules/support/schema';
+import type {
+  PartnerNoticeRow,
+  PartnerReportRow,
+  PhotoLink,
+} from '@/server/modules/support/schema';
+import { DocumentViewer } from '@/components/partner-review/document-viewer';
 import { Button } from '@/components/ui/button';
 import {
   noticesSummary,
@@ -27,7 +32,7 @@ import {
   reportsSummary,
   statusChip,
 } from '@/lib/partner/report-text';
-import { listNotices, listReports } from '@/lib/partner/reports';
+import { getReport, listNotices, listReports } from '@/lib/partner/reports';
 import { channels } from '@/lib/realtime/channels';
 import { useChannelEvent } from '@/lib/realtime/client';
 import { cn } from '@/lib/utils';
@@ -136,6 +141,73 @@ function LoadError({ what, onRetry }: { what: string; onRetry: () => void }) {
 const PAGE = 20;
 const CHIP_ICONS = { sent: Send, 'in-review': UserRoundSearch, closed: CircleCheck } as const;
 
+/** P68: his own photos, through fresh 5-minute links, in F6's viewer. */
+function ReportPhotos({ reportId, count }: { reportId: string; count: number }) {
+  const [ready, setReady] = useState<PhotoLink[]>([]);
+  const [index, setIndex] = useState<number | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [opening, setOpening] = useState(false);
+  const open = async () => {
+    if (opening) return;
+    setOpening(true);
+    const detail = await getReport(reportId);
+    setOpening(false);
+    if (!detail) {
+      setProblem(REPORT_WORDS.photosFailed);
+      return;
+    }
+    const usable = detail.photos.filter((photo) => photo.status === 'ready' && photo.url);
+    setReady(usable);
+    if (usable.length === 0) {
+      setProblem(REPORT_WORDS.photosChecking);
+      return;
+    }
+    setProblem(null);
+    setIndex(0);
+  };
+  const current = index === null ? null : (ready[index] ?? null);
+  return (
+    <div className="mt-2">
+      <Button
+        type="button"
+        variant="outline"
+        size="kitchen"
+        className="bg-card text-strong"
+        aria-busy={opening || undefined}
+        onClick={() => void open()}
+      >
+        <Images className="size-5" aria-hidden />
+        {REPORT_WORDS.seePhotos(count)}
+      </Button>
+      <output className="mt-1 block text-body-5 text-muted-foreground empty:hidden">
+        {problem ?? ''}
+      </output>
+      {current?.url && index !== null ? (
+        <DocumentViewer
+          open
+          title={`Your photo ${index + 1} of ${ready.length}`}
+          alt={`Your photo ${index + 1}`}
+          link={{ url: current.url, expiresAt: current.expiresAt }}
+          onFreshLink={async () => {
+            const detail = await getReport(reportId);
+            const fresh = detail?.photos.find((photo) => photo.uploadId === current.uploadId);
+            return fresh?.url ? { url: fresh.url, expiresAt: fresh.expiresAt } : null;
+          }}
+          onClose={() => setIndex(null)}
+          gallery={
+            ready.length > 1
+              ? {
+                  onPrevious: index > 0 ? () => setIndex(index - 1) : null,
+                  onNext: index < ready.length - 1 ? () => setIndex(index + 1) : null,
+                }
+              : undefined
+          }
+        />
+      ) : null}
+    </div>
+  );
+}
+
 export function ReportsScreen({
   state,
   userId,
@@ -242,11 +314,8 @@ export function ReportsScreen({
                       ) : null}
                     </>
                   ) : null}
-                  {row.photoCount > 0 ? (
-                    <p className="mt-2 flex items-center gap-1.5 text-body-5 text-muted-foreground">
-                      <Images className="size-3.5" aria-hidden />
-                      {row.photoCount} photo{row.photoCount === 1 ? '' : 's'}
-                    </p>
+                  {row.photoCount > 0 && !row.practice ? (
+                    <ReportPhotos reportId={row.id} count={row.photoCount} />
                   ) : null}
                   {row.reply ? (
                     <div className="mt-3 rounded-xl bg-muted p-3">

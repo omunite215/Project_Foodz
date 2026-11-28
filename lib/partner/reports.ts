@@ -3,6 +3,7 @@ import {
   INCIDENT_KINDS,
   type IncidentKind,
   type PartnerNoticeRow,
+  type PartnerReportDetail,
   type PartnerReportRow,
 } from '@/server/modules/support/schema';
 
@@ -93,6 +94,16 @@ const noticeRow = z.object({
   practice: z.boolean(),
 });
 const reportsAnswer = z.object({ rows: z.array(reportRow) });
+const reportDetail = reportRow.extend({
+  photos: z.array(
+    z.object({
+      uploadId: z.string(),
+      status: z.enum(['checking', 'ready', 'refused', 'deleted']),
+      url: z.string().nullable(),
+      expiresAt: z.string().nullable(),
+    }),
+  ),
+});
 const noticesAnswer = z.object({ rows: z.array(noticeRow) });
 
 async function read<T>(path: string, schema: z.ZodType<T>): Promise<T | null> {
@@ -111,3 +122,7 @@ export const listReports = (deliveryId?: string): Promise<{ rows: PartnerReportR
   );
 export const listNotices = (): Promise<{ rows: PartnerNoticeRow[] } | null> =>
   read('/api/v1/partner/notices', noticesAnswer);
+
+/** One of his reports with fresh 5-minute links to his own photos (P68); null if unreadable. */
+export const getReport = (reportId: string): Promise<PartnerReportDetail | null> =>
+  read(`/api/v1/partner/reports/${encodeURIComponent(reportId)}`, reportDetail);
