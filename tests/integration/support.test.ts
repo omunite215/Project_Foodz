@@ -780,6 +780,76 @@ describe('deciding a refund (A73, M2, M3, M5)', () => {
   });
 });
 
+describe('staff names stay with staff (frontend gate S1)', () => {
+  it("never names who took or decided a case in a customer's late message or withdrawal", async () => {
+    const staffName = /Morgan|Diaz/;
+
+    // A decided case: her message comes back as changed, in Foodz support's words.
+    const decidedOrder = await deliveredOrder(priya.userId);
+    await fileFood(priya, decidedOrder);
+    const decided = await caseOf(decidedOrder.id);
+    const [gimbap] = await linesOf(decided.id);
+    await call(morgan, () =>
+      staffActions.decideRefundAction({
+        caseId: decided.id,
+        caseVersion: decided.version,
+        idempotencyKey: uuid(),
+        expectedRefundableCents: 5897,
+        lines: [{ lineId: gimbap!.id, choice: 'all' }],
+      }),
+    );
+    const late = await call(priya, () =>
+      actions.addHelpMessageAction({
+        caseId: decided.id,
+        idempotencyKey: uuid(),
+        text: 'Is the credit coming?',
+        uploadIds: [],
+      }),
+    );
+    expect(late?.serverError?.code).toBe('CASE_CHANGED');
+    expect(JSON.stringify(late)).not.toMatch(staffName);
+    // The database's own answer to her carries no name either.
+    const raw = await runAs(as(priya), (ctx) =>
+      repo.addCaseMessage(ctx, {
+        caseId: decided.id,
+        key: uuid(),
+        body: 'Hello?',
+        uploadIds: [],
+        dueAt: new Date(Date.now() + 3_600_000),
+      }),
+    );
+    expect(raw.outcome).toBe('changed');
+    expect(JSON.stringify(raw)).not.toMatch(staffName);
+
+    // In review, withdrawn with the version she loaded before Morgan took it.
+    const openOrder = await deliveredOrder(priya.userId);
+    await fileFood(priya, openOrder);
+    const open = await caseOf(openOrder.id);
+    await call(morgan, () =>
+      staffActions.takeCaseAction({ caseId: open.id, caseVersion: open.version, takeOver: false }),
+    );
+    const stale = await call(priya, () =>
+      actions.withdrawHelpAction({ caseId: open.id, expectedVersion: open.version }),
+    );
+    expect(stale?.serverError?.code).toBe('CASE_CHANGED');
+    expect(JSON.stringify(stale)).not.toMatch(staffName);
+    expect((await caseOf(openOrder.id)).status).toBe('IN_REVIEW');
+
+    // Staff still read who acted.
+    const second = await call(noor, () =>
+      staffActions.decideRefundAction({
+        caseId: decided.id,
+        caseVersion: decided.version,
+        idempotencyKey: uuid(),
+        expectedRefundableCents: 5897,
+        lines: [{ lineId: gimbap!.id, choice: 'all' }],
+      }),
+    );
+    expect(second?.serverError?.code).toBe('CASE_CHANGED');
+    expect(JSON.stringify(second)).toMatch(/Morgan Diaz decided this case/);
+  });
+});
+
 describe('disputes, order help and couriers (M8, A75, A79)', () => {
   it('holds a request while a dispute is open and brings it back when won (M8.2)', async () => {
     const order = await deliveredOrder(priya.userId, { card: true });

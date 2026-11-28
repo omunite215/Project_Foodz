@@ -25,6 +25,7 @@ import { decideRefundInput, requestHelpInput } from './schema';
 import {
   NOTICES,
   closeMessageWords,
+  customerChangedWords,
   requestCardWords,
   caseOutcomeWords,
   deletionWarningWords,
@@ -715,5 +716,27 @@ describe('a decision says who and when (3.8)', () => {
       ),
     ).toBe('Morgan Diaz (Support) · 6:52 am');
     expect(decidedByWords(null, at('2026-11-21T11:52:00Z'), NY)).toBe('Foodz support · 6:52 am');
+  });
+});
+
+describe('a stale answer to the customer never names staff (frontend gate S1)', () => {
+  it("words what happened in Foodz support's name", () => {
+    const when = '2026-11-21T23:52:00Z';
+    const words = [
+      'taken',
+      'taken-over',
+      'assigned',
+      'decided',
+      'withdrawn',
+      'on-hold',
+      'other',
+    ].map((type) => customerChangedWords({ type, at: when }, NY));
+    expect(words[0]).toBe('Foodz support is looking at your request now.');
+    expect(words[3]).toBe('Foodz support answered your request at 6:52 pm.');
+    expect(words[4]).toBe('You withdrew this request at 6:52 pm.');
+    expect(customerChangedWords(null, NY)).toBe(
+      'Your request changed a moment ago. Check it again.',
+    );
+    for (const text of words) expect(text).not.toMatch(/Someone|took this case|decided this case/);
   });
 });

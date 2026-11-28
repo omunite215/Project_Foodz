@@ -322,6 +322,8 @@ export const SEND_WORDS = {
   messageSent: 'Message sent.',
   withdrawn: 'Request withdrawn.',
   raceAnswered: 'Foodz support answered your request a moment ago.',
+  /** A message or reply to a request that changed meanwhile (the card's own words, gate S1). */
+  messageRaced: "Your request changed a moment ago, so this wasn't sent. Check it and try again.",
   reportSent: 'Report sent. Thanks for telling us.',
 } as const;
 
@@ -457,3 +459,19 @@ export function clockOf(iso: string, timeZone: string): string {
 /** S5.4: "Your $8.00 credit covers the $6.99 of food. The $1.01 left goes back into…". */
 export const creditLeftoverWords = (cents: number, leftoverCents: number) =>
   `Your ${formatPrice(cents)} credit covers the ${formatPrice(cents - leftoverCents)} of food. The ${formatPrice(leftoverCents)} left goes back into your store credit when this order is delivered.`;
+
+/**
+ * Why a message or reply wasn't sent, in the card's own words: a request that changed meanwhile
+ * never shows the server's words (frontend gate S1).
+ */
+export function messageFailureWords(error: {
+  code: string;
+  message: string;
+  fieldErrors?: Record<string, string[] | undefined>;
+}): string {
+  if (error.code === 'RATE_LIMITED') return error.message;
+  if (error.code === 'OFFLINE' || error.code === 'TIMEOUT')
+    return "Couldn't send your message. Check your connection and try again.";
+  if (error.code === 'CASE_CHANGED') return SEND_WORDS.messageRaced;
+  return error.fieldErrors?.text?.[0] ?? error.message;
+}

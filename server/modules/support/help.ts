@@ -59,6 +59,7 @@ import {
   REPORT_REVIEWED_WORDS,
   REPORT_SENT_WORDS,
   changedWords,
+  customerChangedWords,
   dishLineWords,
   expiresOnWords,
   lateWords,
@@ -653,7 +654,7 @@ export async function addHelpMessage(
   );
   const { result, owned } = done;
   if (result.outcome === 'changed') {
-    throw caseChanged(result, clock, null);
+    throw caseChanged(result, clock, 'customer');
   }
   if (!['filed', 'replayed'].includes(result.outcome)) throw refusal(result, clock, 'refund');
   if (result.outcome === 'filed') {
@@ -675,22 +676,36 @@ export async function addHelpMessage(
   return view.request;
 }
 
+/**
+ * A stale-version refusal. Staff read who acted ("Morgan Diaz took this case…"); a customer only
+ * ever reads Foodz support's words, and the name is never read for her (frontend gate S1).
+ */
 export function caseChanged(
   outcome: repo.Outcome,
   clock: StoreClock,
-  customerFirst: string | null,
+  audience: 'staff' | 'customer',
 ): AppError {
   const raw = typeof outcome.latest === 'object' && outcome.latest !== null ? outcome.latest : null;
-  const name = raw ? Reflect.get(raw, 'actorName') : null;
-  const latest = raw
-    ? {
-        type: String(Reflect.get(raw, 'type') ?? ''),
-        actorKind: String(Reflect.get(raw, 'actorKind') ?? ''),
-        actorName: typeof name === 'string' ? name : null,
-        at: `${String(Reflect.get(raw, 'at') ?? '')}Z`,
-      }
-    : null;
-  const words = changedWords(latest, customerFirst, clock.timeZone);
+  const type = raw ? String(Reflect.get(raw, 'type') ?? '') : '';
+  const at = raw ? `${String(Reflect.get(raw, 'at') ?? '')}Z` : '';
+  let words: string;
+  if (audience === 'customer') {
+    words = customerChangedWords(raw ? { type, at } : null, clock.timeZone);
+  } else {
+    const name = raw ? Reflect.get(raw, 'actorName') : null;
+    words = changedWords(
+      raw
+        ? {
+            type,
+            actorKind: String(Reflect.get(raw, 'actorKind') ?? ''),
+            actorName: typeof name === 'string' ? name : null,
+            at,
+          }
+        : null,
+      null,
+      clock.timeZone,
+    );
+  }
   const status = outcomeText(outcome.status, '');
   return new AppError('CASE_CHANGED', words, 409, {
     details: {
@@ -718,7 +733,7 @@ export async function withdrawHelp(
     if (!owned || owned.customerId !== actor.userId) throw notFound('That request');
     return { owned, result: await repo.withdrawCase(ctx, parsed.caseId, parsed.expectedVersion) };
   });
-  if (done.result.outcome === 'changed') throw caseChanged(done.result, clock, null);
+  if (done.result.outcome === 'changed') throw caseChanged(done.result, clock, 'customer');
   if (done.result.outcome !== 'done') throw notFound('That request');
   await runSupportEffects([
     {

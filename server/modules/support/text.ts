@@ -722,7 +722,35 @@ export function urgentWords(
   return `${first} says order ${orderNumber} never arrived`;
 }
 
-/** A73.7, A71.5: what happened, for a refusal after a stale version. */
+/**
+ * The same refusal for the customer (F10 frontend gate S1): what happened to her request, in
+ * Foodz support's name, never a staff member's.
+ */
+export function customerChangedWords(
+  latest: { type: string; at: string } | null,
+  timeZone: string,
+): string {
+  if (!latest) return 'Your request changed a moment ago. Check it again.';
+  const at = clockWords(new Date(latest.at), timeZone);
+  switch (latest.type) {
+    case 'taken':
+    case 'taken-over':
+    case 'assigned':
+      return 'Foodz support is looking at your request now.';
+    case 'decided':
+      return `Foodz support answered your request at ${at}.`;
+    case 'withdrawn':
+      return `You withdrew this request at ${at}.`;
+    case 'on-hold':
+      return 'A dispute opened on this payment, so your request is on hold.';
+    case 'closed-order-moved':
+      return 'Your order moved on, so this request closed by itself.';
+    default:
+      return 'Your request changed a moment ago. Check it again.';
+  }
+}
+
+/** A73.7, A71.5: what happened, for a refusal after a stale version (staff only). */
 export function changedWords(
   latest: { type: string; actorKind: string; actorName: string | null; at: string } | null,
   customerFirst: string | null,

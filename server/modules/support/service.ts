@@ -108,7 +108,7 @@ async function withFreshCode<T>(work: (code: string) => Promise<T>, attempt = 0)
 function staffRefusal(outcome: repo.Outcome, clock: StoreClock): AppError {
   switch (outcome.outcome) {
     case 'changed':
-      return caseChanged(outcome, clock, null);
+      return caseChanged(outcome, clock, 'staff');
     case 'held': {
       const name = typeof outcome.holderName === 'string' ? outcome.holderName : 'Someone';
       return new AppError('CASE_HELD', heldWords(name), 409, {
