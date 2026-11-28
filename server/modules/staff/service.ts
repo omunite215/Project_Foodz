@@ -74,9 +74,12 @@ export function staffShellOf(
   const liveMap = role !== 'kitchen' && can(role, { delivery: ['track-any'] });
   // F10 A70.1: the support queue for SUPPORT, ADMIN and the demo admin (masked).
   const support = can(role, { support: ['read-case'] });
+  // F11 A86.1: the user list for SUPPORT, ADMIN and the demo admin (masked).
+  const users = can(role, { user: ['read-member'] });
   const screens: StaffScreen[] = [
     ...(board ? (['orderBoard'] as const) : []),
     ...(support ? (['support'] as const) : []),
+    ...(users ? (['users'] as const) : []),
     ...(liveMap ? (['liveMap'] as const) : []),
     ...(partners ? (['partners'] as const) : []),
   ];

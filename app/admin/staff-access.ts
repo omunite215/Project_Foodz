@@ -130,3 +130,30 @@ export async function supportPageMetadata(title: string): Promise<Metadata> {
   }
   return { title };
 }
+
+export type UsersAccess =
+  | { kind: 'allowed'; actor: UserActor; shell: Extract<StaffShell, { kind: 'staff' }> }
+  | { kind: 'handledByLayout' }
+  /** KITCHEN and CONTENT_EDITOR at a users address (F11 A100.2, A100.3, design 1.1). */
+  | { kind: 'noAccess' };
+
+/** May this request read accounts? SUPPORT, ADMIN and the demo admin (F11 A86.1). */
+export async function usersAccess(): Promise<UsersAccess> {
+  const shell = await loadStaffShell();
+  if (shell.kind !== 'staff') return { kind: 'handledByLayout' };
+  if (!shell.screens.includes('users')) return { kind: 'noAccess' };
+  const actor = await getActor();
+  if (actor.kind !== 'user') return { kind: 'handledByLayout' };
+  return { kind: 'allowed', actor, shell };
+}
+
+/** A users page's tab title, or the gate's (A87.1: never a person's name). */
+export async function usersPageMetadata(title: string): Promise<Metadata> {
+  const shell = await loadStaffShell();
+  if (shell.kind === 'notStaff') return STOREFRONT_NOT_FOUND;
+  if (shell.kind === 'twoFactorRequired') return { title: GATE_TAB_TITLES.twoFactor };
+  if (shell.kind === 'staff' && !shell.screens.includes('users')) {
+    return { title: GATE_TAB_TITLES.usersNoAccess };
+  }
+  return { title };
+}

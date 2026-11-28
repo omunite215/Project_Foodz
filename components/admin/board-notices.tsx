@@ -18,6 +18,8 @@ export interface BoardNotice {
   id: number;
   text: string;
   variant: 'info' | 'error' | 'warning';
+  /** F11 3.2.4: "Mila Novak is banned." with "Undo". */
+  action?: { label: string; onSelect: () => void };
 }
 
 export const NOTICE_MS = 8_000;
@@ -35,9 +37,12 @@ export function showBoardNotice(
   {
     variant = 'info',
     assertive = false,
-  }: { variant?: BoardNotice['variant']; assertive?: boolean } = {},
+    action,
+  }: { variant?: BoardNotice['variant']; assertive?: boolean; action?: BoardNotice['action'] } = {},
 ): void {
-  notices = [...notices, { id: nextId++, text, variant }].slice(-MAX_NOTICES);
+  notices = [...notices, { id: nextId++, text, variant, ...(action ? { action } : {}) }].slice(
+    -MAX_NOTICES,
+  );
   emit();
   announce(text, { assertive });
 }
@@ -102,7 +107,26 @@ function Notice({ notice }: { notice: BoardNotice }) {
 
   return (
     <div ref={ref} className="relative">
-      <FormAlert variant={notice.variant} className="pr-14 shadow-raised">
+      <FormAlert
+        variant={notice.variant}
+        className="pr-14 shadow-raised"
+        action={
+          notice.action ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="touch"
+              className="bg-white"
+              onClick={() => {
+                dismissBoardNotice(notice.id);
+                notice.action?.onSelect();
+              }}
+            >
+              {notice.action.label}
+            </Button>
+          ) : undefined
+        }
+      >
         {notice.text}
       </FormAlert>
       <Button

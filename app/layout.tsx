@@ -50,6 +50,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           <RouteMemory />
           <SessionWatch
             sessionKey={session ? sessionKeyOf(session.session.id) : null}
+            userId={user?.id ?? null}
             refreshOnReturn={awaitingEmail}
           />
         </Providers>

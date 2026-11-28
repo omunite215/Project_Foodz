@@ -1,6 +1,6 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef } from 'react';
 import { onAuthEvent } from '@/lib/auth-channel';
 import { isAuthPage } from '@/lib/auth-links';
@@ -9,7 +9,11 @@ import { useCartSession } from '@/lib/data/cart';
 import { forgetEmail } from '@/lib/email-handoff';
 import { forgetDrafts, hasUnsavedChanges, onUnsavedChangesSettled } from '@/lib/form-draft';
 import { forgetApplyDrafts } from '@/lib/partner/draft';
+import { channels } from '@/lib/realtime/channels';
+import { useChannelEvent } from '@/lib/realtime/client';
+import { markSessionEnded, useSessionEnded } from '@/lib/session-ended';
 import { SessionToast, showSessionToast, SIGNED_OUT_ELSEWHERE_TEXT } from './session-toast';
+import { SignedOutNotice } from './signed-out-notice';
 
 /**
  * The email the sign-in forms carry belongs to the person who typed it. Once their session is
@@ -33,16 +37,32 @@ function forgetCarriedEmail() {
  */
 export function SessionWatch({
   sessionKey,
+  userId = null,
   refreshOnReturn,
 }: {
   /** An opaque key for the signed-in session (never its token); null when signed out. */
   sessionKey: string | null;
+  /** The signed-in person's own id, for their own channel's `session.ended` (F11 Y3). */
+  userId?: string | null;
   refreshOnReturn: boolean;
 }) {
   const router = useRouter();
+  const pathname = usePathname();
   const refreshHeld = useRef(false);
+  const ended = useSessionEnded();
 
-  useCartSession(sessionKey, () => showSessionToast(SIGNED_OUT_ELSEWHERE_TEXT), forgetCarriedEmail);
+  // F11 6.1: a ban, a role change or staff's sign-out everywhere ends this session. The
+  // storefront's notice replaces F2's toast for these (conflict 7); staff and partner pages draw
+  // their own covers from the same flag.
+  useCartSession(
+    sessionKey,
+    () => {
+      if (!ended) showSessionToast(SIGNED_OUT_ELSEWHERE_TEXT);
+    },
+    forgetCarriedEmail,
+  );
+  useChannelEvent(userId ? channels.user(userId) : null, 'session.ended', () => markSessionEnded());
+  const storefront = !pathname.startsWith('/admin') && !pathname.startsWith('/partner');
 
   useEffect(() => {
     const refreshWhenSafe = () => {
@@ -76,5 +96,10 @@ export function SessionWatch({
     };
   }, [refreshOnReturn, router]);
 
-  return <SessionToast />;
+  return (
+    <>
+      <SessionToast />
+      {ended && storefront ? <SignedOutNotice /> : null}
+    </>
+  );
 }

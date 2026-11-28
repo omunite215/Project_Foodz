@@ -4,9 +4,6 @@ import { useDebouncer } from '@tanstack/react-pacer';
 import { useQueryClient } from '@tanstack/react-query';
 import { createColumnHelper, tableFeatures, useTable } from '@tanstack/react-table';
 import {
-  ArrowDown,
-  ArrowUp,
-  ArrowUpDown,
   Banknote,
   Check,
   ChevronDown,
@@ -42,6 +39,12 @@ import {
 } from '@/server/modules/partners/review-schema';
 import { VEHICLE_TYPES } from '@/server/modules/partners/rules';
 import { AdminPage, useSessionPhase } from '@/components/admin/admin-page';
+import {
+  BusyBar,
+  CountChip,
+  SortHeaderButton,
+  useSkeletonFlag,
+} from '@/components/admin/list-parts';
 import { SignedOutOverlay } from '@/components/admin/signed-out-overlay';
 import { useStaffShell } from '@/components/admin/staff-shell-context';
 import { FormAlert } from '@/components/forms/form-alert';
@@ -56,7 +59,6 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { NO_PARTNERS_OWE } from '@/lib/admin/earnings-text';
 import { announce } from '@/lib/announce';
-import { useMotion } from '@/lib/motion';
 import {
   dateTime,
   decidedCell,
@@ -148,17 +150,6 @@ function ListLink({
 
 const TAB_LINK =
   'relative inline-flex h-12 shrink-0 items-center gap-2 px-3 text-body-5 font-medium text-neutral-3 hover:text-neutral-1 focus-visible:-outline-offset-2';
-
-/** The number is drawn by CSS, so the tab's name says it once, in words ("To review, 2 applications"). */
-function CountChip({ count }: { count: number }) {
-  return (
-    <span
-      aria-hidden
-      data-count={count}
-      className="inline-flex h-6 min-w-6 items-center justify-center rounded-md bg-neutral-7 px-1.5 text-caption font-semibold text-neutral-1 tabular-nums after:content-[attr(data-count)]"
-    />
-  );
-}
 
 function StateTabs({
   query,
@@ -765,17 +756,14 @@ function SortButton({
   spec: ColumnSpec & { sort: PartnerSort };
   query: PartnerListQuery;
 }) {
-  const active = query.sort === spec.sort;
-  const Icon = !active ? ArrowUpDown : query.dir === 'asc' ? ArrowUp : ArrowDown;
   return (
-    <button
-      type="button"
-      onClick={() => navigateTo(withSort(query, spec.sort))}
-      className="-mx-3 inline-flex h-11 items-center gap-1.5 px-3 hover:text-neutral-1 focus-visible:-outline-offset-2"
+    <SortHeaderButton
+      active={query.sort === spec.sort}
+      dir={query.dir}
+      onSort={() => navigateTo(withSort(query, spec.sort))}
     >
       {spec.header}
-      <Icon className="size-3.5" aria-hidden />
-    </button>
+    </SortHeaderButton>
   );
 }
 
@@ -937,32 +925,8 @@ function ResultsTable({
   );
 }
 
-/** A 2 px bar sweeping the table's top edge while a sort or filter loads (static, reduced). */
-export function BusyBar() {
-  const ref = useRef<HTMLDivElement>(null);
-  const [shown, setShown] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setShown(true), 150);
-    return () => clearTimeout(timer);
-  }, []);
-  useMotion(
-    (motion) => {
-      if (!ref.current || !shown) return;
-      motion.fromTo(
-        ref.current,
-        { xPercent: -100 },
-        { xPercent: 100, duration: 0.9, ease: 'none', repeat: -1 },
-      );
-    },
-    { scope: ref, dependencies: [shown] },
-  );
-  if (!shown) return null;
-  return (
-    <div aria-hidden className="absolute inset-x-0 top-0 z-10 h-0.5 overflow-hidden">
-      <div ref={ref} className="h-full w-1/2 bg-brand-strong motion-reduce:w-full" />
-    </div>
-  );
-}
+/** Kept here too: the support queue imports it from this module. */
+export { BusyBar };
 
 // ------------------------------------------------------------------ cards (below lg, 7.9)
 
@@ -1158,25 +1122,6 @@ function Pager({
 }
 
 // ------------------------------------------------------------------ the page
-
-/** True after `flag` has held for 150 ms, then for at least 300 ms (F1 skeleton rule). */
-function useSkeletonFlag(flag: boolean) {
-  const [shown, setShown] = useState(false);
-  const since = useRef(0);
-  useEffect(() => {
-    if (flag) {
-      const timer = setTimeout(() => {
-        since.current = Date.now();
-        setShown(true);
-      }, 150);
-      return () => clearTimeout(timer);
-    }
-    const hold = Math.max(0, 300 - (Date.now() - since.current));
-    const timer = setTimeout(() => setShown(false), shown ? hold : 0);
-    return () => clearTimeout(timer);
-  }, [flag, shown]);
-  return shown;
-}
 
 const filterKeyOf = (query: PartnerListQuery) =>
   JSON.stringify({
