@@ -93,6 +93,8 @@ async function readBody(request: Request): Promise<unknown> {
 }
 
 const PARTNER_UNAVAILABLE = "You can't do that right now. Call Foodz Kitchen if you need help.";
+// K3: the words for going online while a ban waits for his delivery.
+const ONLINE_UNAVAILABLE = "You can't go online right now. Call Foodz Kitchen if you need help.";
 
 export function partnerRoute<T>(options: {
   name: string;
@@ -110,7 +112,11 @@ export function partnerRoute<T>(options: {
       if (isStaff(actor.role)) throw STAFF_REFUSAL();
       // F11 K3.1: a ban waiting for this courier's delivery leaves him only that delivery.
       if (actor.pendingBan && !PENDING_BAN_ROUTES.has(options.name)) {
-        throw new AppError('PARTNER_UNAVAILABLE', PARTNER_UNAVAILABLE, 403);
+        throw new AppError(
+          'PARTNER_UNAVAILABLE',
+          options.name === 'partner.availability' ? ONLINE_UNAVAILABLE : PARTNER_UNAVAILABLE,
+          403,
+        );
       }
       const session = await getSession();
       const sessionId = session && session.user.id === actor.userId ? session.session.id : null;

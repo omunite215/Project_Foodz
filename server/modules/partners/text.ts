@@ -124,7 +124,10 @@ export function kitchenOnlineLine(store: KitchenMoment): string {
 export type OfflineReason = PartnerAvailabilityReason;
 
 /** Reasons the offline home explains with a notice (design 6.6). */
-export type NoticedOfflineReason = Exclude<OfflineReason, 'self' | 'signed-out' | 'suspended'>;
+export type NoticedOfflineReason = Exclude<
+  OfflineReason,
+  'self' | 'signed-out' | 'suspended' | 'banned'
+>;
 
 /**
  * Why the kitchen took him offline (P10.6). When it opens again later that day (he went online

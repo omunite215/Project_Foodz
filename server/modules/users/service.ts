@@ -22,7 +22,7 @@ import { getStoreStatus } from '@/server/modules/menu/service';
 import { cardLabel } from '@/server/modules/orders/text';
 import { passStepUp, stepUpFreshUntilFor } from '@/server/modules/staff/service';
 import { warningProblem } from '@/server/modules/support/rules';
-import { announceSessionEnded, announceUserChanged } from './live';
+import { announceReleasedCases, announceSessionEnded, announceUserChanged } from './live';
 import * as repo from './repo';
 import {
   authorize,
@@ -865,6 +865,7 @@ export async function banUser(
   }
   await announceSessionEnded(parsed.userId, box.partnerId, now);
   await announceUserChanged(parsed.userId, staff, now);
+  await announceReleasedCases(Array.isArray(outcome.caseIds) ? outcome.caseIds.map(String) : []);
   const events: Parameters<typeof inngest.send>[0][] = [
     userBanned.create(
       { banId, userId: parsed.userId, at: now.toISOString() },
@@ -1184,9 +1185,11 @@ export async function changeRole(actor: UserActor, input: unknown, now = new Dat
   if (receivesEmail(target.row))
     events.push(emailEvent(parsed.userId, null, kind, parsed.idempotencyKey));
   await send(events);
+  const releasedCaseIds = Array.isArray(outcome.caseIds) ? outcome.caseIds.map(String) : [];
+  await announceReleasedCases(releasedCaseIds);
   return {
     version: Number(outcome.version ?? 0),
-    releasedCaseIds: Array.isArray(outcome.caseIds) ? outcome.caseIds.map(String) : [],
+    releasedCaseIds,
     noticeWords: NOTICES.role(
       target.row.name,
       target.firstName,

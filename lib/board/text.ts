@@ -762,6 +762,7 @@ export function timelineText(entry: StaffTimelineEntry): TimelineText {
       if (entry.reason === 'payment-expired') return plain('Expired: not paid within 15 minutes');
       if (entry.reason === 'account-deleted')
         return plain('Cancelled: the customer deleted their account');
+      if (entry.reason === 'account-banned') return plain(`Cancelled · account banned by ${by}`);
       const reason = entry.code ? `: ${RECORDED_CANCEL_LABELS[entry.code]}` : '';
       const dishes = entry.dishes.length ? ` (${joinWords(entry.dishes)})` : '';
       return plain(`Cancelled by ${by}${reason}${dishes}`, null, entry.note);

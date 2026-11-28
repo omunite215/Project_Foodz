@@ -280,10 +280,10 @@ export interface StatusChange {
   pickedUpAt?: Date | null;
   deliveredAt?: Date | null;
   cancelledAt?: Date;
-  cancelReason?: 'staff' | 'kitchen-refused';
+  cancelReason?: 'staff' | 'kitchen-refused' | 'account-banned';
   cancelCode?: string;
   cancelLineIds?: string[];
-  autoRefundReason?: 'staff-cancel';
+  autoRefundReason?: 'staff-cancel' | 'account-banned';
   paymentStatus?: 'PAID';
 }
 
@@ -326,7 +326,7 @@ export async function insertEvent(
     type: string;
     fromStatus: OrderStatus | null;
     toStatus: OrderStatus | null;
-    actorId: string;
+    actorId: string | null;
     data: Prisma.InputJsonValue;
     at: Date;
   },

@@ -927,6 +927,48 @@ BEGIN
 END
 $$;
 
+-- X2.4: an open order the ban didn't list (it raced the ban, or a waiting ban starts later) is
+-- recorded with "Cancel it" before its effect runs.
+CREATE OR REPLACE FUNCTION app_add_ban_order(ban uuid, target uuid) RETURNS void
+  LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
+  AS $$
+DECLARE
+  o orders%ROWTYPE;
+BEGIN
+  IF app_role() IS DISTINCT FROM 'system' THEN
+    RAISE EXCEPTION 'permission denied: only the platform records a ban''s orders' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  SELECT o2.* INTO o FROM orders o2 JOIN user_bans b ON b.user_id = o2.user_id
+  WHERE o2.id = target AND b.id = ban AND b.state <> 'ENDED'
+    AND o2.status::text IN ('PENDING_PAYMENT', 'PLACED', 'ACCEPTED', 'PREPARING', 'READY', 'PICKED_UP');
+  IF NOT FOUND THEN
+    RETURN;
+  END IF;
+  INSERT INTO user_ban_orders (ban_id, order_id, choice, finish_note, status_at_ban, paid_with, created_at)
+  VALUES (ban, o.id, CASE WHEN o.status = 'PENDING_PAYMENT' THEN 'unpaid' ELSE 'cancel' END, NULL, o.status::text,
+    CASE WHEN o.number LIKE 'S%' THEN 'sample' WHEN o.payment_method = 'CARD' THEN 'card' ELSE 'cash' END, app_now())
+  ON CONFLICT DO NOTHING;
+END
+$$;
+
+-- A98: accounts sharing a phone or a card fingerprint with this one, whose flags a ban changes.
+CREATE OR REPLACE FUNCTION app_accounts_sharing(target uuid) RETURNS TABLE (account_id uuid, staff boolean)
+  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public
+  AS $$
+BEGIN
+  IF app_role() IS DISTINCT FROM 'system' THEN
+    RETURN;
+  END IF;
+  RETURN QUERY
+  SELECT DISTINCT u.id, u.role NOT IN ('customer', 'partner') FROM users u
+  WHERE u.id <> target AND u.deleted_at IS NULL AND (
+    (u.phone IS NOT NULL AND u.phone = (SELECT x.phone FROM users x WHERE x.id = target))
+    OR u.id IN (SELECT q.user_id FROM payment_fingerprints p
+      JOIN payment_fingerprints q ON q.fingerprint_hash = p.fingerprint_hash AND q.user_id <> p.user_id
+      WHERE p.user_id = target));
+END
+$$;
+
 -- S1.2: what the ban screen shows, after the right password or Google's own proof.
 CREATE OR REPLACE FUNCTION app_ban_screen(target uuid) RETURNS jsonb
   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
@@ -1564,7 +1606,8 @@ REVOKE ALL ON FUNCTION user_bans_guard(), users_guard_ban(), app_can_read_accoun
   app_plan_ban_effect(uuid, text, text, text, jsonb), app_ban_effect_settle(uuid, text, jsonb, text),
   app_ban_screen(uuid), app_record_card_fingerprint(uuid, text, text), app_set_author_ratings(uuid, boolean),
   app_user_search(jsonb), app_user_flags(uuid[]), app_flagged_user_ids(text), app_ban_hand_over_now(deliveries),
-  app_ban_bring_back(uuid, uuid, jsonb), app_mark_report_banned(uuid, uuid)
+  app_ban_bring_back(uuid, uuid, jsonb), app_mark_report_banned(uuid, uuid), app_add_ban_order(uuid, uuid),
+  app_accounts_sharing(uuid)
   FROM PUBLIC;
 
 DO $$
@@ -1578,7 +1621,7 @@ BEGIN
       app_plan_ban_effect(uuid, text, text, text, jsonb), app_ban_effect_settle(uuid, text, jsonb, text),
       app_ban_screen(uuid), app_record_card_fingerprint(uuid, text, text), app_set_author_ratings(uuid, boolean),
       app_user_search(jsonb), app_user_flags(uuid[]), app_flagged_user_ids(text), app_ban_bring_back(uuid, uuid, jsonb),
-      app_mark_report_banned(uuid, uuid)
+      app_mark_report_banned(uuid, uuid), app_add_ban_order(uuid, uuid), app_accounts_sharing(uuid)
       TO foodz_app;
     -- F10's pure status check, which the account directory and its queries call.
     GRANT EXECUTE ON FUNCTION app_case_is_closed(text) TO foodz_app;

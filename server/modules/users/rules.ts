@@ -2,8 +2,15 @@ import { createHash } from 'node:crypto';
 import { parsePhone } from '@/lib/phone';
 import type { Role } from '@/server/auth/roles';
 import { isDeployedProduction } from '@/server/deployment';
+import {
+  BAN_EFFECT_KINDS,
+  type BanDuration,
+  type RoleChoice,
+  type RoleKind,
+  type StatusKind,
+} from './schema';
+
 type Env = Record<string, string | undefined>;
-import type { BanDuration, RoleChoice, RoleKind, StatusKind } from './schema';
 
 /*
  * Pure rules for F11: who may do what to whom (the access table, deny by default), end instants
@@ -494,6 +501,22 @@ export function planEffects(
   plan.push({ kind: 'ratings' }, { kind: 'flags' }, { kind: 'late-orders' });
   if (facts.receivesEmail) plan.push({ kind: 'email' });
   return plan;
+}
+
+const effectRank = (kind: string) => BAN_EFFECT_KINDS.findIndex((known) => known === kind);
+
+/**
+ * The order the job runs effects in: the table's (§2.5), whatever order they were planned in, so
+ * late order effects still come before the email. Unknown kinds are dropped.
+ */
+export function sortEffects<T extends { kind: string; targetKey: string }>(
+  rows: readonly T[],
+): T[] {
+  return rows
+    .filter((row) => effectRank(row.kind) >= 0)
+    .toSorted(
+      (a, b) => effectRank(a.kind) - effectRank(b.kind) || a.targetKey.localeCompare(b.targetKey),
+    );
 }
 
 // ------------------------------------------------------------------ a courier whose ban waits (K3.1)

@@ -4,6 +4,7 @@ import { runAsSystem } from '@/server/db/context';
 import { inngest } from '@/server/jobs/client';
 import { userUnbanned } from '@/server/jobs/user-events';
 import { logger } from '@/server/logger';
+import { audit } from '@/server/modules/audit/service';
 import { redis } from '@/server/redis';
 import * as repo from './repo';
 
@@ -23,7 +24,19 @@ const tokenKey = (token: string) =>
  * the same single history entry, before the library reads the account. True when it ended.
  */
 export async function expireBanIfDue(userId: string): Promise<boolean> {
-  const outcome = await runAsSystem('ban at sign-in', (ctx) => repo.expireBanIfDue(ctx, userId));
+  const outcome = await runAsSystem('ban at sign-in', async (ctx) => {
+    const r = await repo.expireBanIfDue(ctx, userId);
+    // The same single entry the sleeper writes (K4.2).
+    if (r.outcome === 'ended') {
+      await audit(ctx, {
+        action: 'user.ban-expired',
+        targetType: 'user',
+        targetId: userId,
+        data: { banId: String(r.banId) },
+      });
+    }
+    return r;
+  });
   if (outcome.outcome !== 'ended') return false;
   try {
     await inngest.send(

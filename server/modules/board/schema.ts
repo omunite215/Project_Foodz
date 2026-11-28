@@ -600,7 +600,7 @@ export type StaffTimelineEntry = TimelineBase &
     | { type: 'refused'; reason: RefuseReason; dishes: string[]; note: string | null }
     | {
         type: 'cancelled';
-        reason: 'customer' | 'payment-expired' | 'account-deleted' | 'staff';
+        reason: 'customer' | 'payment-expired' | 'account-deleted' | 'staff' | 'account-banned';
         code: RecordedCancelCode | null;
         dishes: string[];
         note: string | null;
@@ -692,7 +692,13 @@ interface DetailBase {
   };
   kitchenNote: string | null;
   cancellation: {
-    reason: 'customer' | 'payment-expired' | 'account-deleted' | 'staff' | 'kitchen-refused';
+    reason:
+      | 'customer'
+      | 'payment-expired'
+      | 'account-deleted'
+      | 'staff'
+      | 'kitchen-refused'
+      | 'account-banned';
     code: RecordedCancelCode | null;
     dishes: string[];
     by: TimelineActor;
@@ -934,6 +940,20 @@ export const staffCancelEventData = z
     note: storedNote,
     refundCents: z.int().min(0),
     /** The cancellation email already says the money is coming back: no refund email (F4 D45). */
+    refundAnnounced: z.boolean(),
+    sample: z.boolean(),
+    codeReleased: z.string().max(40).nullable(),
+  })
+  .strict();
+
+/** F11 A90.1: `cancelled` by a ban, as the platform for the staff member who banned. */
+export const banCancelEventData = z
+  .object({
+    actor: z.literal('staff'),
+    by: eventActor,
+    reason: z.literal('account-banned'),
+    banId: z.uuid(),
+    refundCents: z.int().min(0),
     refundAnnounced: z.boolean(),
     sample: z.boolean(),
     codeReleased: z.string().max(40).nullable(),

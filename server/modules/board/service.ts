@@ -2,7 +2,7 @@ import 'server-only';
 import { z } from 'zod';
 import { can, type Permission } from '@/server/auth/roles';
 import { requirePermission, type UserActor } from '@/server/auth/session';
-import { type DbContext, runAs } from '@/server/db/context';
+import { type DbContext, runAs, runAsSystem } from '@/server/db/context';
 import type { OrderStatus } from '@/server/db/enums';
 import { AppError, forbidden, invalidInput, unauthenticated } from '@/server/errors';
 import { logger } from '@/server/logger';
@@ -77,6 +77,7 @@ import {
   type SetDishAvailabilityResult,
   STAFF_CANCEL_ALERT_AT,
   staffCancelEventData,
+  banCancelEventData,
   staffCancelInput,
   type StaffCancelResult,
   type StaffOrderDetail,
@@ -1219,4 +1220,116 @@ export async function setDishAvailability(
     await runBoardEffects([{ kind: 'dish', dishId, available, at: now }]);
   }
   return { dishId, title: outcome.title, available, changed: outcome.changed };
+}
+
+// ------------------------------------------------------------------ a ban's cancellations (F11 A90.1)
+
+export interface BanCancelResult {
+  outcome: 'cancelled' | 'already' | 'not-cancellable';
+  orderNumber: string;
+  refundCents: number;
+}
+
+/**
+ * "Cancel it" for a banned customer's order before pickup, run by the ban's job as the platform:
+ * F5's staff cancellation with the ban's own reason and no cancel code. The ban's code covered the
+ * refund step (A90.1), and `by` is the staff member who banned, kept on the timeline.
+ */
+export async function cancelOrderForBan(
+  orderId: string,
+  banId: string,
+  by: { id: string | null; name: string; role: 'support' | 'admin' },
+  now = new Date(),
+): Promise<BanCancelResult> {
+  const outcome = await runAsSystem('ban cancellation', async (ctx) => {
+    const { order } = await loadLocked(ctx, orderId);
+    if (order.status === 'CANCELLED') {
+      return {
+        result: {
+          outcome: 'already',
+          orderNumber: order.number,
+          refundCents: 0,
+        } satisfies BanCancelResult,
+        effects: [] as BoardEffect[],
+      };
+    }
+    if (!STAFF_CANCELLABLE.includes(order.status)) {
+      return {
+        result: {
+          outcome: 'not-cancellable',
+          orderNumber: order.number,
+          refundCents: 0,
+        } satisfies BanCancelResult,
+        effects: [] as BoardEffect[],
+      };
+    }
+    const kind = refundKindOf(order);
+    const refundCents = kind === 'card' ? refundableCents(order) : 0;
+    await applyStatusChange(ctx, orderId, order.version, {
+      status: 'CANCELLED',
+      cancelledAt: now,
+      cancelReason: 'account-banned',
+      cancelLineIds: [],
+      ...(kind === 'card' && { autoRefundReason: 'account-banned' as const }),
+    });
+    const codeReleased = await releaseOrderCode(ctx, orderId);
+    await insertEvent(ctx, {
+      orderId,
+      type: 'cancelled',
+      fromStatus: order.status,
+      toStatus: 'CANCELLED',
+      actorId: by.id,
+      data: banCancelEventData.parse({
+        actor: 'staff',
+        by: { name: by.name.slice(0, 120), role: by.role },
+        reason: 'account-banned',
+        banId,
+        refundCents,
+        refundAnnounced: kind === 'card',
+        sample: kind === 'sample',
+        codeReleased,
+      }),
+      at: now,
+    });
+    await audit(ctx, {
+      action: 'order.cancelled-by-staff',
+      targetType: 'order',
+      targetId: orderId,
+      data: {
+        orderId,
+        number: order.number,
+        reason: 'account-banned',
+        banId,
+        byId: by.id,
+        refundCents,
+      },
+    });
+    const effects: BoardEffect[] = [
+      { kind: 'order', effect: published(orderId, now, order.status) },
+      {
+        kind: 'order',
+        effect: {
+          kind: 'email',
+          orderId,
+          email: 'cancelled',
+          change: 'cancelled',
+          ...(kind === 'card' && { refundCents, at: now.toISOString() }),
+        },
+      },
+      ...(kind === 'card'
+        ? [{ kind: 'order' as const, effect: { kind: 'refund' as const, orderId } }]
+        : []),
+      { kind: 'cancelled', orderId, at: now },
+    ];
+    return {
+      result: {
+        outcome: 'cancelled',
+        orderNumber: order.number,
+        refundCents,
+      } satisfies BanCancelResult,
+      effects,
+    };
+  });
+  await runBoardEffects(outcome.effects);
+  return outcome.result;
 }

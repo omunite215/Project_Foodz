@@ -67,6 +67,16 @@ export const staffCancelUnreachable = (
   outcomeOf(db(ctx).$queryRaw<{ result: unknown }[]>`
     SELECT app_staff_cancel_unreachable(${id}::uuid, ${version}::int, ${note}) AS "result"`);
 
+/** F11 A90.1: a ban's "Cancel it" for a picked-up order, as the platform. */
+export const banBringBack = (
+  ctx: DbContext,
+  orderId: string,
+  banId: string,
+  by: { name: string; role: string },
+) =>
+  outcomeOf(db(ctx).$queryRaw<{ result: unknown }[]>`
+    SELECT app_ban_bring_back(${orderId}::uuid, ${banId}::uuid, ${JSON.stringify(by)}::jsonb) AS "result"`);
+
 export const staffAskToWait = (ctx: DbContext, id: string, version: number) =>
   outcomeOf(db(ctx).$queryRaw<{ result: unknown }[]>`
     SELECT app_staff_ask_to_wait(${id}::uuid, ${version}::int) AS "result"`);

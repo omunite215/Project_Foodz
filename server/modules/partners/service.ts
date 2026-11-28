@@ -1232,7 +1232,10 @@ export async function deliverPartnerEmail(data: {
     const entry = await findHistoryEntry(ctx, data.eventId);
     return { partner, account, entry };
   });
-  if (!found.account || !found.partner) return 'skipped';
+  // F11 X7.2: a suspended or deleted account gets none of these.
+  if (!found.account || !found.partner || found.account.banned || found.account.deletedAt) {
+    return 'skipped';
+  }
   if (data.kind !== 'received' && (!found.entry || found.entry.partnerId !== data.partnerId)) {
     return 'skipped';
   }

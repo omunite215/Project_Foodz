@@ -150,7 +150,7 @@ describe('the email job', () => {
       link: '/orders/42',
     });
 
-    expect(await sendNotificationEmail(id)).toBe('sent');
+    expect(await sendNotificationEmail(id!)).toBe('sent');
     expect(mocks.sendEmail).toHaveBeenCalledWith(
       expect.objectContaining({
         to: `alice-${alice}@test.dev`,
@@ -161,8 +161,10 @@ describe('the email job', () => {
   });
 
   it('skips suspended accounts and notifications that no longer exist', async () => {
+    // F11 X7.2: nothing is saved for a suspended account, so there is nothing to email.
     const { id } = await notify({ userId: banned, type: 'promo', title: 'Hi', body: 'There' });
-    expect(await sendNotificationEmail(id)).toBe('skipped');
+    expect(id).toBeNull();
+    expect(mocks.publish).not.toHaveBeenCalled();
     expect(await sendNotificationEmail(uuid())).toBe('skipped');
     expect(mocks.sendEmail).not.toHaveBeenCalled();
   });

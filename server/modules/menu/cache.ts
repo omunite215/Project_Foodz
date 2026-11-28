@@ -1,5 +1,5 @@
 import 'server-only';
-import { revalidatePath, updateTag } from 'next/cache';
+import { revalidatePath, revalidateTag, updateTag } from 'next/cache';
 import { logger } from '@/server/logger';
 
 /** The cache tag the catalog's cached reads will carry (F1 S4). */
@@ -18,5 +18,19 @@ export function expireMenuCache() {
     revalidatePath('/');
   } catch (error) {
     logger.debug({ err: error }, 'menu cache not expired outside a Server Action');
+  }
+}
+
+/**
+ * The same from a background job or a route (F11 X4.1: a ban's ratings set aside), where
+ * `updateTag` isn't allowed: the tagged reads go stale at once and refresh on the next visit.
+ */
+export function expireMenuCacheAnywhere() {
+  try {
+    revalidateTag(MENU_CACHE_TAG, 'max');
+    revalidatePath('/menu', 'layout');
+    revalidatePath('/');
+  } catch (error) {
+    logger.debug({ err: error }, 'menu cache not expired here');
   }
 }

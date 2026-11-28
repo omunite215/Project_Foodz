@@ -379,7 +379,7 @@ export async function claimReminder(ctx: DbContext, orderId: string, windowDays:
       AND o.rating_reminded_at IS NULL AND o.rating_skipped_at IS NULL
       AND o.status <> 'CANCELLED' AND o.delivered_at IS NOT NULL
       AND app_now() <= o.delivered_at + make_interval(secs => ${Math.round(windowDays * 86_400)})
-      AND u.deleted_at IS NULL AND NOT u.is_demo
+      AND u.deleted_at IS NULL AND NOT u.is_demo AND NOT coalesce(u.banned, false)
       AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.order_id = o.id)
       AND NOT EXISTS (SELECT 1 FROM partner_ratings r WHERE r.order_id = o.id)
     RETURNING o.user_id::text AS "userId", o.number`;

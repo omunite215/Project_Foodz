@@ -77,7 +77,9 @@ export type PartnerAvailabilityReason =
   | 'signed-out'
   | 'demo-other-visitor'
   // F7 P25.2: three automatic offers in a row shown on the phone and not answered.
-  | 'missed-offers';
+  | 'missed-offers'
+  // F11 X3.1: the account was banned (the phone shows only "You've been signed out").
+  | 'banned';
 
 /**
  * On `private-partner-{id}`: the partner went online or offline. `changeId` matches the one in

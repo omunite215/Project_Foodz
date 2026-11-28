@@ -574,11 +574,11 @@ export async function processAutoRefund(
 export async function expireUnpaidOrder(
   orderId: string,
   now = new Date(),
-  reason: 'payment-expired' | 'account-deleted' = 'payment-expired',
+  reason: 'payment-expired' | 'account-deleted' | 'account-banned' = 'payment-expired',
 ): Promise<'none' | 'notYet' | 'expired' | 'paid' | 'wait'> {
   const order = await runAsSystem('expiry', (ctx) => findOrderForPayment(ctx, orderId));
   if (!order || order.status !== 'PENDING_PAYMENT') return 'none';
-  const deadline = reason === 'account-deleted' ? null : order.expiresAt;
+  const deadline = reason === 'payment-expired' ? order.expiresAt : null;
   const gateway = paymentGateway();
   const due = { status: order.status, expiresAt: deadline };
   if (decideExpiry(due, now, null) === 'notYet') return 'notYet';
@@ -608,7 +608,7 @@ export async function expireUnpaidOrder(
       type: 'expired',
       fromStatus: 'PENDING_PAYMENT',
       toStatus: 'CANCELLED',
-      data: { actor: reason === 'account-deleted' ? 'system' : 'expiry-job', reason },
+      data: { actor: reason === 'payment-expired' ? 'expiry-job' : 'system', reason },
     });
     return 'expired' as const;
   });

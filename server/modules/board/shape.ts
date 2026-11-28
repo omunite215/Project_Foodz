@@ -502,7 +502,15 @@ export function timelineOf(
           {
             ...base,
             type: 'cancelled',
-            reason: staff ? 'staff' : data.actor === 'customer' ? 'customer' : 'payment-expired',
+            // F11 A90.4: staff read the ban; the kitchen reads an ordinary staff cancellation.
+            reason:
+              staff && data.reason === 'account-banned' && !kitchen
+                ? 'account-banned'
+                : staff
+                  ? 'staff'
+                  : data.actor === 'customer'
+                    ? 'customer'
+                    : 'payment-expired',
             code: staff ? oneOf(RECORDED_CANCEL_CODES, data.reason) : null,
             dishes: staff ? dishTitles(lines, stringList(data.lineIds)) : [],
             // F8 (gate S13): A50's "Cancel and bring it back" note is about the door or the
@@ -709,7 +717,14 @@ function cancellationOf(
 ) {
   if (order.status !== 'CANCELLED' || !order.cancelledAt) return null;
   const reason = oneOf(
-    ['customer', 'payment-expired', 'account-deleted', 'staff', 'kitchen-refused'] as const,
+    [
+      'customer',
+      'payment-expired',
+      'account-deleted',
+      'staff',
+      'kitchen-refused',
+      'account-banned',
+    ] as const,
     order.cancelReason,
   );
   if (!reason) return null;

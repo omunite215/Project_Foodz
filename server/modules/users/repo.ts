@@ -466,6 +466,70 @@ export async function settleEffect(
     SELECT app_ban_effect_settle(${effectId}::uuid, ${state}, ${JSON.stringify(detail)}::jsonb, ${failure})`;
 }
 
+export async function findEffect(ctx: DbContext, effectId: string): Promise<EffectRow | null> {
+  const rows = await db(ctx).$queryRaw<EffectRow[]>`
+    SELECT e.id::text AS id, e.ban_id::text AS "banId", e.phase, e.kind, e.target_key AS "targetKey", e.state,
+      e.detail, e.failure_code AS "failureCode", e.planned_at AS "plannedAt", e.settled_at AS "settledAt"
+    FROM user_ban_effects e WHERE e.id = ${effectId}::uuid`;
+  return rows[0] ?? null;
+}
+
+export async function partnerIdOf(ctx: DbContext, userId: string): Promise<string | null> {
+  const rows = await db(ctx).$queryRaw<{ id: string }[]>`
+    SELECT id::text AS id FROM delivery_partners WHERE user_id = ${userId}::uuid`;
+  return rows[0]?.id ?? null;
+}
+
+export async function offerIsOpen(ctx: DbContext, offerId: string): Promise<boolean> {
+  const rows = await db(ctx).$queryRaw<{ open: boolean }[]>`
+    SELECT EXISTS (SELECT 1 FROM delivery_offers WHERE id = ${offerId}::uuid AND status = 'PENDING') AS open`;
+  return rows[0]?.open ?? false;
+}
+
+export async function deliveryNow(
+  ctx: DbContext,
+  deliveryId: string,
+): Promise<{ partnerId: string | null; status: string } | null> {
+  const rows = await db(ctx).$queryRaw<{ partnerId: string | null; status: string }[]>`
+    SELECT partner_id::text AS "partnerId", status::text AS status FROM deliveries WHERE id = ${deliveryId}::uuid`;
+  return rows[0] ?? null;
+}
+
+export async function orderStatusOf(ctx: DbContext, orderId: string): Promise<string | null> {
+  const rows = await db(ctx).$queryRaw<{ status: string }[]>`
+    SELECT status::text AS status FROM orders WHERE id = ${orderId}::uuid`;
+  return rows[0]?.status ?? null;
+}
+
+/** What F10's queue ping needs for cases a staff ban or role change released. */
+export async function casePings(
+  ctx: DbContext,
+  caseIds: readonly string[],
+): Promise<
+  { caseId: string; kind: string; pool: string; urgent: boolean; orderId: string | null }[]
+> {
+  if (caseIds.length === 0) return [];
+  return db(ctx).$queryRaw`
+    SELECT id::text AS "caseId", kind::text AS kind, pool::text AS pool, urgent, order_id::text AS "orderId"
+    FROM support_cases WHERE id = ANY(${[...caseIds]}::uuid[])`;
+}
+
+/** Which parts of the ban its latest change moved (one transaction writes both entries). */
+export async function lastBanChange(
+  ctx: DbContext,
+  banId: string,
+): Promise<{ endsChanged: boolean; reasonChanged: boolean }> {
+  const rows = await db(ctx).$queryRaw<{ endsChanged: boolean; reasonChanged: boolean }[]>`
+    WITH latest AS (
+      SELECT kind FROM user_account_events
+      WHERE ban_id = ${banId}::uuid AND kind IN ('ban-ends-changed', 'ban-reason-changed')
+        AND created_at = (SELECT max(created_at) FROM user_account_events
+          WHERE ban_id = ${banId}::uuid AND kind IN ('ban-ends-changed', 'ban-reason-changed')))
+    SELECT EXISTS (SELECT 1 FROM latest WHERE kind = 'ban-ends-changed') AS "endsChanged",
+      EXISTS (SELECT 1 FROM latest WHERE kind = 'ban-reason-changed') AS "reasonChanged"`;
+  return rows[0] ?? { endsChanged: false, reasonChanged: false };
+}
+
 export interface BanOrderRow {
   orderId: string;
   choice: 'cancel' | 'finish' | 'unpaid';
@@ -507,12 +571,19 @@ export async function ordersSince(
 }
 
 export async function addLateOrder(ctx: DbContext, banId: string, order: OpenOrderRow) {
-  await db(ctx).$executeRaw`
-    INSERT INTO user_ban_orders (ban_id, order_id, choice, finish_note, status_at_ban, paid_with, created_at)
-    VALUES (${banId}::uuid, ${order.orderId}::uuid,
-      ${order.status === 'PENDING_PAYMENT' ? 'unpaid' : 'cancel'}, NULL, ${order.status},
-      ${order.isSample ? 'sample' : order.paymentMethod === 'CARD' ? 'card' : 'cash'}, app_now())
-    ON CONFLICT DO NOTHING`;
+  await db(ctx).$executeRaw`SELECT app_add_ban_order(${banId}::uuid, ${order.orderId}::uuid)`;
+}
+
+/** Orders the ban didn't list: recorded with "Cancel it", each with its own effect when asked. */
+export async function addLateOrders(
+  ctx: DbContext,
+  banId: string,
+  orders: readonly { order: OpenOrderRow; effect: string | null }[],
+) {
+  for (const { order, effect } of orders) {
+    await addLateOrder(ctx, banId, order);
+    if (effect) await planEffect(ctx, banId, 'start', effect, order.orderId, { late: true });
+  }
 }
 
 export interface MailFacts {
@@ -573,12 +644,7 @@ export async function sharingAccounts(
   userId: string,
 ): Promise<{ id: string; staff: boolean }[]> {
   return db(ctx).$queryRaw<{ id: string; staff: boolean }[]>`
-    SELECT DISTINCT u.id::text AS id, u.role NOT IN ('customer', 'partner') AS staff FROM users u
-    WHERE u.id <> ${userId}::uuid AND u.deleted_at IS NULL AND (
-      (u.phone IS NOT NULL AND u.phone = (SELECT phone FROM users WHERE id = ${userId}::uuid))
-      OR u.id IN (SELECT q.user_id FROM payment_fingerprints p
-        JOIN payment_fingerprints q ON q.fingerprint_hash = p.fingerprint_hash AND q.user_id <> p.user_id
-        WHERE p.user_id = ${userId}::uuid))`;
+    SELECT account_id::text AS id, staff FROM app_accounts_sharing(${userId}::uuid)`;
 }
 
 export async function setAuthorRatings(ctx: DbContext, userId: string, hide: boolean) {

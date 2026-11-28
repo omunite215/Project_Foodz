@@ -10,6 +10,7 @@ import {
   type PreviewFacts,
   previewToken,
   roleKindOf,
+  sortEffects,
   statusKindOf,
   storeTimeToUtc,
   type TargetFacts,
@@ -339,6 +340,20 @@ describe('the preview and the plan (A88.2, §2.5)', () => {
       'late-orders',
       'email',
     ]);
+  });
+});
+
+describe('the order effects run in (§2.5)', () => {
+  it('runs by the table order, late order effects before the email, whatever the planned order', () => {
+    const rows = [
+      { id: '1', kind: 'email', targetKey: '' },
+      { id: '2', kind: 'order-cancel', targetKey: 'o2' },
+      { id: '3', kind: 'realtime', targetKey: '' },
+      { id: '4', kind: 'order-cancel', targetKey: 'o1' },
+      { id: '5', kind: 'courier-offline', targetKey: '' },
+      { id: '6', kind: 'unknown', targetKey: '' },
+    ];
+    expect(sortEffects(rows).map((r) => r.id)).toEqual(['3', '5', '4', '2', '1']);
   });
 });
 

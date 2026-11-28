@@ -1592,6 +1592,103 @@ export async function cancelUnreachable(
   };
 }
 
+// ------------------------------------------------------------------ a courier signed out mid-delivery (F11 A91.5)
+
+/**
+ * The ban already marked the delivery (`courier_signed_out_at`) in its transaction; this tells
+ * the boards and the customer's page so A50's staff actions and her problem line appear at once.
+ */
+export async function announceCourierSignedOut(deliveryId: string): Promise<'announced' | 'none'> {
+  const row = await runAsSystem('courier signed out', (ctx) => repo.findTracked(ctx, deliveryId));
+  if (!row || row.status !== 'PICKED_UP') return 'none';
+  await publishChanged({ orderId: row.orderId, status: 'PICKED_UP', version: row.version }, []);
+  return 'announced';
+}
+
+// ------------------------------------------------------------------ a ban's bring-back (F11 A90.1)
+
+const banBroughtBack = z.union([
+  z.object({
+    outcome: z.literal('cancelled'),
+    deliveryId: z.uuid(),
+    orderId: z.uuid(),
+    orderNumber: z.string(),
+    partnerId: z.uuid().nullable(),
+    version: z.int(),
+    paidByCard: z.boolean(),
+    refundCents: z.int().min(0),
+  }),
+  z.object({ outcome: z.enum(['replayed', 'changed', 'not-found']) }).loose(),
+]);
+
+/**
+ * "Cancel it" for a banned customer's picked-up order (A90.1), run by the ban's job: F8's
+ * "Cancel and bring it back" with the ban's reason. The courier is told to bring the food back
+ * and F9 pays him as for any delivery cancelled after pickup; he is never told why.
+ */
+export async function bringBackForBan(
+  orderId: string,
+  banId: string,
+  by: { name: string; role: string },
+): Promise<{
+  outcome: 'cancelled' | 'replayed' | 'changed' | 'not-found';
+  refundCents: number;
+  courierId: string | null;
+}> {
+  const result = banBroughtBack.parse(
+    await runAsSystem('ban bring-back', (ctx) => repo.banBringBack(ctx, orderId, banId, by)),
+  );
+  if (result.outcome !== 'cancelled')
+    return { outcome: result.outcome, refundCents: 0, courierId: null };
+  const at = new Date().toISOString();
+  if (result.partnerId) {
+    const partnerId = result.partnerId;
+    await safely('notice', () =>
+      runAsSystem('partner notice', (ctx) =>
+        repo.setPartnerNotice(ctx, partnerId, 'cancelledBringBack', result.orderNumber),
+      ),
+    );
+  }
+  const effects: OrderEffect[] = [
+    { kind: 'publish', orderId: result.orderId, at, fromStatus: 'PICKED_UP' },
+    {
+      kind: 'email',
+      orderId: result.orderId,
+      email: 'cancelled',
+      change: 'cancelled',
+      ...(result.paidByCard && result.refundCents > 0 && { refundCents: result.refundCents, at }),
+    },
+    ...(result.paidByCard ? [{ kind: 'refund' as const, orderId: result.orderId }] : []),
+  ];
+  await safely('order', () => runEffects(effects));
+  await safely('changed', () =>
+    publishChanged(
+      { orderId: result.orderId, status: 'CANCELLED', version: result.version },
+      result.partnerId ? [result.partnerId] : [],
+      'cancelledBringBack',
+    ),
+  );
+  if (result.partnerId) {
+    const partnerId = result.partnerId;
+    await safely('earnings', () => announceEarnings(partnerId));
+    await safely('assignment-ended', () =>
+      inngest.send(
+        deliveryAssignmentEnded.create(
+          {
+            deliveryId: result.deliveryId,
+            orderId: result.orderId,
+            partnerId,
+            how: 'cancelled',
+            at,
+          },
+          { id: `delivery-assignment-ended-${result.deliveryId}-${result.version}` },
+        ),
+      ),
+    );
+  }
+  return { outcome: 'cancelled', refundCents: result.refundCents, courierId: result.partnerId };
+}
+
 // ------------------------------------------------------------------ the demo run (L10)
 
 /** A54.1: demo staff start the pretend delivery (one at a time, six an hour). */

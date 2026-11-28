@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  accountEmail,
   dateTimeWords,
   effectWords,
   flagSentence,
@@ -244,5 +245,153 @@ describe('history and races (A87.6, A99.4)', () => {
     expect(previewChangeWords({ kind: 'new-order', number: '1076' }, 'Mila', null)).toBe(
       'Something changed: Mila placed order 1076 a moment ago.',
     );
+  });
+});
+
+describe('emails (design 8, X7.3)', () => {
+  const contact = '(617) 555-0142';
+  const base = { timeZone: ZONE, phoneDisplay: contact };
+
+  it('tells a customer what the ban did to each order, with the credit and the contact line', () => {
+    const mail = accountEmail({
+      ...base,
+      kind: 'banned',
+      since: NOW,
+      until: new Date('2026-11-28T01:45:00Z'),
+      reason: 'Repeated misuse of refunds or promotions.',
+      courier: null,
+      creditCents: 800,
+      orders: [
+        { number: '1070', outcome: 'refunded', refundCents: 5397, cardLabel: 'Visa •••• 4242' },
+        { number: '1071', outcome: 'not-charged' },
+        { number: '1072', outcome: 'finishing' },
+      ],
+    });
+    expect(mail.subject).toBe('Your Foodz account is suspended');
+    expect(mail.paragraphs).toEqual([
+      'Since Fri, Nov 20, 2026, 8:45 pm.',
+      'Until Fri, Nov 27, 2026, 8:45 pm.',
+      'Reason: Repeated misuse of refunds or promotions.',
+      'We cancelled order 1070 and refunded $53.97 to Visa •••• 4242. It can take 5 to 10 business days to reach your account.',
+      "We cancelled order 1071. You haven't been charged.",
+      'Order 1072 is on its way and will be delivered as usual.',
+      "Your $8.00 store credit stays on your account, but you can't use it while your account is suspended.",
+      `If you think this is a mistake, reply to this email or call ${contact}.`,
+    ]);
+    expect(mail.action).toBeNull();
+  });
+
+  it('leaves the reason out without one and says when there is no end', () => {
+    const mail = accountEmail({
+      ...base,
+      kind: 'banned',
+      since: NOW,
+      until: null,
+      reason: null,
+      courier: null,
+      creditCents: 0,
+      orders: [],
+    });
+    expect(mail.paragraphs).toEqual([
+      'Since Fri, Nov 20, 2026, 8:45 pm.',
+      "There's no end date.",
+      `If you think this is a mistake, reply to this email or call ${contact}.`,
+    ]);
+  });
+
+  it('gives a courier the deliveries line and his balance at the ban (P76.2)', () => {
+    const holding = accountEmail({
+      ...base,
+      kind: 'banned',
+      since: NOW,
+      until: null,
+      reason: null,
+      courier: { holdingCents: 3640, balanceCents: 0 },
+      creditCents: 0,
+      orders: [],
+    });
+    expect(holding.paragraphs).toContain(
+      'This stops deliveries and ordering food with this account.',
+    );
+    expect(holding.paragraphs).toContain(
+      'You hold $36.40 in cash for Foodz. Please hand it in at the counter.',
+    );
+    const owed = accountEmail({
+      ...base,
+      kind: 'banned',
+      since: NOW,
+      until: null,
+      reason: null,
+      courier: { holdingCents: 0, balanceCents: 6705 },
+      creditCents: 0,
+      orders: [],
+    });
+    expect(owed.paragraphs).toContain("Foodz owes you $67.05. We'll pay it as usual.");
+  });
+
+  it('writes the active-again, apology and change emails', () => {
+    const back = accountEmail({ ...base, kind: 'active-again', courier: false });
+    expect(back.subject).toBe('Your Foodz account is active again');
+    expect(back.paragraphs[0]).toBe('Sign in to order.');
+    expect(back.paragraphs[1]).toMatch(/^Some things don't come back/);
+    expect(accountEmail({ ...base, kind: 'active-again', courier: true }).paragraphs[0]).toBe(
+      'You can deliver again once you go online.',
+    );
+    const sorry = accountEmail({ ...base, kind: 'undone', courier: false });
+    expect(sorry.subject).toBe('Sorry, your Foodz account is active again');
+    expect(sorry.paragraphs[0]).toBe(
+      "Sorry, your Foodz account was suspended by mistake. It's active again.",
+    );
+    const moved = accountEmail({
+      ...base,
+      kind: 'changed',
+      until: new Date('2026-11-28T01:45:00Z'),
+      reason: 'Abusive messages to staff or couriers.',
+      reasonChanged: true,
+    });
+    expect(moved.subject).toBe('Your Foodz account suspension has changed');
+    expect(moved.paragraphs).toEqual([
+      'Your Foodz account suspension now ends on Fri, Nov 27, 2026, 8:45 pm.',
+      'Reason: Abusive messages to staff or couriers.',
+    ]);
+    expect(
+      accountEmail({ ...base, kind: 'changed', until: null, reason: null, reasonChanged: false })
+        .paragraphs,
+    ).toEqual(['Your Foodz account suspension now has no end date.']);
+  });
+
+  it('writes the sign-out and role emails with their links', () => {
+    const out = accountEmail({ ...base, kind: 'signed-out-everywhere' });
+    expect(out.subject).toBe("You've been signed out of Foodz");
+    expect(out.action).toEqual({ label: 'Reset your password', path: '/forgot-password' });
+    expect(accountEmail({ ...base, kind: 'staff-access-granted' }).subject).toBe(
+      'Your Foodz account now has staff access',
+    );
+    expect(accountEmail({ ...base, kind: 'staff-access-removed' }).paragraphs).toEqual([
+      'Sign in again to use Foodz as a customer.',
+    ]);
+  });
+
+  it('never carries a staff name, a note or the word ban', () => {
+    const all = [
+      accountEmail({
+        ...base,
+        kind: 'banned',
+        since: NOW,
+        until: null,
+        reason: null,
+        courier: { holdingCents: 100, balanceCents: 0 },
+        creditCents: 100,
+        orders: [{ number: '1071', outcome: 'not-charged' }],
+      }),
+      accountEmail({ ...base, kind: 'active-again', courier: true }),
+      accountEmail({ ...base, kind: 'undone', courier: false }),
+      accountEmail({ ...base, kind: 'staff-role-changed' }),
+    ];
+    for (const mail of all) {
+      const text = [mail.subject, ...mail.paragraphs].join(' ');
+      expect(text).not.toMatch(/\bban(ned)?\b/i);
+      expect(text).not.toMatch(/Morgan|Diaz|note/i);
+    }
   });
 });

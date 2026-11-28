@@ -59,14 +59,25 @@ export const dispatchPartnerAvailable = eventType('dispatch.partner-available', 
   schema: z.object({ partnerId: z.uuid(), at: instant }).strict(),
 });
 
-/** An assignment ended (delivered, given back, taken off, cancelled, handed over, suspended). */
+/**
+ * An assignment ended (delivered, given back, taken off, cancelled, handed over, suspended, or
+ * released by a ban, F11 §19).
+ */
 export const deliveryAssignmentEnded = eventType('delivery.assignment-ended', {
   schema: z
     .object({
       deliveryId: z.uuid(),
       orderId: z.uuid(),
       partnerId: z.uuid(),
-      how: z.enum(['delivered', 'gave-back', 'taken-off', 'cancelled', 'handed-over', 'suspended']),
+      how: z.enum([
+        'delivered',
+        'gave-back',
+        'taken-off',
+        'cancelled',
+        'handed-over',
+        'suspended',
+        'banned',
+      ]),
       at: instant,
     })
     .strict(),

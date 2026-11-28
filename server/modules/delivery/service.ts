@@ -1954,12 +1954,16 @@ export async function expireOffer(offerId: string): Promise<ExpireResult> {
 
 /**
  * W7.1, A25: a partner going offline loses an open offer (the run asks the next partner at
- * once); a suspended partner also loses the order he holds before pickup.
+ * once); a suspended or banned partner (F11 X3.3) also loses the order he holds before pickup.
  */
 export async function partnerLeaving(
   partnerId: string,
-  how: 'offline' | 'suspended',
-): Promise<{ withdrawnOfferId: string | null; releasedDeliveryId: string | null }> {
+  how: 'offline' | 'suspended' | 'banned',
+): Promise<{
+  withdrawnOfferId: string | null;
+  withdrawnOfferIds: string[];
+  releasedDeliveryId: string | null;
+}> {
   const outcome = await runAsSystem('partner leaving', async (ctx) => {
     const withdrawn = await repo.withdrawOffers(ctx, { partnerId }, 'withdrawn-offline');
     const deliveries = await repo.listDeliveriesByIds(
@@ -1967,7 +1971,7 @@ export async function partnerLeaving(
       withdrawn.map((ended) => ended.deliveryId),
     );
     let released: { delivery: DeliveryRow; version: number } | null = null;
-    if (how === 'suspended') {
+    if (how !== 'offline') {
       const active = await repo.findActiveDeliveryOfPartner(ctx, partnerId);
       if (active && BEFORE_PICKUP.has(active.status)) {
         const delivery = await repo.findDelivery(ctx, active.deliveryId, true);
@@ -1981,7 +1985,7 @@ export async function partnerLeaving(
             orderId: delivery.orderId,
             type: 'courier-unassigned',
             actorId: null,
-            data: { reason: 'suspended', partnerId },
+            data: { reason: how, partnerId },
           });
           released = { delivery, version };
         }
@@ -2027,10 +2031,23 @@ export async function partnerLeaving(
       },
       { kind: 'restart', orderId: delivery.orderId, at },
     );
+    // F11 §19: a ban's release ends the assignment like any other; a suspension's never did.
+    if (how === 'banned') {
+      effects.push({
+        kind: 'assignmentEnded',
+        deliveryId: delivery.id,
+        orderId: delivery.orderId,
+        partnerId,
+        how,
+        version,
+        at,
+      });
+    }
   }
   await runDispatchEffects(effects);
   return {
     withdrawnOfferId: outcome.withdrawn[0]?.id ?? null,
+    withdrawnOfferIds: outcome.withdrawn.map((ended) => ended.id),
     releasedDeliveryId: outcome.released?.delivery.id ?? null,
   };
 }

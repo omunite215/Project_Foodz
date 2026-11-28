@@ -61,7 +61,14 @@ export type DispatchEffect =
       deliveryId: string;
       orderId: string;
       partnerId: string;
-      how: 'delivered' | 'gave-back' | 'taken-off' | 'cancelled' | 'handed-over' | 'suspended';
+      how:
+        | 'delivered'
+        | 'gave-back'
+        | 'taken-off'
+        | 'cancelled'
+        | 'handed-over'
+        | 'suspended'
+        | 'banned';
       version: number;
       at: Date;
     }

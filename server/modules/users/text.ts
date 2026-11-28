@@ -529,3 +529,147 @@ export function previewChangeWords(
       return 'Something changed a moment ago. Check what will happen again.';
   }
 }
+
+// ------------------------------------------------------------------ emails (design 8, X7.3)
+
+/** What a ban did to one order, as the person reads it (no courier, no reason). */
+export type BanOrderLine =
+  | { number: string; outcome: 'refunded'; refundCents: number; cardLabel: string }
+  | { number: string; outcome: 'not-charged' | 'finishing' };
+
+interface MailBase {
+  timeZone: string;
+  phoneDisplay: string;
+}
+
+export type AccountEmailFacts = MailBase &
+  (
+    | {
+        kind: 'banned';
+        since: Date;
+        until: Date | null;
+        reason: string | null;
+        courier: { holdingCents: number; balanceCents: number } | null;
+        creditCents: number;
+        orders: BanOrderLine[];
+      }
+    | { kind: 'active-again' | 'undone'; courier: boolean }
+    | { kind: 'changed'; until: Date | null; reason: string | null; reasonChanged: boolean }
+    | {
+        kind:
+          | 'signed-out-everywhere'
+          | 'staff-access-granted'
+          | 'staff-access-removed'
+          | 'staff-role-changed';
+      }
+  );
+
+export interface AccountEmailWords {
+  subject: string;
+  paragraphs: string[];
+  /** A button to a page of the site, or none. */
+  action: { label: string; path: string } | null;
+}
+
+const SUSPENDED = 'Your Foodz account is suspended';
+const DONT_COME_BACK =
+  "Some things don't come back: you'll need to sign in again on each device, and your cart is empty. Orders we cancelled stay cancelled, and their refunds stand.";
+
+function orderLine(line: BanOrderLine): string {
+  switch (line.outcome) {
+    case 'refunded':
+      return `We cancelled order ${line.number} and refunded ${formatPrice(line.refundCents)} to ${line.cardLabel}. It can take 5 to 10 business days to reach your account.`;
+    case 'not-charged':
+      return `We cancelled order ${line.number}. You haven't been charged.`;
+    default:
+      return `Order ${line.number} is on its way and will be delivered as usual.`;
+  }
+}
+
+/** Every email about the account, as words; the sender adds the layout and the plain-text twin. */
+export function accountEmail(facts: AccountEmailFacts): AccountEmailWords {
+  const contact = `If you think this is a mistake, reply to this email or call ${facts.phoneDisplay}.`;
+  switch (facts.kind) {
+    case 'banned': {
+      const paragraphs = [
+        `Since ${dateTimeWords(facts.since, facts.timeZone).words}.`,
+        facts.until
+          ? `Until ${dateTimeWords(facts.until, facts.timeZone).words}.`
+          : "There's no end date.",
+      ];
+      if (facts.reason) paragraphs.push(`Reason: ${facts.reason}`);
+      if (facts.courier)
+        paragraphs.push('This stops deliveries and ordering food with this account.');
+      paragraphs.push(...facts.orders.map(orderLine));
+      if (facts.creditCents > 0) {
+        paragraphs.push(
+          `Your ${formatPrice(facts.creditCents)} store credit stays on your account, but you can't use it while your account is suspended.`,
+        );
+      }
+      if (facts.courier && facts.courier.holdingCents > 0) {
+        paragraphs.push(
+          `You hold ${formatPrice(facts.courier.holdingCents)} in cash for Foodz. Please hand it in at the counter.`,
+        );
+      } else if (facts.courier && facts.courier.balanceCents > 0) {
+        paragraphs.push(
+          `Foodz owes you ${formatPrice(facts.courier.balanceCents)}. We'll pay it as usual.`,
+        );
+      }
+      paragraphs.push(contact);
+      return { subject: SUSPENDED, paragraphs, action: null };
+    }
+    case 'active-again':
+      return {
+        subject: 'Your Foodz account is active again',
+        paragraphs: [
+          facts.courier ? 'You can deliver again once you go online.' : 'Sign in to order.',
+          DONT_COME_BACK,
+        ],
+        action: { label: 'Sign in', path: '/sign-in' },
+      };
+    case 'undone':
+      return {
+        subject: 'Sorry, your Foodz account is active again',
+        paragraphs: [
+          "Sorry, your Foodz account was suspended by mistake. It's active again.",
+          DONT_COME_BACK,
+        ],
+        action: { label: 'Sign in', path: '/sign-in' },
+      };
+    case 'changed': {
+      const paragraphs = [
+        facts.until
+          ? `Your Foodz account suspension now ends on ${dateTimeWords(facts.until, facts.timeZone).words}.`
+          : 'Your Foodz account suspension now has no end date.',
+      ];
+      if (facts.reasonChanged && facts.reason) paragraphs.push(`Reason: ${facts.reason}`);
+      return { subject: 'Your Foodz account suspension has changed', paragraphs, action: null };
+    }
+    case 'signed-out-everywhere':
+      return {
+        subject: "You've been signed out of Foodz",
+        paragraphs: [
+          "Foodz support signed you out on all your devices. If you didn't ask for this, reset your password.",
+        ],
+        action: { label: 'Reset your password', path: '/forgot-password' },
+      };
+    case 'staff-access-granted':
+      return {
+        subject: 'Your Foodz account now has staff access',
+        paragraphs: ['Sign in again. Staff tools ask you to set up two-factor sign-in first.'],
+        action: { label: 'Sign in', path: '/sign-in' },
+      };
+    case 'staff-access-removed':
+      return {
+        subject: 'Your Foodz account no longer has staff access',
+        paragraphs: ['Sign in again to use Foodz as a customer.'],
+        action: { label: 'Sign in', path: '/sign-in' },
+      };
+    default:
+      return {
+        subject: 'Your Foodz staff access has changed',
+        paragraphs: ['Sign in again to use your staff tools.'],
+        action: { label: 'Sign in', path: '/sign-in' },
+      };
+  }
+}
