@@ -10,10 +10,21 @@ import { useSyncExternalStore } from 'react';
  */
 
 let ended = false;
+let startedAt: number | null = null;
 const listeners = new Set<() => void>();
 
-export function markSessionEnded(): void {
+/** When this tab's session began (the server's time), so older `session.ended` events are ignored. */
+export function setSessionStart(iso: string | null): void {
+  startedAt = iso ? Date.parse(iso) : null;
+}
+
+/**
+ * The session ended. `at` is the event's time: an event about sessions that ended before this
+ * one began (a job repeating the cut after an undo) changes nothing.
+ */
+export function markSessionEnded(at?: string): void {
   if (ended) return;
+  if (at && startedAt !== null && Date.parse(at) < startedAt) return;
   ended = true;
   for (const listener of listeners) listener();
 }
@@ -32,6 +43,9 @@ export function useSessionEnded(): boolean {
     () => false,
   );
 }
+
+/** For tests: hear the flag change. */
+export const subscribeForTests = (listener: () => void) => subscribe(listener);
 
 /** For tests and stories only. */
 export function resetSessionEndedForTests(): void {

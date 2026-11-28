@@ -11,7 +11,7 @@ import { forgetDrafts, hasUnsavedChanges, onUnsavedChangesSettled } from '@/lib/
 import { forgetApplyDrafts } from '@/lib/partner/draft';
 import { channels } from '@/lib/realtime/channels';
 import { useChannelEvent } from '@/lib/realtime/client';
-import { markSessionEnded, useSessionEnded } from '@/lib/session-ended';
+import { markSessionEnded, setSessionStart, useSessionEnded } from '@/lib/session-ended';
 import { SessionToast, showSessionToast, SIGNED_OUT_ELSEWHERE_TEXT } from './session-toast';
 import { SignedOutNotice } from './signed-out-notice';
 
@@ -38,12 +38,15 @@ function forgetCarriedEmail() {
 export function SessionWatch({
   sessionKey,
   userId = null,
+  sessionStartedAt = null,
   refreshOnReturn,
 }: {
   /** An opaque key for the signed-in session (never its token); null when signed out. */
   sessionKey: string | null;
   /** The signed-in person's own id, for their own channel's `session.ended` (F11 Y3). */
   userId?: string | null;
+  /** When this session began, so an older `session.ended` is ignored. */
+  sessionStartedAt?: string | null;
   refreshOnReturn: boolean;
 }) {
   const router = useRouter();
@@ -61,7 +64,10 @@ export function SessionWatch({
     },
     forgetCarriedEmail,
   );
-  useChannelEvent(userId ? channels.user(userId) : null, 'session.ended', () => markSessionEnded());
+  setSessionStart(sessionStartedAt);
+  useChannelEvent(userId ? channels.user(userId) : null, 'session.ended', (event) =>
+    markSessionEnded(event.at),
+  );
   const storefront = !pathname.startsWith('/admin') && !pathname.startsWith('/partner');
 
   useEffect(() => {

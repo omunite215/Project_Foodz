@@ -51,6 +51,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           <SessionWatch
             sessionKey={session ? sessionKeyOf(session.session.id) : null}
             userId={user?.id ?? null}
+            sessionStartedAt={session ? new Date(session.session.createdAt).toISOString() : null}
             refreshOnReturn={awaitingEmail}
           />
         </Providers>

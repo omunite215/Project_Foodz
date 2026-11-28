@@ -193,7 +193,7 @@ export function usePartnerSession(
   });
   useChannelEvent(channel, 'partner.status-changed', (event) => onStatusEvent(event.status));
   // F11 7.1, 7.2: the session ended. On the partner's own channel as well as the user's.
-  useChannelEvent(channel, 'session.ended', () => markSessionEnded());
+  useChannelEvent(channel, 'session.ended', (event) => markSessionEnded(event.at));
   const ended = useSessionEnded();
   useEffect(() => {
     if (!ended) return undefined;

@@ -108,7 +108,10 @@ async function runStartEffect(ban: repo.BanRow, effect: repo.EffectRow): Promise
       // Done in the transaction, or nothing to run: the choice itself opens A50.
       return done();
     case 'realtime':
-      await announceSessionEnded(ban.userId, partnerId);
+      // The job repeats the cut: never for a ban that has ended since, and with the ban's own
+      // start, so a session made after it (an undo, a lift) ignores the repeat.
+      if (ban.state === 'ENDED') return skipped('ended');
+      await announceSessionEnded(ban.userId, partnerId, ban.startsAt ?? ban.createdAt);
       return done();
     case 'courier-offline': {
       if (!partnerId) return skipped('not-a-courier');
@@ -548,8 +551,10 @@ export async function afterSessionsEnded(data: {
   userId: string;
   cause: 'role' | 'sign-out-everywhere';
   partnerId: string | null;
+  /** When the sessions ended, so a session made after it ignores the repeat. */
+  at?: string;
 }): Promise<void> {
-  await announceSessionEnded(data.userId, data.partnerId);
+  await announceSessionEnded(data.userId, data.partnerId, data.at ? new Date(data.at) : undefined);
   if (data.cause === 'sign-out-everywhere' && data.partnerId) {
     await takePartnerOffline(data.partnerId, 'signed-out');
   }
