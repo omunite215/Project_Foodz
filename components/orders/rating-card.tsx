@@ -251,7 +251,10 @@ export function RatingCard({
   courierPhotoUrl = null,
   onChange,
   client = ACTIONS,
+  helpLine = null,
 }: {
+  /** F10 (design 1.2, S1.7): "Something wrong? Get help" under a low rating. */
+  helpLine?: ReactNode;
   orderId: string;
   orderNumber: string;
   rating: OrderRatingView | null | undefined;
@@ -525,6 +528,12 @@ export function RatingCard({
             <SummaryItem name={rating.courier.firstName} stars={rating.courier.stars} />
           ) : null}
         </ul>
+        {helpLine &&
+        [...rating.dishes.map((dish) => dish.stars), rating.courier?.stars ?? null].some(
+          (stars) => stars !== null && stars <= 2,
+        )
+          ? helpLine
+          : null}
         {closedNow ? (
           <FormAlert
             variant="info"

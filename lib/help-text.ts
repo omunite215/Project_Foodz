@@ -6,13 +6,21 @@ import type {
   OrderSummaryHelp,
   ReportCategory,
 } from '@/server/modules/support/schema';
+import type { Route } from 'next';
 import { formatPrice } from './format';
+import { isSitePath } from './navigation';
 
 /*
  * The customer's F10 words that the server doesn't send (design 1.4 to 1.22): the help rows,
  * the forms' labels and errors, photo lines, the Orders list word and the credit rows. Figures,
  * card states and window lines come from the server (M1); these only arrange them.
  */
+
+/** A typed address on this site for an order's pages ("/orders/<id>/help?kind=food"). */
+export function orderPath(orderId: string, rest = ''): Route {
+  const href = `/orders/${orderId}${rest}`;
+  return isSitePath(href) ? href : '/account/orders';
+}
 
 // ------------------------------------------------------------------ photos (1.8)
 
@@ -187,6 +195,12 @@ export const VIEW_TITLES: Record<HelpView, (courier: string | null) => string> =
 };
 
 // ------------------------------------------------------------------ the food form (1.5 to 1.7)
+
+/** The server words a dish "Gimbap × 2 · $25.98"; the rows show the price on its own line. */
+export const dishPrice = (priceWords: string) => {
+  const at = priceWords.lastIndexOf(' · ');
+  return at === -1 ? priceWords : priceWords.slice(at + 3);
+};
 
 export const PROBLEM_CHOICES: readonly { value: DishProblem; label: string }[] = [
   { value: 'missing', label: 'Missing' },

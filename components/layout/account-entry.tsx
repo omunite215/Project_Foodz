@@ -1,5 +1,10 @@
 'use client';
 
+import { useQuery } from '@tanstack/react-query';
+import { listMyCreditsAction } from '@/server/modules/support/actions';
+import { callAction } from '@/lib/action-result';
+import { formatPrice } from '@/lib/format';
+
 import {
   Bike,
   ChevronDown,
@@ -9,6 +14,7 @@ import {
   LogOut,
   MapPin,
   Receipt,
+  Ticket,
   UserRound,
 } from 'lucide-react';
 import type { Route } from 'next';
@@ -74,6 +80,27 @@ const MENU_LINKS: { href: Route; label: string; icon: typeof UserRound }[] = [
   { href: '/account/favorites', label: 'Favorites', icon: Heart },
   { href: '/account/addresses', label: 'Addresses', icon: MapPin },
 ];
+
+/** F10 (design 1.19): "Store credit · $33.67" after Orders while there is some. */
+function CreditMenuItem() {
+  const query = useQuery({
+    queryKey: ['my-credits-total'],
+    staleTime: 60_000,
+    queryFn: async () => {
+      const outcome = await callAction(() => listMyCreditsAction({}));
+      return outcome.ok ? outcome.data.availableCents : 0;
+    },
+  });
+  if (!query.data) return null;
+  return (
+    <DropdownMenuItem asChild>
+      <Link href="/account/credit">
+        <Ticket className="text-neutral-3" aria-hidden />
+        Store credit · <span className="tabular-nums">{formatPrice(query.data)}</span>
+      </Link>
+    </DropdownMenuItem>
+  );
+}
 
 /** The avatar letter on a soft green disc. */
 export function Avatar({ initial, className }: { initial: string; className?: string }) {
@@ -163,6 +190,7 @@ function AccountMenu({ account }: { account: HeaderAccount }) {
                     {link.label}
                   </Link>
                 </DropdownMenuItem>
+                {link.href === '/account/orders' && !account.staffTools ? <CreditMenuItem /> : null}
                 {link.href === '/account/orders' && account.partner ? (
                   <DropdownMenuItem asChild>
                     <Link href="/partner">
