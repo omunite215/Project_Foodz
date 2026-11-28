@@ -44,6 +44,9 @@ const DECISIONS: Record<string, string> = { UPHELD: 'Upheld', DISMISSED: 'Dismis
 const ACTIONS: Record<string, string> = {
   warn: 'Warned',
   suspend: 'Suspended',
+  // F11 A92.5: a report upheld with a ban.
+  banned: 'Banned',
+  ban: 'Banned',
   none: 'No further action',
 };
 
@@ -158,6 +161,17 @@ export function PartnerReportsPanel({
                     ))}
                   </tbody>
                 </table>
+                {data.about
+                  .filter((row) => row.action === 'banned' || row.action === 'ban')
+                  .map((row) => (
+                    <p
+                      key={`banned-${row.caseId}`}
+                      className="mt-2 hidden text-body-5 text-neutral-3 lg:block"
+                    >
+                      Banned from case {row.number}
+                      {row.byName ? ` by ${row.byName}` : ''}
+                    </p>
+                  ))}
                 <ul className="mt-3 space-y-3 lg:hidden">
                   {data.about.map((row) => (
                     <li

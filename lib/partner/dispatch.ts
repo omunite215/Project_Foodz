@@ -1000,6 +1000,14 @@ export async function handOverCode(
   return { kind: 'failed' };
 }
 
+/**
+ * F11 7.2 (F8 P44.2): the session ended; the customer's name, address and phone leave the app's
+ * memory before the cover draws. Offers on screen go too.
+ */
+export function forgetForSignOut() {
+  set({ delivery: null, delivered: null, movedBackAt: null, askedToWaitAt: null });
+}
+
 /** "Back to waiting", or the sheet's own 8 seconds: the delivered moment is over. */
 export function clearDelivered() {
   set({ delivered: null });

@@ -3,8 +3,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeftRight,
+  ArrowUpRight,
   CircleCheck,
   Clock,
+  Info,
   Phone,
   RotateCcw,
   Undo2,
@@ -35,6 +37,10 @@ import { askedToWaitNotice, firstOfShort } from '@/lib/board/tracking-text';
 import { FormAlert } from '@/components/forms/form-alert';
 import { BLOCKED_BUTTON_CLASS, useSlowPending } from '@/components/forms/submit-button';
 import { Button } from '@/components/ui/button';
+import type { Route } from 'next';
+import Link from 'next/link';
+import { isSitePath } from '@/lib/navigation';
+import { displayPhone } from '@/lib/phone';
 import { SheetTitle } from '@/components/ui/sheet';
 import { Spinner } from '@/components/ui/spinner';
 import { type ActionFailure, callAction } from '@/lib/action-result';
@@ -316,13 +322,79 @@ function PaymentSection({
   );
 }
 
+/** F11 A87.7: SUPPORT and ADMIN reach the customer's account from the name. */
+function accountLink(userId: string): Route {
+  const href = `/admin/users/${userId}`;
+  return isSitePath(href) ? href : '/admin/users';
+}
+
+/**
+ * F11 4.1: what a ban means for this delivery, staff only. A courier signed out mid-delivery
+ * ("Now", or the waiting ban's cap), an order the ban let finish, a courier's waiting ban.
+ */
+function BanDeliveryLines({ ban }: { ban: NonNullable<FullOrderDetail['ban']> }) {
+  const out = ban.courierSignedOut;
+  if (out) {
+    const first = out.name.split(/\s+/)[0] ?? out.name;
+    const phone = out.phone ? displayPhone(out.phone).display : null;
+    return (
+      <div className="rounded-xl border-l-4 border-l-destructive bg-tag-4-bg p-4 text-body-4 text-neutral-1">
+        <p>{out.name} was signed out and can&apos;t enter the code.</p>
+        {out.phone && phone ? (
+          <Button asChild size="kitchen" className="mt-3">
+            <a href={`tel:${out.phone}`} aria-label={`Call ${first}, ${phone}`}>
+              <Phone className="size-5" aria-hidden />
+              Call {first}
+            </a>
+          </Button>
+        ) : null}
+      </div>
+    );
+  }
+  if (ban.finishByStaff) {
+    return (
+      <div className="space-y-2 text-body-4 text-neutral-1">
+        <p className="flex items-start gap-2">
+          <Info className="mt-0.5 size-4 shrink-0 text-neutral-3" aria-hidden />
+          The customer&apos;s account is banned and the customer can&apos;t see the delivery code.
+          The courier will call Foodz Kitchen at the door; confirm the hand-over then.
+        </p>
+        <p className="text-body-5 whitespace-pre-wrap text-neutral-2 [overflow-wrap:anywhere]">
+          Allowed to finish by {ban.finishByStaff.byName}: {ban.finishByStaff.note}
+        </p>
+      </div>
+    );
+  }
+  if (ban.pendingBan) {
+    return (
+      <p className="flex items-start gap-2 text-body-4 text-neutral-1">
+        <Info className="mt-0.5 size-4 shrink-0 text-neutral-3" aria-hidden />
+        This courier&apos;s ban starts when this order ends.
+      </p>
+    );
+  }
+  return null;
+}
+
 function CustomerSection({ detail, level }: { detail: FullOrderDetail; level: 'h2' | 'h3' }) {
   const customer = detail.customer;
   const address = [customer.address.line1, customer.address.city].filter(Boolean).join(', ');
+  const userId = detail.ban?.customerUserId ?? null;
   return (
     <Section title="Customer" level={level}>
       <p className="text-body-4 font-medium text-neutral-1 [overflow-wrap:anywhere]">
-        {customer.name}
+        {userId ? (
+          <Link
+            href={accountLink(userId)}
+            className="inline-flex min-h-11 items-center gap-1 underline underline-offset-4"
+          >
+            {customer.name}
+            <ArrowUpRight className="size-4" aria-hidden />
+            <span className="sr-only">, open account</span>
+          </Link>
+        ) : (
+          customer.name
+        )}
       </p>
       {customer.phone ? (
         <a
@@ -759,6 +831,8 @@ export function StaffOrderDetailView({
     });
   };
   const howItWent = howItWentLine(detail.howItWent);
+  // F11 4.1: SUPPORT and ADMIN only; never on the kitchen's shape.
+  const banFacts = 'ban' in detail ? (detail.ban ?? null) : null;
 
   return (
     <>
@@ -812,6 +886,7 @@ export function StaffOrderDetailView({
         )}
       </header>
       <div className="space-y-6 px-6 py-5">
+        {banFacts && !cancelledText ? <BanDeliveryLines ban={banFacts} /> : null}
         {detail.courierSection ? (
           <CourierSection
             section={detail.courierSection}
@@ -839,7 +914,12 @@ export function StaffOrderDetailView({
                   stuck={
                     cancelledText || detail.status !== 'PICKED_UP'
                       ? []
-                      : stuckFromSteps(detail.tracking.steps, courierNow.getTime())
+                      : banFacts?.courierSignedOut
+                        ? // F11 4.1.1: open at once, no 5-minute wait.
+                          ['confirmHandover', 'cancelUnreachable']
+                        : banFacts?.finishByStaff
+                          ? ['confirmHandover']
+                          : stuckFromSteps(detail.tracking.steps, courierNow.getTime())
                   }
                   readOnly={detail.courierSection.actions.readOnly}
                   offline={!online}

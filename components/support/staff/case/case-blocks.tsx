@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  ArrowUpRight,
   CircleAlert,
   Ellipsis,
   EyeOff,
@@ -9,6 +10,7 @@ import {
   Maximize2,
   MessageCircleQuestion,
   Send,
+  ShieldBan,
 } from 'lucide-react';
 import type { Route } from 'next';
 import Link from 'next/link';
@@ -460,11 +462,14 @@ export function CustomerPanel({
   timeZone,
   canRemoveCredit,
   onRemoveCredit,
+  onBan = null,
 }: {
   view: FullCaseView;
   timeZone: string;
   canRemoveCredit: boolean;
   onRemoveCredit: (couponId: string) => void;
+  /** F11 A92.4: "Ban Hana" on a courier's report about her. */
+  onBan?: ((opener: HTMLElement) => void) | null;
 }) {
   const customer = view.customer;
   const facts: [string, string][] = [
@@ -476,13 +481,34 @@ export function CustomerPanel({
   ];
   return (
     <Section id="case-customer" title="Customer">
-      <p className="text-body-3 font-semibold text-neutral-1">
+      <p className="flex flex-wrap items-center gap-x-3 text-body-3 font-semibold text-neutral-1">
         {customer.name ?? 'Deleted customer'}
+        {customer.name && customer.userId ? (
+          <Link
+            href={route(`/admin/users/${customer.userId}`, '/admin/users')}
+            className="inline-flex min-h-11 items-center gap-1 text-body-5 font-medium underline underline-offset-4"
+          >
+            Open account
+            <ArrowUpRight className="size-4" aria-hidden />
+          </Link>
+        ) : null}
       </p>
       {customer.name ? (
         <p className="text-body-5 text-neutral-3 [overflow-wrap:anywhere]">
           {[customer.email, customer.phone, customer.accountAge].filter(Boolean).join(' · ')}
         </p>
+      ) : null}
+      {onBan && view.actions.banCustomer && customer.name ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="kitchen"
+          className="mt-3 border-destructive bg-white text-destructive hover:bg-tag-4-bg hover:text-destructive"
+          onClick={(event) => onBan(event.currentTarget)}
+        >
+          <ShieldBan className="size-5" aria-hidden />
+          Ban {customer.name.split(/\s+/)[0]}
+        </Button>
       ) : null}
       {customer.flags.length > 0 ? (
         <ul className="mt-4 space-y-2">
@@ -630,11 +656,26 @@ export function CourierPanel({ view, timeZone }: { view: FullCaseView; timeZone:
         </Link>
       }
     >
-      {courier.suspended ? (
-        <p className="inline-flex h-7 items-center rounded-md bg-tag-4-bg px-2.5 text-body-5 font-medium text-neutral-1">
-          Suspended
-        </p>
-      ) : null}
+      <p className="flex flex-wrap items-center gap-3">
+        {courier.suspended ? (
+          <span className="inline-flex h-7 items-center rounded-md bg-tag-4-bg px-2.5 text-body-5 font-medium text-neutral-1">
+            Suspended
+          </span>
+        ) : null}
+        {courier.banned ? (
+          <span className="inline-flex h-7 items-center gap-1.5 rounded-md bg-tag-4-bg px-2.5 text-body-5 font-medium text-neutral-1">
+            <ShieldBan className="size-3.5 text-destructive" aria-hidden />
+            Account banned
+          </span>
+        ) : null}
+        <Link
+          href={route(`/admin/users/${courier.userId}`, '/admin/users')}
+          className="inline-flex min-h-11 items-center gap-1 text-body-5 font-medium underline underline-offset-4"
+        >
+          Open account
+          <ArrowUpRight className="size-4" aria-hidden />
+        </Link>
+      </p>
       {courier.flagged ? (
         <p className="mt-2 flex items-center gap-2 rounded-lg border-l-4 border-l-warning-strong bg-tag-6-bg px-3 py-2 text-body-5 text-neutral-1">
           <Flag className="size-3.5 text-warning-strong" aria-hidden />

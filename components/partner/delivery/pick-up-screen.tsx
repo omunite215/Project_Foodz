@@ -82,16 +82,19 @@ export const FAR_M = 300;
 export function CallKitchenLink({
   phone,
   variant = 'outline',
+  dock = false,
 }: {
   phone: string;
   variant?: 'outline' | 'default';
+  /** The 56 px dock button (F11 7.3). */
+  dock?: boolean;
 }) {
   const display = phoneDisplay(phone);
   return (
     <Button
       asChild
       variant={variant}
-      size="kitchen"
+      size={dock ? 'dock' : 'kitchen'}
       className={cn('w-full', variant === 'outline' && 'bg-card text-strong')}
     >
       <a href={telHref(phone)} aria-label={callName('Foodz Kitchen', display)}>

@@ -28,6 +28,7 @@ import {
   adoptDispatch,
   catchUp,
   dispatchStore,
+  forgetForSignOut,
   loadDelivery,
   onDeliveryChanged,
   onOfferEnded,
@@ -52,12 +53,14 @@ import {
   locationBlockedByPolicy,
   type Notice,
   onAvailabilityEvent,
+  onSessionEnded,
   onStatusEvent,
   requestOnline,
   retryFromHelp,
   retryLocationWhileHolding,
   type SharingState,
   sharingStore,
+  stopLocationForSignOut,
   tickWait,
 } from '@/lib/partner/sharing';
 import {
@@ -71,6 +74,7 @@ import {
 } from '@/lib/partner/text';
 import { channels } from '@/lib/realtime/channels';
 import { useChannelEvent } from '@/lib/realtime/client';
+import { markSessionEnded, useSessionEnded } from '@/lib/session-ended';
 import { CodeSheet } from '../delivery/code-sheet';
 import { DeliverDock, DeliverScreen } from '../delivery/deliver-screen';
 import { PartnerMapCard } from '../delivery/partner-map';
@@ -188,6 +192,29 @@ export function usePartnerSession(
     if (wasOnline && !event.online && event.reason === 'kitchen-closed') router.refresh();
   });
   useChannelEvent(channel, 'partner.status-changed', (event) => onStatusEvent(event.status));
+  // F11 7.1, 7.2: the session ended. On the partner's own channel as well as the user's.
+  useChannelEvent(channel, 'session.ended', () => markSessionEnded());
+  const ended = useSessionEnded();
+  useEffect(() => {
+    if (!ended) return undefined;
+    const end = () => {
+      const held = dispatchStore.state.delivery;
+      const carrying =
+        held && held.status === 'PICKED_UP'
+          ? { orderNumber: held.orderNumber, kitchenPhone: held.kitchen.phone }
+          : null;
+      forgetForSignOut();
+      onSessionEnded(carrying);
+    };
+    // P75.1: a ban that waited for this delivery shows his pay for 3 s before the cover.
+    if (dispatchStore.state.delivered) {
+      stopLocationForSignOut();
+      const timer = setTimeout(end, 3_000);
+      return () => clearTimeout(timer);
+    }
+    end();
+    return undefined;
+  }, [ended]);
   // F7: offers and the order he holds (P19.1, P24, P31).
   useChannelEvent(channel, 'offer.created', (event) => {
     if (sharingStore.state.phase === 'online') openOffer(event.offerId, event.expiresAt);
@@ -596,6 +623,7 @@ export function PartnerHome({
           onRetryLocation={() => void retryLocationWhileHolding()}
           onOpenProblems={() => setProblemsOpen(true)}
           problemRef={problemRef}
+          onEnterCode={() => setCodeOpen(true)}
         />
       ) : (
         <PickUpScreen
@@ -747,7 +775,11 @@ export function PartnerHome({
   const reasonId = 'partner-dock-reason';
   const dock: ReactNode = holding ? (
     holding.status === 'PICKED_UP' ? (
-      <DeliverDock buttonRef={enterCodeRef} onEnterCode={() => setCodeOpen(true)} />
+      <DeliverDock
+        buttonRef={enterCodeRef}
+        onEnterCode={() => setCodeOpen(true)}
+        handOverPhone={holding.handOverByStaff ? holding.kitchen.phone : null}
+      />
     ) : (
       <PickUpDock delivery={holding} position={position} />
     )
@@ -857,7 +889,13 @@ export function PartnerHome({
         />
       ) : null}
       <OfferLayer />
-      {sharing.suspended ? <SuspensionCover how={sharing.suspended} /> : null}
+      {sharing.suspended ? (
+        <SuspensionCover
+          how={sharing.suspended}
+          orderNumber={sharing.endedCarrying?.orderNumber ?? null}
+          kitchenPhone={sharing.endedCarrying?.kitchenPhone ?? null}
+        />
+      ) : null}
     </>
   );
 }

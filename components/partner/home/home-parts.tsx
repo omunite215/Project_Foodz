@@ -6,10 +6,12 @@ import {
   CirclePause,
   Clock,
   LocateOff,
+  LogOut,
   type LucideIcon,
   MapPinCheck,
   MapPinOff,
   Navigation,
+  Phone,
   PowerOff,
   SatelliteDish,
   SignalLow,
@@ -307,12 +309,32 @@ export function LocationLine({
 
 // ------------------------------------------------------------------ suspension cover (5.9)
 
-export function SuspensionCover({ how }: { how: 'event' | 'signedOut' }) {
+export function SuspensionCover({
+  how,
+  orderNumber = null,
+  kitchenPhone = null,
+}: {
+  how: 'event' | 'signedOut' | 'carrying';
+  /** F11 7.2: the order he was carrying. */
+  orderNumber?: string | null;
+  /** F11 7.2: Foodz Kitchen's number ("(617) 555-0142"), for the only action. */
+  kitchenPhone?: string | null;
+}) {
   const titleRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     // The one time the app moves focus by itself: everything behind it is gone.
     titleRef.current?.focus();
   }, []);
+  if (how !== 'event') {
+    return (
+      <SignedOutCover
+        carrying={how === 'carrying'}
+        orderNumber={orderNumber}
+        phone={kitchenPhone}
+        titleRef={titleRef}
+      />
+    );
+  }
   const event = how === 'event';
   return (
     <section
@@ -343,3 +365,71 @@ export function SuspensionCover({ how }: { how: 'event' | 'signedOut' }) {
     </section>
   );
 }
+
+/**
+ * F11 7.1, 7.2 (P74, P75): the session ended. A muted LogOut disc, never F6's red Ban disc: the
+ * event carries no reason. With food in his bag, the only action is the call to the kitchen.
+ */
+function SignedOutCover({
+  carrying,
+  orderNumber,
+  phone,
+  titleRef,
+}: {
+  carrying: boolean;
+  orderNumber: string | null;
+  phone: string | null;
+  titleRef: React.RefObject<HTMLHeadingElement | null>;
+}) {
+  const display = phone ?? '(617) 555-0142';
+  const tel = `+1${display.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '')}`;
+  return (
+    <section
+      aria-labelledby="suspension-title"
+      className="fixed inset-y-0 left-1/2 z-[60] flex w-full max-w-md -translate-x-1/2 flex-col overflow-y-auto bg-background motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-200"
+    >
+      <div className="flex-1 px-4 pt-16 text-center">
+        <IconDisc icon={LogOut} tone="muted" />
+        <h2
+          id="suspension-title"
+          ref={titleRef}
+          tabIndex={-1}
+          className="mt-6 font-heading text-h4 text-strong outline-none"
+        >
+          You&apos;ve been signed out
+        </h2>
+        {carrying ? (
+          <>
+            <p className="mt-3 text-body-4 text-foreground">
+              Call Foodz Kitchen about order {orderNumber ?? 'you have'}.
+            </p>
+            <p className="mt-1 text-body-4 text-muted-foreground tabular-nums">
+              Foodz Kitchen · {display}
+            </p>
+          </>
+        ) : (
+          <p className="mt-3 text-body-4 text-muted-foreground">
+            Sign in again to use the partner app.
+          </p>
+        )}
+      </div>
+      <div className="sticky bottom-0 border-t border-border bg-card px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        {carrying ? (
+          <Button asChild size="dock">
+            <a href={`tel:${tel}`} aria-label={`Call Foodz Kitchen, ${display}`}>
+              <Phone className="size-5" aria-hidden />
+              Call Foodz Kitchen
+            </a>
+          </Button>
+        ) : (
+          <Button asChild size="dock">
+            {/* A full page load: the app starts fresh after signing in. */}
+            <a href={SIGN_IN_AGAIN}>Sign in again</a>
+          </Button>
+        )}
+      </div>
+    </section>
+  );
+}
+
+const SIGN_IN_AGAIN = '/sign-in?callbackUrl=%2Fpartner';

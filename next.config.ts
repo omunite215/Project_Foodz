@@ -50,6 +50,8 @@ const nextConfig: NextConfig = {
         '/.well-known/:path*',
       ].map((source) => ({ source, headers: lockedDownHeaders })),
       { source: '/admin/:path*', headers: adminHeaders },
+      // F11 S1.4: the ban screen is a state of this page; it is never kept by the browser.
+      { source: '/sign-in', headers: [{ key: 'Cache-Control', value: 'no-store' }] },
       // The partner app and its API (F6 B15): never indexed, never cached by the browser.
       { source: '/partner/:path*', headers: adminHeaders },
       { source: '/api/v1/partner/:path*', headers: adminHeaders },

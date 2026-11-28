@@ -72,7 +72,13 @@ export interface SharingState {
   queued: number;
   connection: 'online' | 'offline';
   pinned: Pinned;
-  suspended: 'event' | 'signedOut' | null;
+  /**
+   * F6's suspension cover, or F11's signed-out covers (7.1, 7.2): `carrying` when the session
+   * ended with food in his bag (the call to the kitchen is the only action).
+   */
+  suspended: 'event' | 'signedOut' | 'carrying' | null;
+  /** F11 7.2: the order he was carrying and the kitchen's number, for the carrying cover. */
+  endedCarrying?: { orderNumber: string; kitchenPhone: string } | null;
   /** The location sharing went to the background for a while (P10.7). */
   hiddenSince: number | null;
   /**
@@ -678,10 +684,28 @@ function takenOffline(reason: string | null, at: string | null) {
   if (text) announce(text);
 }
 
-function suspend(how: 'event' | 'signedOut') {
+function suspend(
+  how: 'event' | 'signedOut' | 'carrying',
+  carrying: SharingState['endedCarrying'] = null,
+) {
   // Location stops before anything is drawn (design 5.9).
   stopEverything();
-  set({ phase: 'offline', suspended: how, pinned: null });
+  set({ phase: 'offline', suspended: how, pinned: null, endedCarrying: carrying });
+}
+
+/**
+ * F11 7.1, 7.2 (P74, P75): the session ended (a ban, a role change, staff's sign-out
+ * everywhere). Location, the queue and the screen lock stop first; queued points are dropped,
+ * never resent. The event carries no reason, so the cover gives none.
+ */
+/** P75.1: location stops at once on delivery, before the cover that follows 3 s later. */
+export function stopLocationForSignOut() {
+  stopEverything();
+}
+
+export function onSessionEnded(carrying: { orderNumber: string; kitchenPhone: string } | null) {
+  if (get().suspended === 'event') return;
+  suspend(carrying ? 'carrying' : 'signedOut', carrying);
 }
 
 export function onAvailabilityEvent(event: PartnerAvailabilityChangedEvent) {

@@ -22,6 +22,7 @@ import {
 } from '@/server/modules/support/staff-actions';
 import { AdminPage } from '@/components/admin/admin-page';
 import { showBoardNotice } from '@/components/admin/board-notices';
+import { AccountDialog } from '@/components/users/dialogs/account-dialogs';
 import { useStaffShell } from '@/components/admin/staff-shell-context';
 import { BackLink } from '@/components/account/back-link';
 import { CustomerFeedbackSection } from '@/components/board/detail/customer-feedback';
@@ -157,6 +158,7 @@ function FullCase({ view, refetch }: { view: FullCaseView; refetch: () => Promis
   const shell = useStaffShell();
   const online = useOnline();
   const [dialog, setDialog] = useState<CaseDialogKind | null>(null);
+  const [undoBan, setUndoBan] = useState<{ userId: string; name: string } | null>(null);
   const [couponId, setCouponId] = useState<string | null>(null);
   const [race, setRace] = useState<string | null>(null);
   const [takeOver, setTakeOver] = useState<{ name: string; next: CaseDialogKind | null } | null>(
@@ -359,6 +361,7 @@ function FullCase({ view, refetch }: { view: FullCaseView; refetch: () => Promis
           setCouponId(id);
           openDialog('remove-credit', null);
         }}
+        onBan={readOnly ? null : (trigger) => openDialog('ban-customer', trigger)}
       />
       <OtherCases view={view} />
     </>
@@ -473,19 +476,41 @@ function FullCase({ view, refetch }: { view: FullCaseView; refetch: () => Promis
         view={view}
         open={dialog}
         couponId={couponId}
+        timeZone={timeZone}
         onClose={() => {
           setDialog(null);
           requestAnimationFrame(() => opener.current?.focus());
         }}
         onDone={(done) => {
           setDialog(null);
-          if (done.boardNotice) showBoardNotice(done.boardNotice);
+          const undo = done.undoBan;
+          if (done.boardNotice) {
+            showBoardNotice(
+              done.boardNotice,
+              undo ? { action: { label: 'Undo', onSelect: () => setUndoBan(undo) } } : {},
+            );
+          }
           void refetch().then(() => {
             requestAnimationFrame(() => (outcomeRef.current ?? opener.current)?.focus());
             return undefined;
           });
         }}
       />
+      {undoBan ? (
+        <AccountDialog
+          kind="undo"
+          userId={undoBan.userId}
+          name={undoBan.name}
+          initial={null}
+          timeZone={timeZone}
+          onClose={() => setUndoBan(null)}
+          onDone={(done) => {
+            setUndoBan(null);
+            showBoardNotice(done.notice);
+            void refetch();
+          }}
+        />
+      ) : null}
       <AlertDialog
         open={takeOver !== null}
         onOpenChange={(next) => {
