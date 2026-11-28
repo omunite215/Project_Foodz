@@ -283,10 +283,12 @@ export async function partnerRatingStats(ctx: DbContext, partnerId: string, tags
       (SELECT count(*)::int FROM partner_ratings WHERE partner_id = ${partnerId}::uuid) AS total,
       (SELECT coalesce(jsonb_agg(jsonb_build_object('stars', s.rating, 'count', s.c)), '[]'::jsonb)
        FROM (SELECT rating, count(*)::int AS c FROM partner_ratings
-             WHERE partner_id = ${partnerId}::uuid AND status = 'PUBLISHED' GROUP BY rating) s) AS spread,
+             WHERE partner_id = ${partnerId}::uuid AND status = 'PUBLISHED' AND NOT author_banned
+             GROUP BY rating) s) AS spread,
       (SELECT coalesce(jsonb_agg(jsonb_build_object('tag', t.tag, 'count', t.c) ORDER BY t.c DESC, t.tag), '[]'::jsonb)
        FROM (SELECT x.tag, count(*)::int AS c FROM partner_ratings r CROSS JOIN LATERAL unnest(r.tags) AS x(tag)
-             WHERE r.partner_id = ${partnerId}::uuid AND r.status = 'PUBLISHED' AND r.created_at >= ${tagsSince}::timestamp(3)
+             WHERE r.partner_id = ${partnerId}::uuid AND r.status = 'PUBLISHED' AND NOT r.author_banned
+               AND r.created_at >= ${tagsSince}::timestamp(3)
              GROUP BY x.tag) t) AS tags`;
   return rows[0] ?? { total: 0, spread: [], tags: [] };
 }

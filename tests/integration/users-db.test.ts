@@ -549,5 +549,102 @@ describe('system-only steps', () => {
       (ctx) => db(ctx).$queryRaw<unknown[]>`SELECT * FROM app_user_flags(ARRAY[${ezra.id}::uuid])`,
     );
     expect(customerSees).toEqual([]);
+
+    // S4: the demo admin reads the real banned account through the masking rule, with no link.
+    await migrator.user.update({ where: { id: sample.id }, data: { phone: '+16175550144' } });
+    const demoSees = await runAs(
+      demoAdmin.actor,
+      (ctx) =>
+        db(ctx).$queryRaw<{ other_id: string | null; other_name: string }[]>`
+        SELECT other_id::text, other_name FROM app_user_flags(ARRAY[${sample.id}::uuid])`,
+    );
+    const milaName = (await migrator.user.findUniqueOrThrow({ where: { id: mila.id } })).name;
+    expect(demoSees.length).toBeGreaterThan(0);
+    expect(demoSees.every((row) => row.other_id === null && row.other_name !== milaName)).toBe(
+      true,
+    );
+  });
+});
+
+describe('the security gate fixes (S2, S6)', () => {
+  it('refuses a role change from anyone but the table owner, with or without a context (S2)', async () => {
+    const app = new PrismaClient({
+      adapter: new PrismaPg({ connectionString: inject('databaseUrl') }),
+    });
+    try {
+      const target = await person('customer');
+      // The auth library's own writes run with no request context.
+      await expect(
+        app.$executeRaw`UPDATE users SET role = 'admin' WHERE id = ${target.id}::uuid`,
+      ).rejects.toThrow(/a role changes only through its own step/);
+      // The platform's context is refused too: role changes go through the definer functions.
+      await expect(
+        app.$transaction(async (tx) => {
+          await tx.$executeRaw`SELECT set_config('app.role', 'system', true)`;
+          await tx.$executeRaw`UPDATE users SET role = 'admin' WHERE id = ${target.id}::uuid`;
+        }),
+      ).rejects.toThrow(/a role changes only through its own step/);
+      expect((await migrator.user.findUniqueOrThrow({ where: { id: target.id } })).role).toBe(
+        'customer',
+      );
+    } finally {
+      await app.$disconnect();
+    }
+  });
+
+  it("leaves a banned author's rating out of the courier's own summary (S6, X4.1)", async () => {
+    const courier = await person('partner');
+    const partner = await migrator.deliveryPartner.create({
+      data: {
+        userId: courier.id,
+        status: 'APPROVED',
+        vehicleType: 'SCOOTER',
+        approvedAt: new Date(),
+        welcomedAt: new Date(),
+      },
+      select: { id: true },
+    });
+    const customer = await person('customer');
+    const hourAgo = new Date(Date.now() - 3_600_000);
+    for (let i = 0; i < 6; i += 1) {
+      const order = await migrator.order.create({
+        data: {
+          number: `R-${Date.now()}-${i}`,
+          userId: customer.id,
+          status: 'DELIVERED',
+          paymentMethod: 'CASH',
+          contactName: 'Priya',
+          contactPhone: '+16175550101',
+          addressText: '1 Faneuil Hall Square',
+          addressLat: 42.36,
+          addressLng: -71.05,
+          distanceKm: 1.3,
+          subtotalCents: 4800,
+          deliveryFeeCents: 264,
+          taxCents: 333,
+          totalCents: 5397,
+          deliveredAt: hourAgo,
+        },
+        select: { id: true },
+      });
+      await migrator.partnerRating.create({
+        data: {
+          userId: customer.id,
+          partnerId: partner.id,
+          orderId: order.id,
+          rating: i === 0 ? 1 : 5,
+          tags: [],
+          authorBanned: i === 0,
+          createdAt: hourAgo,
+        },
+      });
+    }
+    const summary = await runAs(
+      courier.actor,
+      (ctx) =>
+        db(ctx).$queryRaw<{ r: { count: number; average: number | null } }[]>`
+        SELECT app_my_rating_summary(app_now(), app_now() - interval '30 days') AS r`,
+    );
+    expect(summary[0]?.r).toMatchObject({ count: 5, average: 5 });
   });
 });

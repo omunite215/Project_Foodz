@@ -3,8 +3,8 @@ import { v7 as uuid } from 'uuid';
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
 import { PrismaClient } from '@/server/db/generated/client';
 import { seedCatalog } from '../../prisma/seeding';
+import { cardFingerprintHash } from '@/server/security/card-fingerprint';
 import {
-  fingerprintHash as seedHash,
   resetUserFixtures,
   SHARED_SAMPLE_FINGERPRINT,
   type UserFixturePeople,
@@ -64,6 +64,7 @@ beforeAll(async () => {
     grace: grace.partnerId,
     luis: luis.partnerId,
     robinTwoFactor: { secret: 'sealed-secret', backupCodes: 'sealed-codes' },
+    sharedFingerprintHash: cardFingerprintHash(SHARED_SAMPLE_FINGERPRINT),
   };
 });
 
@@ -115,8 +116,10 @@ describe('seed:users (§22)', () => {
       }),
     ).toEqual({ value: 800 });
 
-    // Sam and Ezra share the phone and the card; the hash is the app's.
-    expect(seedHash(SHARED_SAMPLE_FINGERPRINT)).toBe(fingerprintHash(SHARED_SAMPLE_FINGERPRINT));
+    // Sam and Ezra share the phone and the card; the hash is the app's keyed one (T15).
+    expect(fingerprintHash(SHARED_SAMPLE_FINGERPRINT)).toBe(
+      cardFingerprintHash(SHARED_SAMPLE_FINGERPRINT),
+    );
     const shared = await migrator.paymentFingerprint.count({
       where: { fingerprintHash: fingerprintHash(SHARED_SAMPLE_FINGERPRINT) },
     });

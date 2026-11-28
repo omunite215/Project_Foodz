@@ -109,6 +109,16 @@ describe('setting up two-factor sign-in (A97.4)', () => {
     const again = await account.startTwoFactorSetupAction({ password: PASSWORD });
     expect(again?.serverError).toMatchObject({ code: 'CONFLICT' });
 
+    // T17: a valid code once it is on never shows the backup codes again.
+    const later = await createOTP(secretOf(keyWords), { digits: 6 }).totp();
+    switchBrowser(priya.browser);
+    const reread = await account.confirmTwoFactorAction({ code: later });
+    expect(reread?.serverError).toMatchObject({
+      code: 'CONFLICT',
+      message: 'Two-factor sign-in is already on.',
+    });
+    expect(reread?.data).toBeUndefined();
+
     switchBrowser(priya.browser);
     const renewed = await account.newBackupCodesAction({ password: PASSWORD });
     expect(renewed.data!.backupCodes).toHaveLength(10);

@@ -105,7 +105,8 @@ export async function confirmTwoFactor(
   headers: Headers,
 ): Promise<{ backupCodes: string[] }> {
   const { code } = confirmTwoFactorInput.parse(input);
-  await facts(actor);
+  // T17: the backup codes are shown once, when it turns on; later ones need the password.
+  if ((await facts(actor)).on) throw conflict('Two-factor sign-in is already on.');
   const attempt = await takeAttempt('account.two-factor-code', `user:${actor.userId}`);
   try {
     await auth.api.verifyTOTP({ body: { code }, headers });

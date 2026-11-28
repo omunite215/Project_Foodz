@@ -1067,18 +1067,24 @@ BEGIN
 END
 $$;
 
--- A98: accounts that share a phone or a card fingerprint with an account under an active ban.
+-- A98: accounts that share a phone or a card fingerprint with an account under an active ban. The
+-- other account follows the masking rule: the demo admin reads a real person's name masked and
+-- gets no link to them.
 CREATE OR REPLACE FUNCTION app_user_flags(ids uuid[]) RETURNS TABLE (user_id uuid, kind text, other_id uuid,
   other_name text, other_banned_at timestamp(3), other_is_staff boolean)
   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
   AS $$
-    (SELECT u.id, 'shared-phone'::text, b.id, b.name, ub.starts_at, b.role NOT IN ('customer', 'partner')
+    (SELECT u.id, 'shared-phone'::text, CASE WHEN app_masks_owner(b.id) THEN NULL ELSE b.id END,
+      CASE WHEN app_masks_owner(b.id) THEN mask_name(b.name) ELSE b.name END, ub.starts_at,
+      b.role NOT IN ('customer', 'partner')
     FROM users u
     JOIN users b ON b.phone = u.phone AND b.id <> u.id
     JOIN user_bans ub ON ub.user_id = b.id AND ub.state = 'ACTIVE'
     WHERE u.id = ANY (ids) AND u.phone IS NOT NULL AND app_role() IN ('support', 'admin', 'system'))
     UNION ALL
-    (SELECT DISTINCT ON (p.user_id, q.user_id) p.user_id, 'shared-card'::text, b.id, b.name, ub.starts_at,
+    (SELECT DISTINCT ON (p.user_id, q.user_id) p.user_id, 'shared-card'::text,
+      CASE WHEN app_masks_owner(b.id) THEN NULL ELSE b.id END,
+      CASE WHEN app_masks_owner(b.id) THEN mask_name(b.name) ELSE b.name END, ub.starts_at,
       b.role NOT IN ('customer', 'partner')
     FROM payment_fingerprints p
     JOIN payment_fingerprints q ON q.fingerprint_hash = p.fingerprint_hash AND q.user_id <> p.user_id
@@ -1508,6 +1514,10 @@ CREATE OR REPLACE FUNCTION app_mark_report_banned(c uuid, ban uuid) RETURNS void
 BEGIN
   IF NOT app_is_case_staff() THEN
     RAISE EXCEPTION 'permission denied: only support and admin decide reports' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  -- The ban must be the one this case started.
+  IF NOT EXISTS (SELECT 1 FROM user_bans WHERE id = ban AND source_case_id = c) THEN
+    RAISE EXCEPTION 'the ban is not from this case' USING ERRCODE = 'check_violation';
   END IF;
   UPDATE support_decisions SET report_action = 'banned'
   WHERE case_id = c AND kind = 'courier-report' AND outcome = 'upheld' AND report_action = 'none';

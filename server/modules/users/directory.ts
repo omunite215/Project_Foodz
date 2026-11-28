@@ -537,7 +537,8 @@ export async function getUserAccount(
               { name: hit.otherName, bannedAt: hit.otherBannedAt, hiddenStaff },
               timeZone,
             ),
-            links: hiddenStaff ? [] : [{ userId: hit.otherId, words: hit.otherName }],
+            links:
+              hiddenStaff || !hit.otherId ? [] : [{ userId: hit.otherId, words: hit.otherName }],
           };
         }),
         ...loaded.other.map((hit) => ({

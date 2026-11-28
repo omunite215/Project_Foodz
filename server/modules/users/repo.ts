@@ -887,7 +887,8 @@ export function activeAdminIds(ctx: DbContext) {
 export interface FlagHit {
   userId: string;
   kind: string;
-  otherId: string;
+  /** Null when the caller may not see that account (the demo admin and a real person). */
+  otherId: string | null;
   otherName: string;
   otherBannedAt: Date | null;
   otherIsStaff: boolean;

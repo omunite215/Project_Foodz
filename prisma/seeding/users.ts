@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { v5 as uuidv5 } from 'uuid';
 import { newCreditCode } from '../../server/modules/support/credit-code';
 import { clearEarningsForOrders, type Tx } from './earnings';
@@ -38,10 +37,8 @@ export const USER_FIXTURES = {
   robin: { email: 'robin.admin@foodz.example', name: 'Robin Hayes', phone: null },
 } as const;
 
-/** The sample card both Sam and Ezra paid with; only its hash is stored, as the app does. */
+/** The sample card both Sam and Ezra paid with; only its keyed hash is stored, as the app does. */
 export const SHARED_SAMPLE_FINGERPRINT = 'fp_sample_shared';
-export const fingerprintHash = (fingerprint: string) =>
-  createHash('sha256').update(`foodz-card:${fingerprint}`).digest('hex');
 
 export interface UserFixturePeople {
   /** Foodz Admin (the seed's owner account), who banned Sam and Nora. */
@@ -53,6 +50,8 @@ export interface UserFixturePeople {
   luis: string;
   /** Robin's authenticator, encrypted the way the library stores it (A94.3 needs an active admin). */
   robinTwoFactor: { secret: string; backupCodes: string };
+  /** `SHARED_SAMPLE_FINGERPRINT` under the app's keyed hash (server/security/card-fingerprint.ts). */
+  sharedFingerprintHash: string;
 }
 
 async function ensurePerson(
@@ -281,7 +280,7 @@ export async function resetUserFixtures(tx: Tx, people: UserFixturePeople, at: D
   await tx.$executeRaw`SELECT app_recalc_partner_rating(${people.grace}::uuid)`;
 
   // Sam and Ezra share a phone and a card (A98).
-  const shared = fingerprintHash(SHARED_SAMPLE_FINGERPRINT);
+  const shared = people.sharedFingerprintHash;
   await tx.user.update({ where: { id: people.sam }, data: { phone: '+16175550188' } });
   for (const userId of [people.sam, ezra]) {
     await tx.$executeRaw`

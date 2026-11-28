@@ -1,16 +1,16 @@
 import 'server-only';
-import { createHash } from 'node:crypto';
 import { runAsSystem } from '@/server/db/context';
 import { logger } from '@/server/logger';
+import { cardFingerprintHash } from '@/server/security/card-fingerprint';
 import * as repo from './repo';
 
 /*
  * A98.2: the shared-card flag compares hashes of Stripe's card fingerprint, written only for
- * live-mode cards (test mode records nothing). The fingerprint itself is never kept.
+ * live-mode cards (test mode records nothing). Only a keyed hash is kept (T15), never the
+ * fingerprint itself.
  */
 
-export const fingerprintHash = (fingerprint: string) =>
-  createHash('sha256').update(`foodz-card:${fingerprint}`).digest('hex');
+export const fingerprintHash = (fingerprint: string) => cardFingerprintHash(fingerprint);
 
 export async function recordCardFingerprint(
   userId: string,

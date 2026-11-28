@@ -8,9 +8,10 @@ import { betterAuth } from 'better-auth';
 import { prismaAdapter } from 'better-auth/adapters/prisma';
 import { symmetricEncrypt } from 'better-auth/crypto';
 import { PrismaClient } from '../server/db/generated/client';
+import { cardFingerprintHash } from '../server/security/card-fingerprint';
 import { sampleAccountsRefusal, staffTotpSecret } from './seeding';
 import { partnerFixtureId } from './seeding/partners';
-import { resetUserFixtures, USER_FIXTURES } from './seeding/users';
+import { resetUserFixtures, SHARED_SAMPLE_FINGERPRINT, USER_FIXTURES } from './seeding/users';
 
 async function main() {
   const databaseUrl = process.env.DATABASE_MIGRATOR_URL;
@@ -82,6 +83,7 @@ async function main() {
             grace,
             luis,
             robinTwoFactor,
+            sharedFingerprintHash: cardFingerprintHash(SHARED_SAMPLE_FINGERPRINT),
           },
           at,
         ),

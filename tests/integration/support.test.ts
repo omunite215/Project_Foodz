@@ -994,6 +994,50 @@ describe('disputes, order help and couriers (M8, A75, A79)', () => {
     expect(page?.courier).toMatchObject({ userId: lena.userId, banned: true });
   });
 
+  it('marks a report banned only with the ban that case started (F11 S5)', async () => {
+    const sam = await approvedPartner(migrator, 'Sam Ortiz');
+    const order = await deliveredOrder(priya.userId, { courier: sam, minutesAgo: 60 });
+    await call(priya, () =>
+      actions.reportCourierAction({
+        orderId: order.id,
+        idempotencyKey: uuid(),
+        category: 'LATE',
+        description: 'Over an hour late.',
+        uploadIds: [],
+      }),
+    );
+    const found = await caseOf(order.id);
+    const upheld = await call(morgan, () =>
+      staffActions.decideCourierReportAction({
+        caseId: found.id,
+        caseVersion: found.version,
+        idempotencyKey: uuid(),
+        decision: 'uphold',
+        action: 'none',
+      }),
+    );
+    expect(upheld?.data?.status).toBe('UPHELD');
+    const otherBan = await migrator.userBan.findFirst({
+      where: { NOT: { sourceCaseId: found.id } },
+      select: { id: true },
+    });
+    for (const banId of [uuid(), ...(otherBan ? [otherBan.id] : [])]) {
+      await expect(
+        runAs(
+          morgan.actor,
+          (ctx) =>
+            db(ctx).$executeRaw`SELECT app_mark_report_banned(${found.id}::uuid, ${banId}::uuid)`,
+        ),
+      ).rejects.toThrow(/the ban is not from this case/);
+    }
+    expect(
+      await migrator.supportDecision.findFirstOrThrow({
+        where: { caseId: found.id },
+        select: { reportAction: true },
+      }),
+    ).toEqual({ reportAction: 'none' });
+  });
+
   it('keeps store credit unchangeable outside the decision functions (A78.3)', async () => {
     const order = await deliveredOrder(priya.userId);
     await fileFood(priya, order);
