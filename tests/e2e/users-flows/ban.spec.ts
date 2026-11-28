@@ -44,6 +44,21 @@ function rawSecret(keyWords: string): string {
   return new TextDecoder().decode(new Uint8Array(bytes));
 }
 
+test('a run stopped half way is put back first (Morgan undoes her own ban within 10 minutes)', async ({
+  page,
+}) => {
+  await signInStaff(page, STAFF.support, '/admin/users?q=second.customer');
+  await page.getByRole('link', { name: 'Priya Shah' }).filter({ visible: true }).first().click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Priya Shah' })).toBeVisible();
+  const leftover = page.getByRole('button', { name: /^Undo ban[ ,·]/ });
+  if (!(await leftover.isVisible())) return;
+  await leftover.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Undo ban', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Ban', exact: true })).toBeVisible({
+    timeout: 20_000,
+  });
+});
+
 test('Morgan bans Priya with the preview and the code, Priya reads the ban screen, Morgan undoes it', async ({
   page,
   browser,
@@ -52,16 +67,6 @@ test('Morgan bans Priya with the preview and the code, Priya reads the ban scree
   await signInStaff(page, STAFF.support, '/admin/users?q=second.customer');
   await page.getByRole('link', { name: 'Priya Shah' }).filter({ visible: true }).first().click();
   await expect(page.getByRole('heading', { level: 1, name: 'Priya Shah' })).toBeVisible();
-  // A run stopped half way left her banned: put her back first (Morgan's own ban, within 10 min).
-  const leftover = page.getByRole('button', { name: /^Undo ban, / });
-  if (await leftover.isVisible()) {
-    await leftover.click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Undo ban' }).click();
-    await expect(page.getByRole('button', { name: 'Ban', exact: true })).toBeVisible({
-      timeout: 20_000,
-    });
-  }
-
   // The ban dialog: what will happen, from the server, before anything happens (A88.2).
   await page.getByRole('button', { name: 'Ban', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Ban Priya Shah?' });
@@ -100,7 +105,7 @@ test('Morgan bans Priya with the preview and the code, Priya reads the ban scree
   await expect(page.getByText('Priya Shah is banned.').first()).toBeVisible();
   await expect(page.getByRole('heading', { level: 2, name: 'Banned' })).toBeFocused();
   await expect(page.getByText('Breaking our Terms').first()).toBeVisible();
-  const undo = page.getByRole('button', { name: /^Undo ban, / });
+  const undo = page.getByRole('button', { name: /^Undo ban · / });
   await expect(undo).toBeVisible();
   await expectAccessibleBothThemes(page);
 

@@ -144,7 +144,12 @@ test('the demo admin reads real people masked', async ({ page }) => {
   await expect(page.getByText(/^[A-Z]•••$/).first()).toBeAttached();
 });
 
-test('Sam signs in and reads the ban screen, never the word "ban"', async ({ page }) => {
+// Sign-in attempts per email are limited (F2), so the ban screen is read at the customer
+// widths (375 and 1440) and the attempts that follow it at 1440 only.
+const wide = (testInfo: TestInfo) => testInfo.project.name === 'users-1440';
+
+test('Sam signs in and reads the ban screen, never the word "ban"', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === 'users-1024', 'Customer screens: 375 and 1440.');
   await open(page, '/sign-in');
   await page.getByLabel('Email').fill(ACCOUNTS.suspended);
   await page.getByLabel('Password', { exact: true }).fill(SAMPLE_PASSWORD);
@@ -169,6 +174,7 @@ test('Sam signs in and reads the ban screen, never the word "ban"', async ({ pag
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   await expect(page).toHaveTitle('Sign in | Foodz');
   await expect(page.getByLabel('Email')).toHaveValue('');
+  if (!wide(testInfo)) return;
 
   // D15: "Sign in with another account" brings back an empty form.
   await page.getByLabel('Email').fill(ACCOUNTS.suspended);
@@ -179,7 +185,10 @@ test('Sam signs in and reads the ban screen, never the word "ban"', async ({ pag
   await expect(page.getByLabel('Email')).toBeFocused();
 });
 
-test('a wrong password on a suspended account reads like any wrong password', async ({ page }) => {
+test('a wrong password on a suspended account reads like any wrong password', async ({
+  page,
+}, testInfo) => {
+  test.skip(!wide(testInfo), 'One attempt is enough; attempts per email are limited.');
   await open(page, '/sign-in');
   await page.getByLabel('Email').fill(ACCOUNTS.suspended);
   await page.getByLabel('Password', { exact: true }).fill('not-the-password-123');

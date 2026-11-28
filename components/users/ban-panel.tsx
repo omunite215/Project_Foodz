@@ -398,7 +398,6 @@ export function UndoStrip({
         variant="outline"
         size="kitchen"
         className="bg-white"
-        aria-label={`Undo ban, ${left.spoken}`}
         onClick={(event) => onUndo(event.currentTarget)}
       >
         Undo ban · {left.words}
