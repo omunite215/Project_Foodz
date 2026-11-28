@@ -10,6 +10,13 @@ import {
   SearchX,
   ShoppingBag,
   TriangleAlert,
+  Banknote,
+  Clock,
+  MessageCircleWarning,
+  PackageOpen,
+  PackageX,
+  ShieldAlert,
+  Wrench,
 } from 'lucide-react';
 import { type ReactNode, type Ref, useEffect, useRef, useState } from 'react';
 import type { PartnerDeliveryF8, ProblemKind } from '@/server/modules/tracking/schema';
@@ -185,14 +192,14 @@ const PROBLEM_ICONS: Record<Exclude<ProblemKind, 'no-answer'>, LucideIcon> = {
   refused: Ban,
   'cant-finish': TriangleAlert,
   other: CircleHelp,
-  accident: TriangleAlert,
-  unsafe: TriangleAlert,
-  vehicle: TriangleAlert,
-  'customer-rude': TriangleAlert,
-  'cash-not-paid': TriangleAlert,
-  'food-not-ready': TriangleAlert,
-  'food-damaged': TriangleAlert,
-  'items-missing': TriangleAlert,
+  accident: ShieldAlert,
+  unsafe: ShieldAlert,
+  vehicle: Wrench,
+  'customer-rude': MessageCircleWarning,
+  'cash-not-paid': Banknote,
+  'food-not-ready': Clock,
+  'food-damaged': PackageOpen,
+  'items-missing': PackageX,
 };
 
 export function ProblemOutcome({ delivery }: { delivery: PartnerDeliveryF8 }) {
@@ -216,6 +223,23 @@ export function ProblemOutcome({ delivery }: { delivery: PartnerDeliveryF8 }) {
         <div className="grid gap-2">
           {words.callCustomer && phone ? (
             <CallCustomerLink firstName={first} phone={phone} />
+          ) : null}
+          {words.call911 ? (
+            <Button
+              asChild
+              size="kitchen"
+              variant={kind === 'accident' || kind === 'unsafe' ? 'default' : 'outline'}
+              className={
+                kind === 'accident' || kind === 'unsafe'
+                  ? 'w-full bg-destructive-hover text-white hover:bg-destructive-hover dark:bg-destructive dark:text-destructive-foreground'
+                  : 'w-full bg-card text-strong'
+              }
+            >
+              <a href="tel:911">
+                <Phone className="size-5" aria-hidden />
+                Call 911
+              </a>
+            </Button>
           ) : null}
           <CallKitchenLink
             phone={delivery.kitchen.phone}

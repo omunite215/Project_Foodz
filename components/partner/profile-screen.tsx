@@ -1,5 +1,6 @@
 'use client';
 
+import { ProfileSupportRows } from './support/reports-screens';
 import {
   ChevronRight,
   FileText,
@@ -267,6 +268,7 @@ export function ProfileScreen({
               </span>
               <ChevronRight className="size-5 shrink-0 text-muted-foreground" aria-hidden />
             </Link>
+            <ProfileSupportRows />
             <Link href="/account/security" className={rowClass}>
               <Settings className="size-5 text-muted-foreground" aria-hidden />
               <span className="flex-1">Account settings</span>
