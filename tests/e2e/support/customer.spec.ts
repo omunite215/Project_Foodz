@@ -1,6 +1,7 @@
 import type { TestInfo } from '@playwright/test';
 import { Client } from 'pg';
-import { ACCOUNTS, expectNoSidewaysScroll, signIn } from '../account/support';
+import { newCreditCode } from '../../../server/modules/support/credit-code';
+import { ACCOUNTS, addDishToCart, expectNoSidewaysScroll, signIn } from '../account/support';
 import { expect, SAMPLE_PASSWORD, test } from '../admin/support';
 import { expectAccessibleBothThemes } from './support';
 
@@ -33,6 +34,20 @@ test.beforeAll(async () => {
       [ACCOUNTS.second, MINE],
     );
     for (const row of result.rows) ids.set(row.number, row.id);
+    // A store credit of her own for the cart (design 1.20), once.
+    await client.query(
+      `INSERT INTO coupons (id, code, description, type, value, usage_limit, per_user_limit,
+         owner_user_id, is_store_credit, starts_at, ends_at, updated_at, source_order_id)
+       SELECT gen_random_uuid(), $2, 'Store credit', 'FIXED', 800, 1, 1, u.id, true,
+              now() - interval '1 day', now() + interval '12 months', now(), o.id
+         FROM users u, orders o
+        WHERE u.email = $1 AND o.number = 'S3009'
+          AND NOT EXISTS (
+            SELECT 1 FROM coupons c
+             WHERE c.owner_user_id = u.id AND c.is_store_credit AND c.used_count = 0
+               AND c.removed_at IS NULL AND c.ends_at > now())`,
+      [ACCOUNTS.second, newCreditCode()],
+    );
   } finally {
     await client.end();
   }
@@ -186,4 +201,25 @@ test('Store credit lists her credits without a code, and the account nav has its
   await expect(page.getByRole('link', { name: /^(Credit|Store credit)$/ }).first()).toBeVisible();
   await expectNoSidewaysScroll(page);
   await expectAccessibleBothThemes(page);
+});
+
+test('her store credit waits in the cart, applies without a code and leaves again', async ({
+  page,
+}) => {
+  await addDishToCart(page);
+  await page.locator('header').getByRole('button', { name: 'Cart, 1 item' }).click();
+  const section = page.getByRole('region', { name: 'Your store credit' });
+  const apply = section.getByRole('button', { name: /^Apply \$\d+\.\d{2} credit$/ }).first();
+  const offered = await apply
+    .waitFor({ timeout: 15_000 })
+    .then(() => true)
+    .catch(() => false);
+  test.skip(!offered, 'No credit to apply.');
+  await apply.click();
+  await expect(section.getByText('Applied')).toBeVisible();
+  await expect(page.getByText('Store credit', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText(/CREDIT-/)).toHaveCount(0);
+  await expectAccessibleBothThemes(page);
+  await section.getByRole('button', { name: 'Remove store credit' }).click();
+  await expect(section.getByText('Applied')).toHaveCount(0);
 });

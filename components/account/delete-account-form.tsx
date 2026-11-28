@@ -1,5 +1,6 @@
 'use client';
 
+import { useQuery } from '@tanstack/react-query';
 import { revalidateLogic, useForm, useStore } from '@tanstack/react-form';
 import { Trash2 } from 'lucide-react';
 import Link from 'next/link';
@@ -8,6 +9,7 @@ import { z } from 'zod';
 import { deleteAccountAction } from '@/server/modules/account/actions';
 import { blurField, FieldShell, visibleError } from '@/components/forms/field-shell';
 import { FormAlert } from '@/components/forms/form-alert';
+import { deletionWarningsAction } from '@/server/modules/support/actions';
 import { focusFirstInvalid, focusThenAnnounce, submitChecked } from '@/components/forms/feedback';
 import { GoogleButton } from '@/components/forms/google-button';
 import { PasswordInput } from '@/components/forms/password-input';
@@ -51,6 +53,15 @@ export function DeleteAccountForm({ needsConfirm }: { needsConfirm: boolean }) {
 }
 
 function DeleteForm({ needsConfirm, methods }: { needsConfirm: boolean; methods: Method[] }) {
+  // F10 (design 1.21, S8.8): her store credit and open request go with the account.
+  const warnings = useQuery({
+    queryKey: ['deletion-warnings'],
+    queryFn: async () => {
+      const outcome = await callAction(() => deletionWarningsAction({}));
+      return outcome.ok ? outcome.data.words : null;
+    },
+  });
+  const deletionWarning = warnings.data ?? null;
   const id = useId();
   const passwordId = `${id}-password`;
   const reasonId = `${id}-reason`;
@@ -134,6 +145,11 @@ function DeleteForm({ needsConfirm, methods }: { needsConfirm: boolean; methods:
         void submitChecked(form);
       }}
     >
+      {deletionWarning ? (
+        <FormAlert variant="warning" className="mb-6">
+          {deletionWarning}
+        </FormAlert>
+      ) : null}
       {failure && failure.code !== 'INVALID_INPUT' ? (
         <FormAlert
           id={reasonId}

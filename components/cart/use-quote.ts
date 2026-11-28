@@ -28,6 +28,8 @@ import { retryQuote } from '@/lib/quote-retry';
 export interface QuoteRequest {
   lines: QuoteLineInput[];
   code?: string;
+  /** F10 (S5.2): one of her store credits, by id; never with `code`. */
+  creditId?: string;
   delivery: DeliveryTargetInput;
   /** Checkout only (F4 B14): the tip choice and the payment method. The cart sends neither. */
   tip?: TipChoice;
@@ -50,6 +52,7 @@ export const requestKey = (request: QuoteRequest) =>
     lines: request.lines,
     delivery: request.delivery,
     ...(request.code ? { code: request.code } : {}),
+    ...(request.creditId ? { creditId: request.creditId } : {}),
     ...(request.tip ? { tip: request.tip } : {}),
     ...(request.method ? { method: request.method } : {}),
   });
@@ -63,6 +66,7 @@ export function fetchQuote(request: QuoteRequest): Promise<ActionOutcome<Quote>>
         lines: request.lines,
         delivery: request.delivery,
         ...(request.code ? { code: request.code } : {}),
+        ...(request.creditId ? { creditId: request.creditId } : {}),
         ...(request.tip ? { tip: request.tip } : {}),
         ...(request.method ? { method: request.method } : {}),
       }),
