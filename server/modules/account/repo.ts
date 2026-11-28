@@ -52,6 +52,12 @@ export function findUserIdByEmail(ctx: DbContext, email: string) {
   return db(ctx).user.findUnique({ where: { email }, select: { id: true } });
 }
 
+/** F11: whether the account with this email is under an active ban. */
+export async function isEmailBanned(ctx: DbContext, email: string): Promise<boolean> {
+  const user = await db(ctx).user.findUnique({ where: { email }, select: { banned: true } });
+  return user?.banned === true;
+}
+
 export function findUserRoleById(ctx: DbContext, id: string) {
   return db(ctx).user.findUnique({ where: { id }, select: { role: true } });
 }

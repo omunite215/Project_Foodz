@@ -281,6 +281,56 @@ const POLICIES = {
     duration: 3600,
     message: "You've reinstated 20 partners this hour. Try again in {wait}.",
   },
+  // F11 (Y5). The 21st ban in an hour is stopped in the database, which holds when this is down.
+  'user.read': { points: 120, duration: 60 },
+  'user.search': {
+    points: 300,
+    duration: 3600,
+    message: "You've searched a lot this hour. Try again in {wait}.",
+  },
+  'user.ban': {
+    points: 60,
+    duration: 3600,
+    message: "You've banned a lot of accounts this hour. Ask an admin to take over.",
+  },
+  'user.undo': {
+    points: 30,
+    duration: 3600,
+    message: "You've undone a lot of bans this hour. Try again in {wait}.",
+  },
+  'user.unban': {
+    points: 30,
+    duration: 3600,
+    message: "You've lifted a lot of bans this hour. Try again in {wait}.",
+  },
+  'user.ban-change': {
+    points: 30,
+    duration: 3600,
+    message: "You've changed a lot of bans this hour. Try again in {wait}.",
+  },
+  'user.sign-out-all': {
+    points: 30,
+    duration: 3600,
+    message: "You've signed out a lot of accounts this hour. Try again in {wait}.",
+  },
+  'user.role-change': {
+    points: 10,
+    duration: 3600,
+    message: "You've changed a lot of roles this hour. Try again in {wait}.",
+  },
+  'auth.ban-screen': { points: 10, duration: 60 },
+  'account.two-factor-password': {
+    points: 5,
+    duration: 300,
+    blockDuration: 300,
+    message: 'Too many attempts. Try again in 5 minutes.',
+  },
+  'account.two-factor-code': {
+    points: 5,
+    duration: 900,
+    blockDuration: 900,
+    message: 'Too many wrong codes. Try again in 15 minutes.',
+  },
   // Dispatch (F7 B8). Partner routes per account; practice offers per session.
   'partner.offer-answer': { points: 30, duration: 60 },
   'partner.offer-current': { points: 30, duration: 60 },

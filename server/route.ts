@@ -4,6 +4,7 @@ import { isStaff, type Permission } from '@/server/auth/roles';
 import { getActor, getSession, requirePermission, type UserActor } from '@/server/auth/session';
 import { AppError, forbidden, unauthenticated } from '@/server/errors';
 import { logger } from '@/server/logger';
+import { PENDING_BAN_ROUTES } from '@/server/modules/users/rules';
 import { enforceRateLimit, type RateLimitPolicy } from '@/server/security/rate-limit';
 import { isSameOrigin } from '@/server/security/origin';
 
@@ -91,6 +92,8 @@ async function readBody(request: Request): Promise<unknown> {
   }
 }
 
+const PARTNER_UNAVAILABLE = "You can't do that right now. Call Foodz Kitchen if you need help.";
+
 export function partnerRoute<T>(options: {
   name: string;
   rateLimit: RateLimitPolicy;
@@ -105,6 +108,10 @@ export function partnerRoute<T>(options: {
       const actor = await getActor();
       if (actor.kind !== 'user') throw unauthenticated();
       if (isStaff(actor.role)) throw STAFF_REFUSAL();
+      // F11 K3.1: a ban waiting for this courier's delivery leaves him only that delivery.
+      if (actor.pendingBan && !PENDING_BAN_ROUTES.has(options.name)) {
+        throw new AppError('PARTNER_UNAVAILABLE', PARTNER_UNAVAILABLE, 403);
+      }
       const session = await getSession();
       const sessionId = session && session.user.id === actor.userId ? session.session.id : null;
       await enforceRateLimit(

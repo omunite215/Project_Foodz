@@ -30,6 +30,10 @@ export const accountEmailSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('password-changed'), to: z.email(), name: z.string().optional() }),
   z.object({ kind: z.literal('account-exists'), to: z.email() }),
   z.object({ kind: z.literal('account-deleted'), to: z.email(), name: z.string().optional() }),
+  /** F11 S4.1: a sign-up with the address of a suspended account. */
+  z.object({ kind: z.literal('account-exists-suspended'), to: z.email() }),
+  /** F11 S4.2: a reset asked for a suspended account; it carries no link. */
+  z.object({ kind: z.literal('reset-refused-suspended'), to: z.email() }),
 ]);
 
 export type AccountEmail = z.infer<typeof accountEmailSchema>;
@@ -118,6 +122,27 @@ export function renderAccountEmail(message: AccountEmail): Email {
             `Forgot your password? ${siteUrl('/forgot-password')}`,
             "If it wasn't you, you don't need to do anything. Your account is safe.",
           ],
+        }),
+      };
+    case 'account-exists-suspended':
+      return {
+        to: message.to,
+        subject: 'Someone tried to create a Foodz account',
+        ...noticeEmail({
+          heading: 'Someone tried to create a Foodz account',
+          message:
+            "Someone tried to create a Foodz account with this address. The account for this address is suspended, so a new one can't be made with it.",
+          footer: [`If you think this is a mistake, contact us: ${siteUrl('/contact')}`],
+        }),
+      };
+    case 'reset-refused-suspended':
+      return {
+        to: message.to,
+        subject: 'About your Foodz password',
+        ...noticeEmail({
+          heading: 'About your Foodz password',
+          message: "Your Foodz account is suspended, so its password can't be reset right now.",
+          footer: [`If you think this is a mistake, contact us: ${siteUrl('/contact')}`],
         }),
       };
     default:

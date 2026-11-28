@@ -1580,6 +1580,8 @@ BEGIN
       app_user_search(jsonb), app_user_flags(uuid[]), app_flagged_user_ids(text), app_ban_bring_back(uuid, uuid, jsonb),
       app_mark_report_banned(uuid, uuid)
       TO foodz_app;
+    -- F10's pure status check, which the account directory and its queries call.
+    GRANT EXECUTE ON FUNCTION app_case_is_closed(text) TO foodz_app;
     REVOKE ALL ON "user_bans", "user_ban_orders", "user_ban_effects", "user_account_events", "payment_fingerprints",
       user_account_directory, user_ban_directory, user_ban_effect_directory, user_account_event_directory FROM foodz_app;
     GRANT SELECT ON "user_bans", "user_ban_orders", "user_ban_effects", "user_account_events",

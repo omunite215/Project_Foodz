@@ -77,6 +77,18 @@ export const BAN_PRESETS = {
   terms: 'Breaking our Terms',
 } as const;
 export type BanPreset = keyof typeof BAN_PRESETS;
+export const BAN_PRESET_KEYS = [
+  'abusive',
+  'refund-misuse',
+  'payment-fraud',
+  'unsafe',
+  'terms',
+] as const satisfies readonly BanPreset[];
+
+export const isEffectKind = (value: string): value is BanEffectKind =>
+  (BAN_EFFECT_KINDS as readonly string[]).includes(value);
+export const isHistoryKind = (value: string): value is HistoryKind =>
+  (HISTORY_KINDS as readonly string[]).includes(value);
 
 export const STAFF_ROLE_CHOICES = [
   'customer',
@@ -147,6 +159,11 @@ export const banUserInput = z
     startAfterDelivery: z.boolean().optional(),
     source: z.object({ caseId: z.uuid() }).strict().optional(),
     from: z.enum(['account', 'list']).default('account'),
+    /** The orders the preview showed, so a refusal can say what changed (A88.2). */
+    seen: z
+      .array(z.object({ orderId: z.uuid(), status: z.string().max(20) }).strict())
+      .max(30)
+      .default([]),
     stepUp: stepUpInput.optional(),
   })
   .strict();
@@ -229,17 +246,17 @@ const many = <T extends readonly [string, ...string[]]>(values: T) =>
 
 export const usersQueryInput = z
   .object({
-    tab: z.enum(USER_TABS).catch('all'),
-    q: z.string().catch('').transform(searchTerm),
-    role: many(ROLE_FILTERS).catch([]),
-    status: z.enum(STATUS_FILTERS).catch('any'),
-    flag: many(USER_FLAGS).catch([]),
+    tab: z.enum(USER_TABS).default('all').catch('all'),
+    q: z.string().default('').catch('').transform(searchTerm),
+    role: many(ROLE_FILTERS).default([]).catch([]),
+    status: z.enum(STATUS_FILTERS).default('any').catch('any'),
+    flag: many(USER_FLAGS).default([]).catch([]),
     joinedFrom: isoDate.optional().catch(undefined),
     joinedTo: isoDate.optional().catch(undefined),
-    seen: z.enum(['any', 'active-7d', 'idle-90d']).catch('any'),
-    sort: z.enum(USER_SORTS).catch('joined'),
-    dir: z.enum(['asc', 'desc']).catch('desc'),
-    page: z.coerce.number().int().min(1).max(1000).catch(1),
+    seen: z.enum(['any', 'active-7d', 'idle-90d']).default('any').catch('any'),
+    sort: z.enum(USER_SORTS).default('joined').catch('joined'),
+    dir: z.enum(['asc', 'desc']).default('desc').catch('desc'),
+    page: z.coerce.number().int().min(1).max(1000).default(1).catch(1),
   })
   .strict();
 export type UsersQuery = z.output<typeof usersQueryInput>;
@@ -497,13 +514,14 @@ export interface BanPreview {
   orders: {
     orderId: string;
     number: string;
+    status: string;
     headWords: string;
     choices: ('cancel' | 'finish')[];
     cancelWords: string;
     finishWords: string;
     isNew: boolean;
   }[];
-  unpaid: { orderId: string; number: string; words: string }[];
+  unpaid: { orderId: string; number: string; status: string; words: string }[];
   carrying: {
     deliveryId: string;
     orderId: string;

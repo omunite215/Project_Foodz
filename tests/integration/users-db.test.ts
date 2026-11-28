@@ -464,17 +464,17 @@ describe('the admin rule (A94.3)', () => {
   });
 });
 
+const change = (actor: Actor, target: string, from: string, to: string, version: number) =>
+  call(
+    actor,
+    (ctx) =>
+      db(ctx).$queryRaw`SELECT app_change_role(${target}::uuid, ${from}, ${to}, ${version}) AS r`,
+  );
+
 describe('role changes (A97)', () => {
   it('changes a role through its own step, ends sessions, and refuses the listed cases', async () => {
     const priya = await person('customer');
     await session(priya.id);
-    const change = (actor: Actor, target: string, from: string, to: string, version: number) =>
-      call(
-        actor,
-        (ctx) =>
-          db(ctx)
-            .$queryRaw`SELECT app_change_role(${target}::uuid, ${from}, ${to}, ${version}) AS r`,
-      );
     expect((await change(morgan.actor, priya.id, 'customer', 'support', 0)).outcome).toBe(
       'not-allowed',
     );
@@ -502,13 +502,11 @@ describe('role changes (A97)', () => {
 });
 
 describe('system-only steps', () => {
-  it.each([
-    [
-      'app_ban_screen',
-      (ctx: never) => db(ctx).$queryRaw`SELECT app_ban_screen(gen_random_uuid()) AS r`,
-    ],
-  ])('%s answers nothing to staff', async (_name, query) => {
-    const rows = (await runAs(daniel.actor, query as never)) as { r: unknown }[];
+  it('app_ban_screen answers nothing to staff', async () => {
+    const rows = await runAs(
+      daniel.actor,
+      (ctx) => db(ctx).$queryRaw<{ r: unknown }[]>`SELECT app_ban_screen(gen_random_uuid()) AS r`,
+    );
     expect(rows[0]?.r).toBeNull();
   });
 

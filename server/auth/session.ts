@@ -1,8 +1,10 @@
 import 'server-only';
 import { headers } from 'next/headers';
+import { after } from 'next/server';
 import { cache } from 'react';
 import type { Actor } from '@/server/db/context';
 import { demoReadOnly, forbidden, twoFactorRequired, unauthenticated } from '@/server/errors';
+import { noteLastSeen, partnerBanWaits } from '@/server/modules/users/presence';
 import { auth } from './index';
 import { can, isRole, isStaff, type Permission } from './roles';
 import { staffSessionOver } from './staff-session';
@@ -18,7 +20,17 @@ export const getActor = cache(async (): Promise<Actor> => {
   const role = isRole(session.user.role) ? session.user.role : 'customer';
   // A staff session ends 12 hours after sign-in (F5 U11), even if its row says later.
   if (staffSessionOver(role, session.session.createdAt)) return { kind: 'anonymous' };
-  return { kind: 'user', userId: session.user.id, role, isDemo: Boolean(session.user.isDemo) };
+  const isDemo = Boolean(session.user.isDemo);
+  if (!isDemo) {
+    try {
+      after(() => noteLastSeen(session.user.id));
+    } catch {
+      // Outside a request (scripts, tests) last seen is simply not written.
+    }
+  }
+  // F11 K3.1: only a partner can have a ban waiting for his delivery.
+  const pendingBan = role === 'partner' && (await partnerBanWaits(session.user.id));
+  return { kind: 'user', userId: session.user.id, role, isDemo, ...(pendingBan && { pendingBan }) };
 });
 
 export async function requireUser(): Promise<UserActor> {

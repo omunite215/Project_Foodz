@@ -1,7 +1,14 @@
 import type { Role } from '@/server/auth/roles';
 
 export type Actor =
-  | { kind: 'user'; userId: string; role: Role; isDemo: boolean }
+  | {
+      kind: 'user';
+      userId: string;
+      role: Role;
+      isDemo: boolean;
+      /** F11 K3.1: a courier whose ban waits for his delivery to end reaches only that delivery. */
+      pendingBan?: boolean;
+    }
   | { kind: 'anonymous' }
   | { kind: 'system'; reason: string };
 

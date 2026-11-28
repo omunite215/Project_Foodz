@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { parsePhone } from '@/lib/phone';
 import type { Role } from '@/server/auth/roles';
 import { isDeployedProduction } from '@/server/deployment';
-import type { Env } from '@/server/env';
+type Env = Record<string, string | undefined>;
 import type { BanDuration, RoleChoice, RoleKind, StatusKind } from './schema';
 
 /*
@@ -501,12 +501,15 @@ export function planEffects(
 /** The partner routes a courier keeps while his ban waits for his delivery to end. */
 export const PENDING_BAN_ROUTES: ReadonlySet<string> = new Set([
   'partner.me',
-  'partner.delivery.current',
-  'partner.delivery.step',
-  'partner.delivery.hand-over',
-  'partner.delivery.problem',
+  'partner.deliveries.current',
+  'partner.deliveries.picked-up',
+  'partner.deliveries.hand-over',
+  'partner.deliveries.no-answer-report',
+  'partner.deliveries.problem',
+  'partner.reports-send',
   'partner.locations',
   'partner.offers.current',
+  'partner.notices',
 ]);
 
 // ------------------------------------------------------------------ last seen (U22)
