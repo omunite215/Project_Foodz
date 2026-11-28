@@ -394,4 +394,14 @@ describe('emails (design 8, X7.3)', () => {
       expect(text).not.toMatch(/Morgan|Diaz|note/i);
     }
   });
+
+  it('tells staff whose role changed to sign in again, without the role or the admin (Q12)', () => {
+    const mail = accountEmail({ ...base, kind: 'staff-role-changed' });
+    expect(mail.subject).toBe('Your Foodz staff role has changed');
+    expect(mail.paragraphs).toEqual([
+      'Your staff role on Foodz has changed, so you were signed out on every device.',
+      'Sign in again to use your staff tools. Your two-factor sign-in stays as it is.',
+    ]);
+    expect(mail.action).toEqual({ label: 'Sign in', path: '/sign-in' });
+  });
 });

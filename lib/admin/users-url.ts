@@ -100,24 +100,24 @@ export function activeFilterCount(query: UsersQuery): number {
 
 export const hasFilters = (query: UsersQuery) => activeFilterCount(query) > 0;
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A staff address built from a server id: anything but a uuid falls back to the list. */
+function idHref(base: string, id: string, fallback: Route, query = ''): Route {
+  if (!UUID.test(id)) return fallback;
+  const href = `${base}/${id}${query}`;
+  return isSitePath(href) ? href : fallback;
+}
+
 /** One account's page; History is `?view=history` (design 2.1). */
-export function accountHref(userId: string, view: 'overview' | 'history' = 'overview'): Route {
-  const href = `/admin/users/${userId}${view === 'history' ? '?view=history' : ''}`;
-  return isSitePath(href) ? href : USERS_PATH;
-}
+export const accountHref = (userId: string, view: 'overview' | 'history' = 'overview'): Route =>
+  idHref('/admin/users', userId, USERS_PATH, view === 'history' ? '?view=history' : '');
 
-/** A staff link to an order's detail or a case, built from a server id only. */
-export function orderHref(orderId: string): Route {
-  const href = `/admin/orders/${orderId}`;
-  return isSitePath(href) ? href : '/admin/orders';
-}
+export const orderHref = (orderId: string): Route =>
+  idHref('/admin/orders', orderId, '/admin/orders');
 
-export function caseHref(caseId: string): Route {
-  const href = `/admin/support/${caseId}`;
-  return isSitePath(href) ? href : '/admin/support';
-}
+export const caseHref = (caseId: string): Route =>
+  idHref('/admin/support', caseId, '/admin/support');
 
-export function partnerHref(partnerId: string): Route {
-  const href = `/admin/partners/${partnerId}`;
-  return isSitePath(href) ? href : '/admin/partners';
-}
+export const partnerHref = (partnerId: string): Route =>
+  idHref('/admin/partners', partnerId, '/admin/partners');

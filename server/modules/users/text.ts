@@ -666,9 +666,13 @@ export function accountEmail(facts: AccountEmailFacts): AccountEmailWords {
         action: { label: 'Sign in', path: '/sign-in' },
       };
     default:
+      // Staff to staff (Q12, design 8): no role names, no admin's name.
       return {
-        subject: 'Your Foodz staff access has changed',
-        paragraphs: ['Sign in again to use your staff tools.'],
+        subject: 'Your Foodz staff role has changed',
+        paragraphs: [
+          'Your staff role on Foodz has changed, so you were signed out on every device.',
+          'Sign in again to use your staff tools. Your two-factor sign-in stays as it is.',
+        ],
         action: { label: 'Sign in', path: '/sign-in' },
       };
   }
