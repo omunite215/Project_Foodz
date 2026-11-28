@@ -81,7 +81,9 @@ test('flags, lines and the courier history read as words, never codes (U11, 3.13
 
   await page.goto(caseUrl(503));
   await expect(
-    page.locator('section[aria-labelledby="case-request"]').getByText('Never arrived'),
+    page
+      .locator('section[aria-labelledby="case-request"]')
+      .getByText('Never arrived', { exact: true }),
   ).toBeVisible();
   await expect(page.getByText('never-arrived')).toHaveCount(0);
 

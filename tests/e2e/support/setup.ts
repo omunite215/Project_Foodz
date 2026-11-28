@@ -13,9 +13,15 @@ import { ACCOUNTS } from '../account/support';
  * The sample customer's F10 limits start fresh too (10 requests a day, S8.3): earlier runs on the
  * same day would otherwise use them up, and a rerun would fail on "You've sent a lot of requests
  * today". Only her own keys go.
+ *
+ * An urgent case left open by an earlier session (a courier's accident report sent by hand) would
+ * put the urgent banner on every staff page the specs scan; it stops being urgent here. The
+ * fixtures' own cases are left as the seed made them.
  */
 
 const LIMITS = ['help.request', 'help.message', 'report.courier', 'upload.support-photo'];
+/** The seed's own cases (prisma/seeding/support.ts `CASE_NUMBERS`). */
+const CASE_NUMBERS = [501, 502, 503, 504, 505, 506, 507, 510, 511, 520, 521];
 
 test('the support fixtures are in place', async () => {
   execSync('npm run seed:support', { stdio: 'ignore', env: process.env, timeout: 150_000 });
@@ -31,6 +37,11 @@ test('the support fixtures are in place', async () => {
       [ACCOUNTS.second],
     );
     userId = found.rows[0]?.id;
+    await client.query(
+      `UPDATE support_cases SET urgent = false
+        WHERE urgent AND status IN ('SENT', 'IN_REVIEW') AND number <> ALL($1::bigint[])`,
+      [CASE_NUMBERS],
+    );
   } finally {
     await client.end();
   }

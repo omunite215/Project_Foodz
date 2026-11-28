@@ -258,7 +258,7 @@ test('a question and a decision reach her open help page at once, read there onc
     timeout: 2_500,
   });
   // The question shows once, in the thread (P4).
-  await expect(her.getByText('Was the lid on the kimchi tub?')).toHaveCount(1);
+  await expect(her.locator('#request').getByText('Was the lid on the kimchi tub?')).toHaveCount(1);
   const notice = her.getByRole('button', { name: 'Dismiss notice about order S3005' });
   await her.waitForTimeout(1_500);
   await expect(notice).toHaveCount(0);
