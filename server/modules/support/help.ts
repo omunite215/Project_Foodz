@@ -47,12 +47,12 @@ import {
   type CaseStatus,
 } from './schema';
 import {
-  CASH_CREDIT_WORDS,
   CATEGORY_WORDS,
   DISPUTE_WORDS,
   KITCHEN_CLOSED_WORDS,
   LATE_LINE,
   NEVER_ARRIVED_LINE,
+  NEVER_ARRIVED_SMALL_WORDS,
   QUOTE_SMALL_WORDS,
   REJECT_WORDS,
   REMOVED_REASON_WORDS,
@@ -65,6 +65,7 @@ import {
   onTimeWords,
   orderHelpWords,
   quoteTotalWords,
+  quoteWhereWords,
   requestCardWords,
   whereWords,
   windowWords,
@@ -226,9 +227,10 @@ function quoteOf(lines: QuotedLine[], figures: Figures, input: ParsedQuote): Hel
   const totalCents = Math.min(asked, figures.refundableCents);
   const paidCourier = input.kind === 'never-arrived' ? input.paidCourier : undefined;
   return {
+    // 1.9: the label without the figure, which sits beside it.
     lines: lines.map((line) => ({
       orderItemId: line.orderItemId,
-      words: `${line.words} · ${formatPrice(line.figureCents)}`,
+      words: line.words,
       cents: line.figureCents,
     })),
     totalCents,
@@ -239,11 +241,11 @@ function quoteOf(lines: QuotedLine[], figures: Figures, input: ParsedQuote): Hel
       figures.cardWords,
       paidCourier,
     ),
-    whereWords:
-      figures.route === 'credit' || figures.route === 'demo'
-        ? `${whereWords(figures.route, null)}. ${CASH_CREDIT_WORDS}`
-        : whereWords(figures.route, figures.cardWords),
-    smallWords: QUOTE_SMALL_WORDS,
+    whereWords: quoteWhereWords(input.kind, figures.route, figures.cardWords),
+    smallWords:
+      input.kind === 'never-arrived' && !(figures.route === 'credit' && paidCourier === false)
+        ? NEVER_ARRIVED_SMALL_WORDS
+        : QUOTE_SMALL_WORDS,
   };
 }
 
@@ -1209,7 +1211,7 @@ export async function listMyCredits(actor: UserActor, now = new Date()): Promise
       });
     }
   }
-  available.sort((a, b) => b.cents - a.cents);
+  // Newest first, as read (S5.1); the cart lists its own, biggest first.
   return {
     availableCents: available
       .filter((credit) => !credit.hold)

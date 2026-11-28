@@ -490,9 +490,13 @@ export function RequestCard({
           >
             {card.headingWords}
           </h2>
-          <p className="mt-1 text-body-4 whitespace-pre-wrap text-neutral-2 [overflow-wrap:anywhere]">
-            {card.lineWords}
-          </p>
+          {/* A question is read in the thread below, once (P4). */}
+          {card.state === 'needsInfo' &&
+          card.messages.some((message) => message.isQuestion) ? null : (
+            <p className="mt-1 text-body-4 whitespace-pre-wrap text-neutral-2 [overflow-wrap:anywhere]">
+              {card.lineWords}
+            </p>
+          )}
         </div>
       </div>
       <Outcome card={card} context={context} />
@@ -615,9 +619,12 @@ export function RequestSummaryCard({ card, orderId }: { card: RequestCardDTO; or
           <h2 id="req-sum-title" className="text-body-2 font-semibold text-neutral-1">
             {card.headingWords}
           </h2>
-          <p className="mt-1 text-body-4 text-neutral-2 [overflow-wrap:anywhere]">
-            {card.lineWords}
-          </p>
+          {/* A question shows once, as the quote below (P4). */}
+          {question?.text ? null : (
+            <p className="mt-1 text-body-4 text-neutral-2 [overflow-wrap:anywhere]">
+              {card.lineWords}
+            </p>
+          )}
         </div>
       </div>
       {what ? (

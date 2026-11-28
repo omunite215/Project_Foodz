@@ -173,20 +173,30 @@ function useSend(send: (withPhotos: boolean) => Promise<string | null>, pendingP
   };
 }
 
-function useProblems() {
+/**
+ * The form's problems, shown on send. With `live`, they follow her changes after the first send
+ * (F2's pattern), so a fixed field's error goes at once instead of at the next send.
+ */
+function useProblems(live?: () => FormProblem[]) {
   const [problems, setProblems] = useState<FormProblem[]>([]);
+  const [tried, setTried] = useState(false);
   const summaryRef = useRef<HTMLDivElement>(null);
+  const current = tried && live ? live() : problems;
   return {
-    problems,
+    problems: current,
     summaryRef,
     errorFor: (fieldId: string) =>
-      problems.find((problem) => problem.fieldId === fieldId)?.message ?? null,
+      current.find((problem) => problem.fieldId === fieldId)?.message ?? null,
     show(next: FormProblem[]) {
+      setTried(true);
       setProblems(next);
       if (next.length > 0) requestAnimationFrame(() => summaryRef.current?.focus());
       return next.length === 0;
     },
-    clear: () => setProblems([]),
+    clear: () => {
+      setTried(false);
+      setProblems([]);
+    },
   };
 }
 
@@ -251,7 +261,6 @@ export function FoodForm({
         ),
       }
     : { dishes: {}, note: '' };
-  const problems = useProblems();
   const readyRef = useRef<string[]>([]);
   const uploads = usePhotoUploads({
     purpose: 'REFUND_PHOTO',
@@ -267,6 +276,7 @@ export function FoodForm({
     onSubmit: () => sender.start(),
   });
   const values = useStore(form.store, (state) => state.values);
+  const problems = useProblems(() => foodProblems(values, help.dishes, ids, help.demo));
 
   // S2.10: her ticks, counts, note and checked photos come back after a reload or Back. Read
   // after the page drew (the server has no session storage) and left in place until she sends.

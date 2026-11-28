@@ -3,6 +3,7 @@ import {
   callLine,
   counterWords,
   countName,
+  creditLeftoverWords,
   creditSourceWords,
   creditSpoken,
   foodProblems,
@@ -11,6 +12,7 @@ import {
   limitWords,
   nextCount,
   pastCreditWords,
+  PHOTO_WORDS,
   reportProblem,
   summaryHeading,
   uploadingButtonWords,
@@ -187,5 +189,21 @@ describe('the Orders list word and credits (design 1.15, 1.19)', () => {
     expect(
       pastCreditWords({ ...past, state: 'removed', removedReasonWords: 'Given by mistake' }, day),
     ).toBe('Removed by Foodz on Nov 21: Given by mistake');
+  });
+});
+
+describe('photos (S9.2)', () => {
+  it('counts the photos attached, not the next one', () => {
+    expect(PHOTO_WORDS.addLabel(0, 3)).toBe('Add photos, 0 of 3');
+    expect(PHOTO_WORDS.addLabel(1, 3)).toBe('Add photos, 1 of 3');
+    expect(PHOTO_WORDS.addLabel(3, 3)).toBe('Add photos, 3 of 3');
+  });
+});
+
+describe('store credit at the cart and checkout (S5.4)', () => {
+  it('says what is left of a credit bigger than the food', () => {
+    expect(creditLeftoverWords(800, 101)).toBe(
+      'Your $8.00 credit covers the $6.99 of food. The $1.01 left goes back into your store credit when this order is delivered.',
+    );
   });
 });

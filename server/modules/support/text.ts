@@ -201,6 +201,26 @@ export function quoteTotalWords(
     : `Up to ${formatPrice(cents)} back as Foodz credit`;
 }
 
+/**
+ * The line under the total (1.9): the route is said once, in the total, so a cash order adds only
+ * "Cash orders are refunded as Foodz credit." and a card food request adds nothing. Late and
+ * never-arrived totals don't name the card, so the line does.
+ */
+export function quoteWhereWords(
+  kind: 'food' | 'late' | 'never-arrived',
+  route: MoneyRoute,
+  cardWords: string | null,
+): string {
+  const credit = route === 'credit' || route === 'demo';
+  if (kind === 'food') return credit ? CASH_CREDIT_WORDS : '';
+  // 1.11: "It would come back as Foodz credit." / "It would go back to Visa •••• 4242."
+  if (credit) return 'It would come back as Foodz credit.';
+  return `It would go back to ${route === 'card' ? (cardWords ?? 'your card') : 'your card'}.`;
+}
+
+/** 1.11: what the never-arrived total covers, under it. */
+export const NEVER_ARRIVED_SMALL_WORDS = 'This includes the tip and delivery.';
+
 export const QUOTE_SMALL_WORDS =
   "Includes tax. We'll tell you what we can approve, usually within 30 minutes while the kitchen is open.";
 export const CASH_CREDIT_WORDS = 'Cash orders are refunded as Foodz credit.';
@@ -494,6 +514,35 @@ export function closeMessageWords(facts: {
         ? CLOSE_PRESET_WORDS[facts.preset]
         : null;
   return [lead, facts.text?.trim()].filter(Boolean).join(' ');
+}
+
+/** 3.8: who decided and when, "Morgan Diaz (Support) · 6:52 am"; "Foodz support" when no one did. */
+export function decidedByWords(
+  staff: { staffName: string; staffRole: string } | null,
+  decidedAt: Date,
+  timeZone: string,
+): string {
+  const who = staff
+    ? `${staff.staffName} (${staff.staffRole.charAt(0).toUpperCase()}${staff.staffRole.slice(1)})`
+    : 'Foodz support';
+  return `${who} · ${clockWords(decidedAt, timeZone)}`;
+}
+
+/** A72.4: "Arrived at the kitchen 7:52 pm · picked up 8:17 pm · waited 25 min"; null before he arrived. */
+export function kitchenTimesWords(
+  times: { arrivedAt: Date | null; pickedUpAt: Date | null; reportedAt: Date },
+  timeZone: string,
+): string | null {
+  if (!times.arrivedAt) return null;
+  const until = times.pickedUpAt ?? times.reportedAt;
+  const waited = Math.floor((until.getTime() - times.arrivedAt.getTime()) / 60_000);
+  return [
+    `Arrived at the kitchen ${clockWords(times.arrivedAt, timeZone)}`,
+    times.pickedUpAt ? `picked up ${clockWords(times.pickedUpAt, timeZone)}` : null,
+    waited > 0 ? `waited ${durationWords(waited)}` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 export const NOTICE_RULES_WORDS = [

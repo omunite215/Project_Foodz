@@ -122,10 +122,20 @@ test('the food form asks for what is missing, quotes the amount and sends one re
     .getByRole('group', { name: 'What was wrong with Kimchi?' })
     .getByText('Missing')
     .click();
+  // After the first send the errors follow her changes: this one goes at once (F2's pattern).
+  await expect(page.getByRole('link', { name: 'Choose what was wrong with Kimchi.' })).toHaveCount(
+    0,
+  );
+  await expect(
+    page.getByRole('group', { name: 'What was wrong with Kimchi?' }),
+  ).not.toHaveAttribute('aria-invalid', 'true');
 
   // The server's figure, in words (M1).
   await expect(page.getByText(/^Up to \$\d+\.\d{2} back as Foodz credit/).first()).toBeVisible();
-  await expect(page.getByText('Kimchi · missing').first()).toBeVisible();
+  // The route once, in the total; the label without its figure (1.9).
+  await expect(page.getByText('Cash orders are refunded as Foodz credit.').first()).toBeVisible();
+  await expect(page.getByText(/^as Foodz credit\./)).toHaveCount(0);
+  await expect(page.getByText('Kimchi · missing', { exact: true }).first()).toBeVisible();
   await expectAccessibleBothThemes(page);
 
   await page.getByRole('button', { name: 'Send request' }).first().click();

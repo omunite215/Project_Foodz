@@ -32,8 +32,11 @@ import {
   dueWords,
   expiresOnWords,
   flagLeadWords,
+  decidedByWords,
   flagOutcomeWords,
+  kitchenTimesWords,
   quoteTotalWords,
+  quoteWhereWords,
   requestLineWords,
   upheldActionWords,
   reasonsWords,
@@ -502,6 +505,15 @@ describe('words', () => {
     expect(quoteTotalWords('never-arrived', 0, 'credit', null, false)).toMatch(
       /You don't owe anything/,
     );
+    // The route once, in the total; the line under it never repeats it (1.9, F10 P1).
+    expect(quoteWhereWords('food', 'credit', null)).toBe(
+      'Cash orders are refunded as Foodz credit.',
+    );
+    expect(quoteWhereWords('food', 'card', 'Visa •••• 4242')).toBe('');
+    expect(quoteWhereWords('never-arrived', 'card', 'Visa •••• 4242')).toBe(
+      'It would go back to Visa •••• 4242.',
+    );
+    expect(quoteWhereWords('late', 'credit', null)).toBe('It would come back as Foodz credit.');
   });
   it('words the window (S1.2, S1.4)', () => {
     const delivered = at('2026-11-21T00:46:00Z');
@@ -659,5 +671,49 @@ describe("the courier's report closes with the words previewed (A80.3, design 2.
     ).toBe(
       "Foodz support closed your report about order S3007: Thanks, Luis. We've added $3.00 for the wait.",
     );
+  });
+});
+
+describe("a courier's report shows the kitchen times (A72.4)", () => {
+  it('says when he arrived, picked up and how long he waited', () => {
+    expect(
+      kitchenTimesWords(
+        {
+          arrivedAt: at('2026-11-21T00:52:00Z'),
+          pickedUpAt: at('2026-11-21T01:17:00Z'),
+          reportedAt: at('2026-11-21T01:05:00Z'),
+        },
+        NY,
+      ),
+    ).toBe('Arrived at the kitchen 7:52 pm · picked up 8:17 pm · waited 25 min');
+    expect(
+      kitchenTimesWords(
+        {
+          arrivedAt: at('2026-11-21T00:52:00Z'),
+          pickedUpAt: null,
+          reportedAt: at('2026-11-21T01:10:00Z'),
+        },
+        NY,
+      ),
+    ).toBe('Arrived at the kitchen 7:52 pm · waited 18 min');
+    expect(
+      kitchenTimesWords(
+        { arrivedAt: null, pickedUpAt: null, reportedAt: at('2026-11-21T01:10:00Z') },
+        NY,
+      ),
+    ).toBeNull();
+  });
+});
+
+describe('a decision says who and when (3.8)', () => {
+  it('names the staff member and role, or Foodz support', () => {
+    expect(
+      decidedByWords(
+        { staffName: 'Morgan Diaz', staffRole: 'support' },
+        at('2026-11-21T11:52:00Z'),
+        NY,
+      ),
+    ).toBe('Morgan Diaz (Support) · 6:52 am');
+    expect(decidedByWords(null, at('2026-11-21T11:52:00Z'), NY)).toBe('Foodz support · 6:52 am');
   });
 });

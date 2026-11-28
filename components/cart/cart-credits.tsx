@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { announce } from '@/lib/announce';
 import { useCartActions } from '@/lib/data/cart';
 import { formatPrice } from '@/lib/format';
+import { creditLeftoverWords } from '@/lib/help-text';
 
 /*
  * "Your store credit" in the cart (F10 design 1.20): her available credits as offer rows with
@@ -23,6 +24,26 @@ const sourceLine = (credit: Credit) =>
   ]
     .filter(Boolean)
     .join(' · ');
+
+/**
+ * S5.4: a credit bigger than the food says what happens to the rest, in the cart and at checkout
+ * (design 1.20, "Checkout").
+ */
+export function CreditLeftover({
+  credit,
+  className = 'mt-2',
+}: {
+  credit: { cents: number; leftoverCents: number | null } | null | undefined;
+  className?: string;
+}) {
+  if (!credit?.leftoverCents) return null;
+  return (
+    <p className={`${className} flex gap-2 text-body-5 text-neutral-2`}>
+      <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
+      {creditLeftoverWords(credit.cents, credit.leftoverCents)}
+    </p>
+  );
+}
 
 export function CartCredits({ quote, code }: { quote: Quote; code: string | null }) {
   const cart = useCartActions();
@@ -83,15 +104,7 @@ export function CartCredits({ quote, code }: { quote: Quote; code: string | null
               <X className="size-4" aria-hidden />
             </Button>
           </div>
-          {applied.leftoverCents ? (
-            <p className="mt-2 flex gap-2 text-body-5 text-neutral-2">
-              <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
-              Your {formatPrice(applied.cents)} credit covers the{' '}
-              {formatPrice(applied.cents - applied.leftoverCents)} of food. The{' '}
-              {formatPrice(applied.leftoverCents)} left goes back into your store credit when this
-              order is delivered.
-            </p>
-          ) : null}
+          <CreditLeftover credit={applied} />
         </div>
       ) : null}
       {others.length > 0 ? (

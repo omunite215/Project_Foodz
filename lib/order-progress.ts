@@ -340,6 +340,10 @@ export function arrivalText(
   };
 }
 
+/** F10 S7.1: with "Ask us to cancel" offered, the line ends on a link to Get help. */
+export const acceptedCancelHelpSentence =
+  "The kitchen has accepted your order, so it can't be cancelled here. To ask us to cancel, use";
+
 export const acceptedCancelSentence = (phone: string) =>
   `The kitchen has accepted your order, so it can't be cancelled here. Need to change something? Call us on ${phone}.`;
 

@@ -29,7 +29,8 @@ export const PHOTO_WORDS = {
   hint: 'A photo of the dish or of the label on the bag helps us decide faster.',
   reportHint: 'A photo helps if you have one.',
   add: 'Add photos',
-  addLabel: (count: number, max: number) => `Add photos, ${Math.min(count + 1, max)} of ${max}`,
+  /** S9.2: the photos attached so far, "Add photos, 0 of 3" when fresh. */
+  addLabel: (count: number, max: number) => `Add photos, ${Math.min(count, max)} of ${max}`,
   full: (max: number) => `You've added ${max} photos.`,
   drop: 'or drop photos here',
   tooMany: (max: number) => `You can add up to ${max} photos here.`,
@@ -452,3 +453,7 @@ export function clockOf(iso: string, timeZone: string): string {
     .replace(' AM', ' am')
     .replace(' PM', ' pm');
 }
+
+/** S5.4: "Your $8.00 credit covers the $6.99 of food. The $1.01 left goes back into…". */
+export const creditLeftoverWords = (cents: number, leftoverCents: number) =>
+  `Your ${formatPrice(cents)} credit covers the ${formatPrice(cents - leftoverCents)} of food. The ${formatPrice(leftoverCents)} left goes back into your store credit when this order is delivered.`;
