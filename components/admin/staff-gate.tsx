@@ -132,6 +132,28 @@ export function StaffGate({
         </Button>
       ),
     },
+    supportNoAccess: {
+      media: (
+        <Disc tone="grey">
+          <ShieldAlert className="size-8" />
+        </Disc>
+      ),
+      description: "You don't have access to support cases. Ask an admin if you need it.",
+      action: (
+        <Button asChild size="touch">
+          <Link href={BOARD_HREF}>Back to the board</Link>
+        </Button>
+      ),
+    },
+    caseNotFound: {
+      illustration: 'pageEaten' as const,
+      description: 'Check the number, or find the case in the queue.',
+      action: (
+        <Button asChild size="touch">
+          <Link href="/admin/support">Back to support</Link>
+        </Button>
+      ),
+    },
     applicationNotFound: {
       illustration: 'pageEaten' as const,
       description: 'It may have been withdrawn, or the address is wrong.',

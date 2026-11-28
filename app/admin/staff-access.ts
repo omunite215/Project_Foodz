@@ -103,3 +103,30 @@ export async function liveMapPageMetadata(title: string): Promise<Metadata> {
   }
   return { title };
 }
+
+export type SupportAccess =
+  | { kind: 'allowed'; actor: UserActor; shell: Extract<StaffShell, { kind: 'staff' }> }
+  | { kind: 'handledByLayout' }
+  /** KITCHEN and CONTENT_EDITOR at a support address (F10 A70.1, design 3.1). */
+  | { kind: 'noAccess' };
+
+/** May this request read support cases? SUPPORT, ADMIN and the demo admin (F10 A70.1). */
+export async function supportAccess(): Promise<SupportAccess> {
+  const shell = await loadStaffShell();
+  if (shell.kind !== 'staff') return { kind: 'handledByLayout' };
+  if (!shell.screens.includes('support')) return { kind: 'noAccess' };
+  const actor = await getActor();
+  if (actor.kind !== 'user') return { kind: 'handledByLayout' };
+  return { kind: 'allowed', actor, shell };
+}
+
+/** A support page's tab title, or the gate's (never a person's name). */
+export async function supportPageMetadata(title: string): Promise<Metadata> {
+  const shell = await loadStaffShell();
+  if (shell.kind === 'notStaff') return STOREFRONT_NOT_FOUND;
+  if (shell.kind === 'twoFactorRequired') return { title: GATE_TAB_TITLES.twoFactor };
+  if (shell.kind === 'staff' && !shell.screens.includes('support')) {
+    return { title: GATE_TAB_TITLES.supportNoAccess };
+  }
+  return { title };
+}

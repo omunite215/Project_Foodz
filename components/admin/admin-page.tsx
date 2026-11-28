@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { DEMO_BANNER, sessionEndingText } from '@/lib/board/text';
 import { cn } from '@/lib/utils';
 import { AdminTopBar } from './admin-top-bar';
+import { UrgentCaseBanner } from '@/components/support/staff/urgent-banner';
 import { Banner, BannerStack } from './banners';
 import { BoardNotices } from './board-notices';
 import { useSignInAgainHref } from './signed-out-overlay';
@@ -98,6 +99,7 @@ export function AdminPage({
         className={cn('relative flex min-w-0 flex-1 flex-col focus:outline-none', mainClassName)}
       >
         <BannerStack>
+          <UrgentCaseBanner />
           {shell.readOnly ? (
             <Banner variant="warning" icon={Eye} announceOnShow={false} animateIn={false}>
               {DEMO_BANNER}
