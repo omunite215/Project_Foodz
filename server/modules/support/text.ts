@@ -85,6 +85,7 @@ export function dueWords(
 ): { words: string; spokenWords: string } {
   switch (state.tone) {
     case 'late':
+      if (state.minutes < 1) return { words: 'Due now', spokenWords: 'Due now' };
       return {
         words: `Overdue ${durationWords(state.minutes)}`,
         spokenWords: `Overdue by ${durationSpoken(state.minutes)}`,

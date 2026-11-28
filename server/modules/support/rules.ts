@@ -371,6 +371,8 @@ export function dueState(
   }
   const left = openMinutesBetween(now, facts.dueAt, ranges);
   if (!storeOpen) return { tone: 'paused', minutes: left };
+  // Less than a minute left reads "Due now" in the late tone, never "0 min" (B11).
+  if (left < 1) return { tone: 'late', minutes: 0 };
   return { tone: left <= facts.amberMinutes ? 'soon' : 'ok', minutes: left };
 }
 

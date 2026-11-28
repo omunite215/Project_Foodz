@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   activeChips,
+  dueParts,
   caseCountWords,
   caseTitle,
   clearFilters,
@@ -121,5 +122,18 @@ describe('case words (design 3.7)', () => {
     expect(holderWords({ name: 'Noor Rahman', since: 'x', idle: true, mine: false }, clock)).toBe(
       'Noor Rahman has this · since 8:24 pm · idle 1 h',
     );
+  });
+});
+
+describe('due timer words (F10 S8)', () => {
+  it('splits before the figure so it stays with its unit', () => {
+    expect(dueParts('Due soon · 4 min')).toEqual({ lead: 'Due soon · ', figure: '4 min' });
+    expect(dueParts('Overdue 12 min')).toEqual({ lead: 'Overdue ', figure: '12 min' });
+    expect(dueParts('Due in 1 h 39 min')).toEqual({ lead: 'Due in ', figure: '1 h 39 min' });
+    expect(dueParts('Due now')).toEqual({ lead: 'Due now', figure: '' });
+    expect(dueParts('Paused · opens 11:00 am')).toEqual({
+      lead: 'Paused · opens ',
+      figure: '11:00 am',
+    });
   });
 });

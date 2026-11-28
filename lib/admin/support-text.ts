@@ -337,3 +337,12 @@ export function holderWords(
   const idle = holder.idle ? ' · idle 1 h' : '';
   return holder.mine ? `You have this${since}` : `${holder.name} has this${since}${idle}`;
 }
+
+/**
+ * A due timer's words split before the figure, so the figure and its unit never break apart in a
+ * narrow column ("Due soon ·" / "4 min", F9's rule): `figure` is rendered unbroken.
+ */
+export function dueParts(words: string): { lead: string; figure: string } {
+  const match = /^(.*?)(\d.*)$/.exec(words);
+  return match ? { lead: match[1] ?? '', figure: match[2] ?? '' } : { lead: words, figure: '' };
+}

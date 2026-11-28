@@ -320,6 +320,17 @@ describe('due times (Q2)', () => {
       words: 'Overdue 12 min',
       spokenWords: 'Overdue by 12 minutes',
     });
+    // The due moment itself: red "Due now", never "Due soon · 0 min" (B11).
+    const now30s = dueState(
+      { status: 'SENT', dueAt: at('2026-11-21T01:20:30Z'), amberMinutes: 10, closedAt: null },
+      now,
+      ranges,
+      true,
+    );
+    expect(now30s).toEqual({ tone: 'late', minutes: 0 });
+    expect(
+      dueWords(now30s, { opensWords: null, askedAt: null, closedAt: null, now, timeZone: NY }),
+    ).toEqual({ words: 'Due now', spokenWords: 'Due now' });
     expect(
       dueState(
         { status: 'NEEDS_INFO', dueAt: null, amberMinutes: 10, closedAt: null },
