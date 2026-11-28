@@ -19,6 +19,7 @@ test.describe.configure({ mode: 'serial' });
 
 const MINE = ['S3005', 'S3007', 'S3008', 'S3009', 'S3010'];
 const ids = new Map<string, string>();
+let herId = '';
 const wide = (testInfo: TestInfo) => testInfo.project.name === 'support-1440';
 const phone = (testInfo: TestInfo) => testInfo.project.name === 'support-375';
 
@@ -39,6 +40,11 @@ test.beforeAll(async () => {
       [ACCOUNTS.second, MINE],
     );
     for (const row of result.rows) ids.set(row.number, row.id);
+    const her = await client.query<{ id: string }>(
+      'SELECT id::text AS id FROM users WHERE email = $1',
+      [ACCOUNTS.second],
+    );
+    herId = her.rows[0]?.id ?? '';
     // A store credit of her own for the cart (design 1.20), once.
     await client.query(
       `INSERT INTO coupons (id, code, description, type, value, usage_limit, per_user_limit,
@@ -174,6 +180,12 @@ test('her ticks, note and photo come back after a reload and after Back (S2.10)'
     .getByLabel(/^Add photos, /)
     .setInputFiles({ name: 'bag.png', mimeType: 'image/png', buffer: PNG });
   await expect(page.getByRole('img', { name: 'Your photo 1' })).toBeVisible({ timeout: 30_000 });
+  // The draft belongs to her account, not the order (gate S2): given back only to her.
+  const owner = await page.evaluate(
+    (key) => JSON.parse(sessionStorage.getItem(key) ?? '{}').owner as unknown,
+    `foodz.draft:/orders/${id}/help?kind=food`,
+  );
+  expect(owner).toBe(herId);
 
   await page.reload();
   await page.waitForLoadState('networkidle');

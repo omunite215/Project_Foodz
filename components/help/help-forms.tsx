@@ -86,6 +86,8 @@ export type SentKind = 'request' | 'report' | 'order-help';
 export interface FormContext {
   help: OrderHelpView;
   orderId: string;
+  /** Whose drafts these are: a draft is given back only to the account it was typed under. */
+  userId: string;
   /** Sent: back to the choices with the card focused, or `already` when another tab sent first. */
   onSent: (kind: SentKind, already?: boolean) => void;
   /** The window closed or a dispute opened meanwhile: back to the choices with the alert. */
@@ -240,7 +242,7 @@ export function FoodForm({
   aside: (content: ReactNode) => ReactNode;
   prefill: FoodPrefill | null;
 }) {
-  const { help, orderId } = context;
+  const { help, orderId, userId } = context;
   const id = useId();
   const online = useOnline();
   const noteRef = useRef<HTMLTextAreaElement>(null);
@@ -284,7 +286,9 @@ export function FoodForm({
   useEffect(() => {
     if (prefill || restoredFor.current === orderId) return;
     restoredFor.current = orderId;
-    const saved = peekDraft(draftPath(orderId), orderId, draftSchema, { lifetimeMs: DRAFT_DAY_MS });
+    const saved = peekDraft(draftPath(orderId), userId, draftSchema, {
+      lifetimeMs: DRAFT_DAY_MS,
+    });
     if (!saved) return;
     setKey(saved.key);
     readyRef.current = saved.uploads;
@@ -302,7 +306,7 @@ export function FoodForm({
     remember({ ...values, dishes: next });
   };
   const remember = (next: FoodDraft) =>
-    saveDraft(draftPath(orderId), orderId, { key, ...next, uploads: readyRef.current });
+    saveDraft(draftPath(orderId), userId, { key, ...next, uploads: readyRef.current });
 
   const lines = help.dishes.flatMap((dish) => {
     const draft = values.dishes[dish.orderItemId];
