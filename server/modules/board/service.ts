@@ -32,6 +32,7 @@ import {
   type BoardOrderRow,
   countRecentAudits,
   findBanFacts,
+  findBanFlags,
   findDish,
   findOrder as findOrderRow,
   findOrderByNumber,
@@ -311,14 +312,44 @@ export async function getBoard(actor: UserActor, now = new Date()): Promise<Boar
   if (isKitchenView(viewer.role)) return { ...snapshot, cards, couriers: await couriersCount() };
   // F8 A48, A49: the Out-for-delivery lines and the stuck deliveries (never for the kitchen).
   const tracking = await boardTracking(viewer, snapshot.store.timeZone, now);
+  const flagged = await withBanFlags(actor, viewer, cards);
   return {
     ...snapshot,
-    cards: cards.map((card) =>
-      Object.assign(card, { delivery: tracking.lines.get(card.id) ?? null }),
+    cards: sortCards(
+      flagged.map((card) => Object.assign(card, { delivery: tracking.lines.get(card.id) ?? null })),
     ),
     couriers: await couriersCount(),
     attention: tracking.attention,
   };
+}
+
+/** F11 4.1: the ban chips on Ready and Out-for-delivery cards (SUPPORT, ADMIN; never demo). */
+async function withBanFlags(
+  actor: UserActor,
+  viewer: Viewer,
+  cards: BoardCard[],
+): Promise<BoardCard[]> {
+  if (viewer.isDemo || isKitchenView(viewer.role)) return cards;
+  const ids = cards
+    .filter((card) => card.status === 'READY' || card.status === 'PICKED_UP')
+    .map((card) => card.id);
+  const rows = await runAs(actor, (ctx) => findBanFlags(ctx, ids));
+  const byId = new Map(rows.map((row) => [row.orderId, row]));
+  return cards.map((card) => {
+    const row = byId.get(card.id);
+    if (card.view !== 'full' || !row) return card;
+    const banFlag =
+      row.signedOut && row.courierName
+        ? {
+            kind: 'courier-signed-out' as const,
+            courierName: row.courierName,
+            phone: row.courierPhone,
+          }
+        : row.finish
+          ? { kind: 'hand-over-by-phone' as const }
+          : null;
+    return Object.assign(card, { banFlag });
+  });
 }
 
 /** A34.1: each Ready and Out-for-delivery card's courier line, in one read for the page. */
@@ -359,8 +390,9 @@ export async function getBoardCards(
     }
     return { asOf: now.toISOString(), cards: sortCards(cards), gone };
   }).then(async (result) => {
-    const cards = await withCouriers(viewer, result.cards, now);
-    if (isKitchenView(viewer.role)) return { ...result, cards };
+    const couriered = await withCouriers(viewer, result.cards, now);
+    if (isKitchenView(viewer.role)) return { ...result, cards: couriered };
+    const cards = await withBanFlags(actor, viewer, couriered);
     // F8 (A48, design 3.8): the Out-for-delivery line comes with the card a change named, so
     // "asked to wait" or a lock reads on the card within 2 s, not at the next full read.
     const tracking = await boardTracking(viewer, STORE_TIME_ZONE, now);

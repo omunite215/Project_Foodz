@@ -14,7 +14,13 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import type { UserAccountView, UserFlag } from '@/server/modules/users/schema';
 import { formatPrice, plural } from '@/lib/format';
-import { accountHref, caseHref, orderHref, partnerHref } from '@/lib/admin/users-url';
+import {
+  accountHref,
+  caseHref,
+  orderHref,
+  partnerHref,
+  partnerReportsHref,
+} from '@/lib/admin/users-url';
 import { cn } from '@/lib/utils';
 
 /*
@@ -248,7 +254,39 @@ function DeliveriesSection({ view, at }: { view: UserAccountView; at: string }) 
           ) : view.masked ? (
             muted(HIDDEN)
           ) : null}
-          <Tiles tiles={[{ label: 'Deliveries', value: d.deliveries.toLocaleString('en-US') }]} />
+          <Tiles
+            tiles={[
+              { label: 'Deliveries', value: d.deliveries.toLocaleString('en-US') },
+              {
+                label: 'Rating',
+                value: d.rating
+                  ? `${d.rating.average.toFixed(1)} · ${d.rating.count}`
+                  : 'No ratings yet',
+              },
+            ]}
+          />
+          <div>
+            <h3 className="text-body-4 font-semibold text-neutral-1">Reports</h3>
+            <p className="mt-2 text-body-4 text-neutral-1">{d.reports.aboutWords}</p>
+            {view.masked ? (
+              muted(HIDDEN)
+            ) : d.reports.last.length > 0 ? (
+              <ul className="mt-1 text-body-5">
+                {d.reports.last.map((report) => (
+                  <li key={report.caseId}>
+                    <Link href={caseHref(report.caseId)} className={cn(LINK, 'font-normal')}>
+                      {report.words}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <p className="mt-1 text-body-4 text-neutral-1">{d.reports.fromWords}</p>
+            <Link href={partnerReportsHref(d.partnerId)} className={cn(LINK, 'gap-1 text-body-4')}>
+              See all reports
+              <ArrowUpRight className="size-4" aria-hidden />
+            </Link>
+          </div>
         </>
       )}
     </Card>

@@ -474,6 +474,16 @@ export interface UserAccountView {
       doingOrderId: string | null;
       balance: { state: 'foodzOwes' | 'partnerOwes' | 'square'; words: string } | null;
       deliveries: number;
+      /** A87.3: "4.6 · 31" (F9's rating); null before any rating. */
+      rating: { average: number; count: number } | null;
+      /** A87.3: F10's reports about and from the courier; lists empty for demo staff. */
+      reports: {
+        upheld30d: number;
+        aboutWords: string;
+        last: { caseId: string; words: string }[];
+        from: number;
+        fromWords: string;
+      };
     } | null;
     staff: {
       roleWords: string;

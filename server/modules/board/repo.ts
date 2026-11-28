@@ -357,6 +357,30 @@ export function countRecentAudits(ctx: DbContext, actorId: string, action: strin
   return db(ctx).auditLog.count({ where: { actorId, action, createdAt: { gte: since } } });
 }
 
+/** F11 4.1.1, 4.1.2: the board's chips for orders a ban touches, one read per page of cards. */
+export async function findBanFlags(ctx: DbContext, orderIds: readonly string[]) {
+  if (orderIds.length === 0) return [];
+  return db(ctx).$queryRaw<
+    {
+      orderId: string;
+      signedOut: boolean;
+      courierName: string | null;
+      courierPhone: string | null;
+      finish: boolean;
+    }[]
+  >`
+    SELECT o.id::text AS "orderId",
+      coalesce(d.courier_signed_out_at IS NOT NULL AND d.status = 'PICKED_UP', false) AS "signedOut",
+      pu.name AS "courierName", pu.phone AS "courierPhone",
+      EXISTS (SELECT 1 FROM user_ban_orders bo JOIN user_bans b ON b.id = bo.ban_id
+        WHERE bo.order_id = o.id AND bo.choice = 'finish' AND b.state <> 'ENDED') AS finish
+    FROM orders o
+    LEFT JOIN deliveries d ON d.order_id = o.id
+    LEFT JOIN delivery_partners p ON p.id = d.partner_id
+    LEFT JOIN users pu ON pu.id = p.user_id
+    WHERE o.id = ANY (${[...orderIds]}::uuid[])`;
+}
+
 /** F11: what a ban means for this order, read by the board's own SQL (board never imports users). */
 export async function findBanFacts(ctx: DbContext, orderId: string) {
   const rows = await db(ctx).$queryRaw<

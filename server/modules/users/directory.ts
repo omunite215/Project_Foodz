@@ -299,6 +299,38 @@ export async function getUsersPage(
 
 // ------------------------------------------------------------------ the account page (A87)
 
+const REPORT_CATEGORY: Record<string, string> = {
+  LATE: 'Very late',
+  RUDE: 'Rude or threatening',
+  UNSAFE_DRIVING: 'Unsafe driving',
+  FOOD_TAMPERED: 'The food looked tampered with',
+  EXTRA_MONEY: 'Asked for extra money',
+  OTHER: 'Something else',
+};
+
+/** "Nov 20 · Case 506 · Unsafe driving · Upheld · banned" (F10 3.23's rows). */
+function reportLine(
+  c: {
+    number: bigint;
+    sentAt: Date;
+    reasons: string[];
+    status: string;
+    decision: { outcome: string; reportAction: string | null } | null;
+  },
+  timeZone: string,
+): string {
+  const day = c.sentAt.toLocaleDateString('en-US', { timeZone, month: 'short', day: 'numeric' });
+  const category = REPORT_CATEGORY[c.reasons[0] ?? 'OTHER'] ?? 'Something else';
+  const outcome = c.decision
+    ? c.decision.outcome === 'upheld'
+      ? c.decision.reportAction === 'banned'
+        ? 'Upheld · banned'
+        : 'Upheld'
+      : 'Dismissed'
+    : 'Open';
+  return `${day} · Case ${Number(c.number)} · ${category} · ${outcome}`;
+}
+
 const ORDER_STATUS: Record<string, string> = {
   PENDING_PAYMENT: 'Waiting for payment',
   PLACED: 'New',
@@ -457,10 +489,13 @@ export async function getUserAccount(
     const open = staff ? [] : await repo.openOrders(ctx, userId);
     const courier = row.partnerId ? await repo.courierFacts(ctx, userId) : null;
     const partnerNow = row.partnerId ? await repo.partnerNow(ctx, row.partnerId) : null;
+    const reports = row.partnerId
+      ? await repo.partnerReports(ctx, row.partnerId, new Date(now.getTime() - 30 * 86_400_000))
+      : null;
     const shared = masked ? [] : await repo.sharedFlags(ctx, [userId]);
     const other = masked ? [] : await repo.otherFlags(ctx, [userId]);
     const admins = new Set((await repo.activeAdminIds(ctx)).map((a) => a.id));
-    return { counts, orders, open, courier, partnerNow, shared, other, admins };
+    return { counts, orders, open, courier, partnerNow, reports, shared, other, admins };
   });
 
   const status = statusKindOf(row);
@@ -621,6 +656,25 @@ export async function getUserAccount(
                   }
                 : { state: 'square' as const, words: 'All square' },
           deliveries: row.deliveries ?? 0,
+          rating:
+            loaded.reports?.partner && loaded.reports.partner.ratingCount > 0
+              ? {
+                  average: Math.round(loaded.reports.partner.ratingAvg * 10) / 10,
+                  count: loaded.reports.partner.ratingCount,
+                }
+              : null,
+          reports: {
+            upheld30d: loaded.reports?.upheld30d ?? 0,
+            aboutWords: `About ${firstName}: ${plural(loaded.reports?.upheld30d ?? 0, 'upheld report')} in 30 days`,
+            last: masked
+              ? []
+              : (loaded.reports?.lastAbout ?? []).map((c) => ({
+                  caseId: c.id,
+                  words: reportLine(c, timeZone),
+                })),
+            from: loaded.reports?.from ?? 0,
+            fromWords: `From ${firstName}: ${loaded.reports?.from ?? 0}`,
+          },
         }
       : null;
 

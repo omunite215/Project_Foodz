@@ -76,6 +76,7 @@ import {
   accountHref,
   activeFilterCount,
   hasFilters,
+  usersLiveChannels,
   NO_FILTERS,
   SORT_CHOICES,
   sortChoiceOf,
@@ -1105,9 +1106,10 @@ export function UsersList({
     }
     void list.refetch().then(() => setWashes((current) => new Map(current).set(id, Date.now())));
   };
-  const live = !ended && !shell.readOnly;
-  useChannelEvent(live ? channels.users : null, 'users.changed', onChanged);
-  useChannelEvent(live && admin ? channels.usersStaff : null, 'users.changed', onChanged);
+  // The demo admin hears changes too (review): its rows are masked, the channel carries ids only.
+  const live = usersLiveChannels(shell.user.role, ended);
+  useChannelEvent(live.users ? channels.users : null, 'users.changed', onChanged);
+  useChannelEvent(live.staff ? channels.usersStaff : null, 'users.changed', onChanged);
 
   // A changed search, filter or tab reads the new count once.
   const announced = useRef(filterKeyOf(query));

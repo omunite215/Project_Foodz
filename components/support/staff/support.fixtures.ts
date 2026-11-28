@@ -222,6 +222,7 @@ export const REFUND_CASE: FullCaseView = {
   },
   customer: {
     userId: 'hana',
+    banned: false,
     name: 'Hana Kim',
     email: 'history.customer@foodz.example',
     phone: '(617) 555-0177',

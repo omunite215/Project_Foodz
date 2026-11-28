@@ -89,6 +89,7 @@ import {
 } from './board-banners';
 import { BoardColumn, columnHeadingId } from './board-column';
 import { NobodyOnlineBanner, NoCourierBanner, useNoCourierChime } from './courier-banners';
+import { SignedOutCourierBanners } from './signed-out-courier-banners';
 import { StuckBanners, useStuckChime } from './stuck-banners';
 import { CouriersChip } from './courier-parts';
 import { BoardEmpty } from './board-empty';
@@ -892,6 +893,10 @@ export function OrderBoard({ initial }: { initial: BoardSnapshot }) {
               onShowOldest={() => noCourier[0] && showCard(noCourier[0])}
             />
           ) : null}
+          <SignedOutCourierBanners
+            cards={cards}
+            onOpen={(orderId) => router.push(orderHref(orderId), { scroll: false })}
+          />
           {attention.length > 0 ? (
             <StuckBanners
               items={attention}

@@ -9,6 +9,7 @@ import { Dock, PartnerFrame, PlainHeader } from '@/components/partner/shell';
 import { Button } from '@/components/ui/button';
 import { callAction } from '@/lib/action-result';
 import { forgetEmail } from '@/lib/email-handoff';
+import { inertOutside } from '@/lib/inert-outside';
 import { useMotion } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 
@@ -199,6 +200,12 @@ function BanScreenView({
   useEffect(() => {
     headingRef.current?.focus();
   }, []);
+  // Review S5: the partner screen covers the storefront page it sits in; nothing behind it can
+  // be reached by Tab or read.
+  useEffect(() => {
+    if (tone !== 'partner' || !rootRef.current) return undefined;
+    return inertOutside(rootRef.current);
+  }, [tone]);
   useMotion(
     (motion) => {
       if (!rootRef.current || motion.reduced) return;
@@ -211,6 +218,7 @@ function BanScreenView({
     return (
       <div
         ref={rootRef}
+        data-partner-ban-screen=""
         data-theme={partnerTheme}
         className={cn(
           'partner fixed inset-0 z-[70] overflow-y-auto bg-neutral-7 text-foreground dark:bg-background',

@@ -463,6 +463,17 @@ export const DIEGO: UserAccountView = {
       doingOrderId: IDS.order1074,
       balance: { state: 'partnerOwes', words: 'Diego holds $142.70 in cash for Foodz' },
       deliveries: 212,
+      rating: { average: 4.6, count: 31 },
+      reports: {
+        upheld30d: 2,
+        aboutWords: 'About Diego: 2 upheld reports in 30 days',
+        last: [
+          { caseId: IDS.case506, words: 'Nov 20 · Case 506 · Asked for extra money · Open' },
+          { caseId: IDS.case501, words: 'Nov 12 · Case 498 · Very late · Upheld' },
+        ],
+        from: 1,
+        fromWords: 'From Diego: 1',
+      },
     },
     staff: null,
   },

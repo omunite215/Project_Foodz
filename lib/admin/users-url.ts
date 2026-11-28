@@ -87,6 +87,19 @@ export const sortChoiceOf = (query: UsersQuery) =>
 
 export const withPage = (query: UsersQuery, page: number): UsersQuery => ({ ...query, page });
 
+/**
+ * The channels a staff list listens on for `users.changed` (contract §6): customers, applicants
+ * and partners for SUPPORT, ADMIN and the demo admin; staff accounts for the admin role only
+ * (ADMIN and the demo admin), never SUPPORT (U16). Nothing once the session has ended.
+ */
+export function usersLiveChannels(
+  role: string,
+  ended: boolean,
+): { users: boolean; staff: boolean } {
+  if (ended || (role !== 'support' && role !== 'admin')) return { users: false, staff: false };
+  return { users: true, staff: role === 'admin' };
+}
+
 /** How many filters are on (the Filters button's "Filters · 2"). The search isn't one. */
 export function activeFilterCount(query: UsersQuery): number {
   return (
@@ -121,3 +134,7 @@ export const caseHref = (caseId: string): Route =>
 
 export const partnerHref = (partnerId: string): Route =>
   idHref('/admin/partners', partnerId, '/admin/partners');
+
+/** F10 3.23: the partner page's Reports section. */
+export const partnerReportsHref = (partnerId: string): Route =>
+  idHref('/admin/partners', partnerId, '/admin/partners', '?view=reports');

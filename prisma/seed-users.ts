@@ -71,6 +71,12 @@ async function main() {
       backupCodes: await encrypt(JSON.stringify([])),
     };
 
+    // The sample customers' password, as the main seed set it on a sample customer this run.
+    const sample = await prisma.account.findFirst({
+      where: { providerId: 'credential', user: { email: 'second.customer@foodz.example' } },
+      select: { password: true },
+    });
+
     const written = await prisma.$transaction(
       (tx) =>
         resetUserFixtures(
@@ -84,6 +90,7 @@ async function main() {
             luis,
             robinTwoFactor,
             sharedFingerprintHash: cardFingerprintHash(SHARED_SAMPLE_FINGERPRINT),
+            samplePasswordHash: sample?.password ?? null,
           },
           at,
         ),

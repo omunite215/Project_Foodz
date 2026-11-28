@@ -6,6 +6,7 @@ import {
   CreditCard,
   Info,
   MessageSquareText,
+  PhoneCall,
   TriangleAlert,
 } from 'lucide-react';
 import type { BoardCard, BoardCardLine } from '@/server/modules/board/schema';
@@ -16,6 +17,7 @@ import {
   paymentChipText,
   type TimeBlockText,
 } from '@/lib/board/text';
+import { banChipText } from '@/lib/board/ban-text';
 import { cn } from '@/lib/utils';
 
 /*
@@ -95,11 +97,36 @@ export function PaymentChip({ payment }: { payment: BoardCard['payment'] }) {
   );
 }
 
+/**
+ * F11 4.1.1, 4.1.2: "Courier signed out · call Grace" (red tint) and "Confirm hand-over by
+ * phone" (blue tint), in words with an icon; support and admin only.
+ */
+function BanChip({ flag }: { flag: NonNullable<Extract<BoardCard, { view: 'full' }>['banFlag']> }) {
+  const signedOut = flag.kind === 'courier-signed-out';
+  return (
+    <span
+      className={cn(
+        'inline-flex h-6 items-center gap-1 rounded-md px-2 text-caption font-medium whitespace-nowrap text-neutral-1',
+        signedOut ? 'bg-tag-4-bg' : 'bg-tag-3-bg',
+      )}
+    >
+      <PhoneCall
+        className={cn('size-3.5', signedOut ? 'text-destructive' : 'text-tag-3')}
+        aria-hidden
+      />
+      {banChipText(flag)}
+    </span>
+  );
+}
+
 /** "Refunded", "Partly refunded", "Disputed", "Paid late": support and admin only. */
 export function FlagChips({ card }: { card: BoardCard }) {
-  if (card.view !== 'full' || card.payment.flags.length === 0) return null;
+  if (card.view !== 'full') return null;
+  const ban = card.banFlag ?? null;
+  if (card.payment.flags.length === 0 && !ban) return null;
   return (
     <>
+      {ban ? <BanChip flag={ban} /> : null}
       {card.payment.flags.map((flag) => (
         <span
           key={flag}

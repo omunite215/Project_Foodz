@@ -10,6 +10,7 @@ import { authPageHref, returnPathFor } from '@/lib/auth-links';
 import { forgetCheckout } from '@/lib/checkout-storage';
 import { useEndCartSession } from '@/lib/data/cart';
 import { forgetEmail } from '@/lib/email-handoff';
+import { inertOutside } from '@/lib/inert-outside';
 import { forgetDrafts } from '@/lib/form-draft';
 import { useMotion } from '@/lib/motion';
 import { forgetApplyDrafts } from '@/lib/partner/draft';
@@ -23,21 +24,6 @@ import { forgetApplyDrafts } from '@/lib/partner/draft';
 
 const HOME = '/';
 const MENU = '/menu';
-
-/** Everything behind the cover is inert while it shows (it never closes; the links reload). */
-function useInertSiblings(cover: React.RefObject<HTMLElement | null>) {
-  useEffect(() => {
-    let own: Element | null = cover.current;
-    while (own && own.parentElement !== document.body) own = own.parentElement;
-    const others = [...document.body.children].filter(
-      (element): element is HTMLElement => element instanceof HTMLElement && element !== own,
-    );
-    for (const element of others) element.inert = true;
-    return () => {
-      for (const element of others) element.inert = false;
-    };
-  }, [cover]);
-}
 
 export function SignedOutNotice() {
   const queryClient = useQueryClient();
@@ -60,7 +46,12 @@ export function SignedOutNotice() {
     // Once: the session doesn't come back without a page load.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  useInertSiblings(coverRef);
+  // Everything behind is inert and hidden (review P10): on a shared phone the order behind the
+  // notice is gone from the screen and the accessibility tree, not just covered.
+  useEffect(() => {
+    if (!coverRef.current) return undefined;
+    return inertOutside(coverRef.current, true);
+  }, []);
 
   useMotion(
     (motion) => {

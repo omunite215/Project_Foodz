@@ -1067,6 +1067,37 @@ export async function customerOrders(ctx: DbContext, userId: string) {
   return { last, paid90dCents: paid[0]?.cents ?? 0, requests: requests[0] ?? { d30: 0, d90: 0 } };
 }
 
+/** A87.3 (review S8): the courier's rating and F10's reports about and from them. */
+export async function partnerReports(ctx: DbContext, partnerId: string, since30: Date) {
+  const partner = await db(ctx).deliveryPartner.findUnique({
+    where: { id: partnerId },
+    select: { ratingAvg: true, ratingCount: true },
+  });
+  const upheld30d = await db(ctx).supportDecision.count({
+    where: {
+      kind: 'courier-report',
+      outcome: 'upheld',
+      decidedAt: { gte: since30 },
+      supportCase: { partnerId },
+    },
+  });
+  const lastAbout = await db(ctx).supportCase.findMany({
+    where: { partnerId, kind: 'ABOUT_COURIER' },
+    orderBy: { sentAt: 'desc' },
+    take: 3,
+    select: {
+      id: true,
+      number: true,
+      sentAt: true,
+      reasons: true,
+      status: true,
+      decision: { select: { outcome: true, reportAction: true } },
+    },
+  });
+  const from = await db(ctx).supportCase.count({ where: { partnerId, kind: 'FROM_COURIER' } });
+  return { partner, upheld30d, lastAbout, from };
+}
+
 export async function partnerNow(ctx: DbContext, partnerId: string) {
   const rows = await db(ctx).$queryRaw<
     {

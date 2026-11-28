@@ -436,6 +436,8 @@ export async function getCase(actor: UserActor, input: unknown, now = new Date()
     },
     customer: {
       userId: detail.order.user.id,
+      // F11 4.2 (X6.1): the case header's "Account banned" tag.
+      banned: detail.order.user.banned === true,
       name: detail.order.user.name,
       email: detail.order.user.email,
       phone: detail.order.user.phone,

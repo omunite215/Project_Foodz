@@ -1022,7 +1022,16 @@ export function findCaseDetail(ctx: DbContext, caseId: string) {
           deliveredAt: true,
           disputeStatus: true,
           items: { select: { id: true, title: true, quantity: true } },
-          user: { select: { id: true, name: true, email: true, phone: true, createdAt: true } },
+          user: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              phone: true,
+              createdAt: true,
+              banned: true,
+            },
+          },
         },
       },
     },

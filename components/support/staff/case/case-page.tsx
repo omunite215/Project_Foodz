@@ -10,6 +10,7 @@ import {
   MessageCircleQuestion,
   Scale,
   ShieldCheck,
+  ShieldBan,
   Siren,
   UserRound,
 } from 'lucide-react';
@@ -391,6 +392,13 @@ function FullCase({ view, refetch }: { view: FullCaseView; refetch: () => Promis
             <span className={cn(CHIP, 'bg-tag-4-bg')}>
               <Siren className="size-3.5 text-destructive" aria-hidden />
               Urgent
+            </span>
+          ) : null}
+          {view.customer.banned ? (
+            // F11 4.2 (X6.1): filed by a customer whose account is banned.
+            <span className={cn(CHIP, 'bg-tag-4-bg')}>
+              <ShieldBan className="size-3 text-destructive" aria-hidden />
+              Account banned
             </span>
           ) : null}
         </div>

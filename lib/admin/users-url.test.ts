@@ -13,6 +13,7 @@ import {
   withFilters,
   withSort,
   withTab,
+  usersLiveChannels,
 } from './users-url';
 
 const base = (patch: Partial<UsersQuery> = {}): UsersQuery => ({
@@ -87,5 +88,13 @@ describe('the user list address (A86.5)', () => {
     expect(accountHref(id)).toBe(`/admin/users/${id}`);
     expect(accountHref(id, 'history')).toBe(`/admin/users/${id}?view=history`);
     expect(accountHref('../../evil')).toBe('/admin/users');
+  });
+
+  it('listens for changes as SUPPORT, ADMIN and the demo admin; staff rows for the admin role only', () => {
+    // The demo admin has the admin role (read-only): it hears both, masked by the server.
+    expect(usersLiveChannels('admin', false)).toEqual({ users: true, staff: true });
+    expect(usersLiveChannels('support', false)).toEqual({ users: true, staff: false });
+    expect(usersLiveChannels('kitchen', false)).toEqual({ users: false, staff: false });
+    expect(usersLiveChannels('admin', true)).toEqual({ users: false, staff: false });
   });
 });

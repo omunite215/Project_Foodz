@@ -375,7 +375,7 @@ export function AccountPage({
 
   const refetch = () => void account.refetch();
   useChannelEvent(
-    ended || shell.readOnly ? null : data.kind === 'staff' ? channels.usersStaff : channels.users,
+    ended ? null : data.kind === 'staff' ? channels.usersStaff : channels.users,
     'users.changed',
     (event) => {
       if (event.id === data.id) refetch();

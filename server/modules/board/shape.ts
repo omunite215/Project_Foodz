@@ -367,7 +367,18 @@ export function sortCards<
       : card.status === 'PICKED_UP'
         ? (card.pickedUpAt ?? card.placedAt)
         : card.placedAt;
-  return cards.toSorted((a, b) => key(a).localeCompare(key(b)) || a.id.localeCompare(b.id));
+  // F11 4.1.1: a courier signed out with food in the bag rises to the top of its column.
+  const urgent = (card: T) =>
+    'banFlag' in card &&
+    typeof card.banFlag === 'object' &&
+    card.banFlag !== null &&
+    'kind' in card.banFlag &&
+    card.banFlag.kind === 'courier-signed-out'
+      ? 0
+      : 1;
+  return cards.toSorted(
+    (a, b) => urgent(a) - urgent(b) || key(a).localeCompare(key(b)) || a.id.localeCompare(b.id),
+  );
 }
 
 /** An order that left the caller's board, with who made it leave (A3.7). */

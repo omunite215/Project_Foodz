@@ -442,6 +442,15 @@ export interface FullBoardCard extends BoardCardBase {
     /** A sample card order: no card payment behind it, so a cancellation refunds nothing. */
     sample?: boolean;
   };
+  /**
+   * F11 4.1.1, 4.1.2 (SUPPORT and ADMIN, never the demo admin or the kitchen): the courier was
+   * signed out mid-delivery ("Courier signed out · call Grace", with the banner's phone), or a
+   * banned customer's order finishes with staff confirming by phone.
+   */
+  banFlag?:
+    | { kind: 'courier-signed-out'; courierName: string; phone: string | null }
+    | { kind: 'hand-over-by-phone' }
+    | null;
 }
 
 export type BoardCard = KitchenBoardCard | FullBoardCard;

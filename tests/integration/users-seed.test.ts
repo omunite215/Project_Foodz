@@ -65,6 +65,7 @@ beforeAll(async () => {
     luis: luis.partnerId,
     robinTwoFactor: { secret: 'sealed-secret', backupCodes: 'sealed-codes' },
     sharedFingerprintHash: cardFingerprintHash(SHARED_SAMPLE_FINGERPRINT),
+    samplePasswordHash: 'sample-password-hash',
   };
 });
 
@@ -136,5 +137,13 @@ describe('seed:users (§22)', () => {
       select: { role: true, twoFactorEnabled: true },
     });
     expect(robin).toEqual({ role: 'admin', twoFactorEnabled: true });
+
+    // Acceptance signs in as Mila, Theo and Ezra with the sample customers' password.
+    const credentials = await migrator.account.findMany({
+      where: { userId: { in: [second.mila, second.theo, second.ezra] }, providerId: 'credential' },
+      select: { password: true },
+    });
+    expect(credentials).toHaveLength(3);
+    expect(credentials.every((row) => row.password === 'sample-password-hash')).toBe(true);
   });
 });

@@ -53,6 +53,11 @@ export interface UserFixturePeople {
   robinTwoFactor: { secret: string; backupCodes: string };
   /** `SHARED_SAMPLE_FINGERPRINT` under the app's keyed hash (server/security/card-fingerprint.ts). */
   sharedFingerprintHash: string;
+  /**
+   * The sample customers' password hash (copied from a sample customer the main seed made), so
+   * Mila, Theo and Ezra sign in with the same "Sample customers password". Null: none was set.
+   */
+  samplePasswordHash?: string | null;
 }
 
 async function ensurePerson(
@@ -80,6 +85,26 @@ async function ensurePerson(
     },
   });
   return id;
+}
+
+async function setSamplePassword(tx: Tx, userId: string, passwordHash: string) {
+  const account = await tx.account.findFirst({
+    where: { userId, providerId: 'credential' },
+    select: { id: true },
+  });
+  if (account) {
+    await tx.account.update({ where: { id: account.id }, data: { password: passwordHash } });
+  } else {
+    await tx.account.create({
+      data: {
+        id: seedId(`credential-${userId}`),
+        userId,
+        providerId: 'credential',
+        accountId: userId,
+        password: passwordHash,
+      },
+    });
+  }
 }
 
 interface OrderFacts {
@@ -211,6 +236,12 @@ export async function resetUserFixtures(tx: Tx, people: UserFixturePeople, at: D
   const theo = await ensurePerson(tx, USER_FIXTURES.theo, at);
   const ezra = await ensurePerson(tx, USER_FIXTURES.ezra, at);
   const robin = await ensurePerson(tx, USER_FIXTURES.robin, at, 'admin');
+  // Acceptance plays Mila, Theo and Ezra: the sample password, local and CI only (as the seed's).
+  if (people.samplePasswordHash) {
+    for (const userId of [mila, theo, ezra]) {
+      await setSamplePassword(tx, userId, people.samplePasswordHash);
+    }
+  }
   if (!(await tx.twoFactor.findFirst({ where: { userId: robin }, select: { id: true } }))) {
     await tx.twoFactor.create({
       data: {
