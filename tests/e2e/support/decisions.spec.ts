@@ -1,6 +1,16 @@
 import type { Page, TestInfo } from '@playwright/test';
 import { Client } from 'pg';
-import { codeFor, expect, signInStaff, STAFF, test } from '../admin/support';
+import { signIn } from '../account/support';
+import {
+  ACCOUNTS,
+  codeFor,
+  expect,
+  open,
+  SAMPLE_PASSWORD,
+  signInStaff,
+  STAFF,
+  test,
+} from '../admin/support';
 import { expectAccessibleBothThemes } from './support';
 
 /*
@@ -106,12 +116,13 @@ test('Dismiss 505 and uphold 506 with a warning', async ({ page }, testInfo) => 
   await dialog.getByLabel('Not supported by the evidence').check();
   await dialog.getByRole('button', { name: 'Dismiss report' }).click();
   await expect(dialog).toBeHidden({ timeout: 15_000 });
-  await expect(page.getByText('Dismissed').first()).toBeVisible();
+  await expectSettling(page);
+  await expect(page.locator(':focus')).toHaveText('Dismissed', { timeout: 10_000 });
 
   const id = ids.get(506);
   test.skip(!id, "Case 506 isn't open.");
-  await page.goto(`/admin/support/${id}`);
-  await page.waitForLoadState('networkidle');
+  await open(page, `/admin/support/${id}`);
+  await expect(page).toHaveTitle('Case 506 | Foodz Admin');
   await page.getByRole('button', { name: 'Decide' }).first().click();
   dialog = page.getByRole('dialog');
   await dialog.getByText('Uphold', { exact: true }).click();
@@ -119,7 +130,8 @@ test('Dismiss 505 and uphold 506 with a warning', async ({ page }, testInfo) => 
   await expect(dialog.getByLabel(/^Message for /)).not.toHaveValue('');
   await dialog.getByRole('button', { name: /^Uphold and warn / }).click();
   await expect(dialog).toBeHidden({ timeout: 15_000 });
-  await expect(page.getByText('Upheld').first()).toBeVisible();
+  await expectSettling(page);
+  await expect(page.locator(':focus')).toHaveText('Upheld', { timeout: 10_000 });
 });
 
 test("the order detail lists the order's cases in its Support section", async ({ page }) => {
@@ -140,4 +152,133 @@ test("the order detail lists the order's cases in its Support section", async ({
   await signInStaff(page, STAFF.support, `/admin/orders/${orderId}`);
   const section = page.getByRole('region', { name: 'Support' });
   await expect(section.getByRole('link', { name: /^Case 506 · About a courier · / })).toBeVisible();
+});
+
+/**
+ * The moment a dialog closes after a done action (design 3.15): no Decide can be pressed while the
+ * case reads back, and focus hasn't dropped to the top of the page.
+ */
+async function expectSettling(page: Page) {
+  const pressable = await page
+    .getByRole('button', { name: 'Decide' })
+    .evaluateAll(
+      (buttons) =>
+        buttons.filter(
+          (button) => button.getAttribute('aria-disabled') !== 'true' && button.checkVisibility(),
+        ).length,
+    );
+  expect(pressable).toBe(0);
+  expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true);
+}
+
+/** One query as the migrator, which owns the support tables. */
+async function sql<Row extends object>(text: string, values: unknown[] = []): Promise<Row[]> {
+  const client = new Client({
+    connectionString: process.env.DATABASE_MIGRATOR_URL ?? process.env.DATABASE_URL,
+  });
+  await client.connect();
+  try {
+    return (await client.query<Row>(text, values)).rows;
+  } finally {
+    await client.end();
+  }
+}
+
+test('a question and a decision reach her open help page at once, read there once, with no notice over it (S3.3)', async ({
+  page,
+  browser,
+}) => {
+  test.skip(!SAMPLE_PASSWORD, 'Needs the sample password (E2E_SEED_OUTPUT).');
+  const [order] = await sql<{ id: string }>(
+    `UPDATE orders SET user_id = (SELECT id FROM users WHERE email = $1)
+      WHERE number = 'S3005' RETURNING id::text AS id`,
+    [ACCOUNTS.second],
+  );
+  test.skip(!order, 'S3005 is missing: run seed:support first.');
+
+  // Priya on her phone, the help page open. Her request is the customer spec's, or sent here.
+  const her = await browser.newPage({
+    viewport: { width: 375, height: 812 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  await signIn(her, ACCOUNTS.second, SAMPLE_PASSWORD);
+  const findOpenRequest = async () =>
+    (
+      await sql<{ id: string }>(
+        `SELECT id::text AS id FROM support_cases
+          WHERE order_id = $1 AND kind = 'REFUND' AND status IN ('SENT', 'IN_REVIEW')
+          ORDER BY sent_at DESC LIMIT 1`,
+        [order!.id],
+      )
+    )[0]?.id;
+  if (!(await findOpenRequest())) {
+    await her.goto(`/orders/${order!.id}/help?kind=food`);
+    await her.getByRole('checkbox', { name: /^Kimchi × 1/ }).check();
+    await her
+      .getByRole('group', { name: 'What was wrong with Kimchi?' })
+      .getByText('Missing')
+      .click();
+    await her.getByRole('button', { name: 'Send request' }).first().click();
+  }
+  await her.goto(`/orders/${order!.id}/help`);
+  await expect(her.getByRole('heading', { level: 2, name: /^Request sent · / })).toBeVisible({
+    timeout: 15_000,
+  });
+  // What her screen reader is handed, in order.
+  await her.evaluate(() => {
+    const said: string[] = [];
+    Reflect.set(window, '__said', said);
+    new MutationObserver(() => {
+      for (const region of document.querySelectorAll('[aria-live]')) {
+        const text = region.textContent?.trim();
+        if (text && said.at(-1) !== text) said.push(text);
+      }
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+  const said = () => her.evaluate(() => Reflect.get(window, '__said') as string[]);
+
+  const caseId = await findOpenRequest();
+  test.skip(!caseId, 'No open request on S3005.');
+  await signInStaff(page, STAFF.support, `/admin/support/${caseId}`);
+  await page.getByRole('button', { name: 'Take', exact: true }).click();
+  await expect(page.getByText(/^You have this · since /)).toBeVisible();
+  await expect(her.getByRole('heading', { name: "We're looking at your request" })).toBeVisible({
+    timeout: 2_500,
+  });
+
+  await page.getByRole('button', { name: 'Ask the customer' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Question for Priya').fill('Was the lid on the kimchi tub?');
+  await pressWithCode(page, /^Send question$/);
+  await expect(dialog).toBeHidden({ timeout: 15_000 });
+
+  // Within 2 seconds of the answer (S3.3), with no notice on this page (design 5).
+  await expect(her.getByRole('heading', { name: 'We need a little more from you' })).toBeVisible({
+    timeout: 2_500,
+  });
+  const notice = her.getByRole('button', { name: 'Dismiss notice about order S3005' });
+  await her.waitForTimeout(1_500);
+  await expect(notice).toHaveCount(0);
+  expect((await said()).filter((text) => /a little more/i.test(text))).toHaveLength(1);
+
+  // The decision: on her page within 2 seconds, read once, no notice (S3.3, design 5). On
+  // Morgan's, the case changes at once and focus lands on the outcome (design 3.15).
+  await her.getByLabel('Your reply').fill('Yes, the lid was on and the tub was sealed.');
+  await her.getByRole('button', { name: 'Send reply' }).click();
+  const decide = page.getByRole('button', { name: 'Decide' }).first();
+  await expect(decide).toBeEnabled({ timeout: 10_000 });
+  await decide.click();
+  await dialog.getByRole('button', { name: 'All dishes: All' }).click();
+  await pressWithCode(page, /^Approve \$\d+\.\d{2} as credit$/);
+  await expect(dialog).toBeHidden({ timeout: 15_000 });
+  await expectSettling(page);
+  const outcome = page.getByRole('heading', { name: /^Approved \$\d+\.\d{2} as credit$/ });
+  await expect(outcome).toBeFocused({ timeout: 10_000 });
+  await expect(page.getByRole('button', { name: 'Decide' })).toHaveCount(0);
+  await expect(her.getByRole('heading', { name: /^Approved/ })).toBeVisible({ timeout: 2_500 });
+  await her.waitForTimeout(1_500);
+  await expect(notice).toHaveCount(0);
+  expect((await said()).filter((text) => /approved/i.test(text))).toHaveLength(1);
+  await her.close();
 });

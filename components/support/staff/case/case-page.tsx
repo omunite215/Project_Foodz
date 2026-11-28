@@ -47,6 +47,7 @@ import {
 } from '@/lib/admin/support-text';
 import { announce } from '@/lib/announce';
 import { clockOf } from '@/lib/help-text';
+import { oneReadAtATime } from '@/lib/one-read-at-a-time';
 import { channels } from '@/lib/realtime/channels';
 import { useChannelEvent } from '@/lib/realtime/client';
 import { useMinuteClock } from '@/lib/use-minute-clock';
@@ -60,7 +61,6 @@ import {
   CARD,
   CourierPanel,
   CustomerPanel,
-  H2,
   IncidentBlock,
   MessagesBlock,
   MoneyBlock,
@@ -96,32 +96,41 @@ export function CasePage({ initial }: { initial: CasePageView }) {
   if (shown.from !== initial) setShown({ from: initial, view: initial });
   const view = shown.view;
   const caseId = initial.caseId;
-  const read = async () => {
+  const readOnce = async () => {
     const outcome = await callAction(() => caseAction({ caseId }));
     if (outcome.ok) setShown((current) => ({ ...current, view: outcome.data }));
   };
+  const readOnceRef = useRef(readOnce);
+  useEffect(() => {
+    readOnceRef.current = readOnce;
+  });
+  // One read at a time: a ping during a read asks for one more after it, so the read after a
+  // decision never waits behind a queue of them (Next runs a page's actions one by one).
+  const reader = useRef<(() => Promise<void>) | null>(null);
+  useEffect(() => {
+    reader.current = oneReadAtATime(() => readOnceRef.current());
+  }, []);
+  const read = () => reader.current?.() ?? readOnceRef.current();
   const refetch = async () => {
     await read();
     void queryClient.invalidateQueries({ queryKey: SUPPORT_KEYS.queue });
     void queryClient.invalidateQueries({ queryKey: SUPPORT_KEYS.badge });
   };
-  const readRef = useRef(read);
-  useEffect(() => {
-    readRef.current = read;
-  });
   useChannelEvent(
     shell.readOnly ? channels.supportDemo : channels.support,
     'support.changed',
     (event) => {
-      if (event.caseId === caseId) void readRef.current();
+      if (event.caseId === caseId) void read();
     },
   );
   useEffect(() => {
     const onVisible = () => {
-      if (document.visibilityState === 'visible') void readRef.current();
+      if (document.visibilityState === 'visible') void read();
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
+    // The reader lives in a ref.
+    // oxlint-disable-next-line react/exhaustive-deps
   }, []);
 
   return (
@@ -163,13 +172,18 @@ function FullCase({ view, refetch }: { view: FullCaseView; refetch: () => Promis
     null,
   );
   const [holding, setHolding] = useState(false);
+  // Between a done action and the case read after it: the bar can't be pressed (design 3.15).
+  const [settling, setSettling] = useState(false);
+  const focusOutcome = useRef(false);
   const opener = useRef<HTMLElement | null>(null);
   const outcomeRef = useRef<HTMLHeadingElement>(null);
+  const statusRef = useRef<HTMLSpanElement>(null);
   const raceRef = useRef<HTMLDivElement>(null);
   const timeZone = shell.timeZone;
   const clock = (iso: string) => clockOf(iso, timeZone);
   const actions = view.actions;
   const readOnly = actions.readOnly;
+  const inert = readOnly || !online || settling;
   const open = isOpenStatus(view.status);
   const mine =
     view.holder?.name !== undefined &&
@@ -181,6 +195,15 @@ function FullCase({ view, refetch }: { view: FullCaseView; refetch: () => Promis
   const sentAt = view.history[0]?.at ?? null;
   // The timeline and feedback word times from the minute clock (never Date during render).
   const now = new Date(useMinuteClock());
+
+  // The case read back after an action: a refund decision's heading takes focus; a report's
+  // decision, a close or a question focuses the status.
+  const decided = Boolean(view.money.decision);
+  useEffect(() => {
+    if (settling || !focusOutcome.current) return;
+    focusOutcome.current = false;
+    requestAnimationFrame(() => ((decided && outcomeRef.current) || statusRef.current)?.focus());
+  }, [settling, decided]);
 
   const take = async (force: boolean) => {
     if (holding) return false;
@@ -243,15 +266,15 @@ function FullCase({ view, refetch }: { view: FullCaseView; refetch: () => Promis
         type="button"
         size="kitchen"
         variant={variant === 'default' ? 'default' : 'outline'}
-        aria-disabled={readOnly || !online || undefined}
+        aria-disabled={inert || undefined}
         className={cn(
           variant !== 'default' && 'bg-white',
           variant === 'danger-outline' &&
             'border-destructive text-destructive hover:text-destructive',
-          (readOnly || !online) && 'cursor-not-allowed opacity-60',
+          inert && 'cursor-not-allowed opacity-60',
         )}
         onClick={(event) => {
-          if (readOnly) return;
+          if (readOnly || settling) return;
           if (!online) {
             announce("You're offline.");
             return;
@@ -295,6 +318,7 @@ function FullCase({ view, refetch }: { view: FullCaseView; refetch: () => Promis
           Waiting for {first}&apos;s answer. You can still reply below.
         </p>
       ) : null}
+      {settling ? <output className="text-body-5 text-neutral-3">Updating the case…</output> : null}
       {readOnly ? <p className="text-body-5 text-neutral-3">Read-only in the demo</p> : null}
       {!online && barButtons.length > 0 ? (
         <p className="text-body-5 text-neutral-3">You&apos;re offline.</p>
@@ -374,7 +398,16 @@ function FullCase({ view, refetch }: { view: FullCaseView; refetch: () => Promis
             <Icon className="size-3.5" aria-hidden />
             {KIND_CHIPS[view.kind]}
           </span>
-          <span className={cn(CHIP, 'bg-neutral-7')}>{STATUS_CHIPS[view.status]}</span>
+          <span
+            ref={statusRef}
+            tabIndex={-1}
+            className={cn(
+              CHIP,
+              'bg-neutral-7 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+            )}
+          >
+            {STATUS_CHIPS[view.status]}
+          </span>
           {refund && view.money.paidWith === 'card' ? (
             <span className={cn(CHIP, refund.state === 'failed' ? 'bg-tag-4-bg' : 'bg-neutral-7')}>
               {refund.state === 'failed'
@@ -468,7 +501,6 @@ function FullCase({ view, refetch }: { view: FullCaseView; refetch: () => Promis
           {evidence}
         </div>
       </div>
-      <h2 className={cn(H2, 'sr-only')}>Dialogs</h2>
       <CaseDialogs
         view={view}
         open={dialog}
@@ -478,11 +510,15 @@ function FullCase({ view, refetch }: { view: FullCaseView; refetch: () => Promis
           requestAnimationFrame(() => opener.current?.focus());
         }}
         onDone={(done) => {
+          // Focus stays on the pressed button, which can't be pressed again, until the case
+          // reads back; then it moves to the outcome (design 3.15).
+          setSettling(true);
           setDialog(null);
           if (done.boardNotice) showBoardNotice(done.boardNotice);
-          void refetch().then(() => {
-            requestAnimationFrame(() => (outcomeRef.current ?? opener.current)?.focus());
-            return undefined;
+          requestAnimationFrame(() => opener.current?.focus());
+          void refetch().finally(() => {
+            focusOutcome.current = true;
+            setSettling(false);
           });
         }}
       />

@@ -6,6 +6,7 @@ import {
   NOTICE_VISIBLE_MS,
   noticeFrom,
   noticeHiddenOn,
+  noticeReadInPlace,
   orderNoticesReducer,
   viewOrderName,
 } from './order-notices';
@@ -81,6 +82,17 @@ describe('order notices (F5 design 9)', () => {
     expect(noticeHiddenOn('/account/orders', 'abc')).toBe(true);
     expect(noticeHiddenOn('/menu', 'abc')).toBe(false);
     expect(noticeHiddenOn('/orders/other', 'abc')).toBe(false);
+  });
+
+  it("keeps a support answer off the order's help page, read there once (F10 S3.3)", () => {
+    expect(noticeHiddenOn('/orders/abc/help', 'abc', 'help')).toBe(true);
+    expect(noticeHiddenOn('/orders/abc/help', 'other', 'help')).toBe(false);
+    expect(noticeHiddenOn('/orders/abc/help', 'abc', 'ready')).toBe(false);
+    expect(noticeHiddenOn('/menu', 'abc', 'help')).toBe(false);
+    expect(noticeReadInPlace('/orders/abc/help', { orderId: 'abc', status: 'help' })).toBe(true);
+    expect(noticeReadInPlace('/orders/abc', { orderId: 'abc', status: 'help' })).toBe(true);
+    expect(noticeReadInPlace('/menu', { orderId: 'abc', status: 'help' })).toBe(false);
+    expect(noticeReadInPlace('/orders/abc', { orderId: 'abc', status: 'ready' })).toBe(false);
   });
 
   it('names its buttons with the order', () => {
