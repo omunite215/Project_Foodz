@@ -177,6 +177,8 @@ export interface OrderProgress {
   rating?: OrderRatingView | null;
   /** F10 (contract §4.2): what "Get help" offers now, and her request, report and pings. */
   help?: OrderHelpView | null;
+  /** F11 (S6.2): the courier can't finish; Foodz Kitchen will. The code card stays. */
+  delivery?: { problem: 'courier-signed-out' | null };
   /** The server's clock when this was built; the page words every time from it. */
   asOf: string;
   /** The order's version: compare with `order.status-changed` events (S3.7). */

@@ -448,7 +448,7 @@ export const decideCourierReportInput = z
     idempotencyKey: z.uuid(),
     decision: z.enum(['dismiss', 'uphold']),
     dismissReason: z.enum(DISMISS_REASONS).optional(),
-    action: z.enum(['warn', 'suspend', 'none']).optional(),
+    action: z.enum(['warn', 'suspend', 'ban', 'none']).optional(),
     warning: plainText(300).optional(),
     suspend: z
       .object({
@@ -457,11 +457,31 @@ export const decideCourierReportInput = z
       })
       .strict()
       .optional(),
+    /**
+     * F11 A92.1: the ban dialog's answer, checked in full by the users module's `banUserInput`
+     * (the case's idempotency key covers both).
+     */
+    ban: z
+      .object({
+        accountVersion: z.int().min(0),
+        previewToken: z.string().regex(/^[0-9a-f]{64}$/),
+        reason: plainText(500).optional(),
+        staffNote: plainText(500).optional(),
+        duration: z.unknown(),
+        orderChoices: z.array(z.unknown()).max(20).default([]),
+        startAfterDelivery: z.boolean().optional(),
+        seen: z.array(z.unknown()).max(30).default([]),
+      })
+      .strict()
+      .optional(),
     staffNote: plainText(500).optional(),
     stepUp: stepUpInput.optional(),
   })
   .strict()
   .superRefine((value, ctx) => {
+    if (value.action === 'ban' && !value.ban) {
+      ctx.addIssue({ code: 'custom', path: ['ban'], message: 'Choose how long the ban lasts.' });
+    }
     if (value.decision === 'dismiss' && !value.dismissReason) {
       ctx.addIssue({ code: 'custom', path: ['dismissReason'], message: 'Choose a reason.' });
     }
@@ -762,7 +782,9 @@ export type QueueFlag =
   | 'frequent-requests'
   | 'high-refunds'
   | 'never-arrived-repeat'
-  | 'courier-flagged';
+  | 'courier-flagged'
+  // F11: the customer's account is banned.
+  | 'account-banned';
 export interface QueueRow {
   caseId: string;
   number: number;
@@ -854,6 +876,8 @@ export interface CaseActionResult {
   status: CaseStatus;
   replayed: boolean;
   boardNotice: string | null;
+  /** F11 A92.1: the ban a report decision started, for the toast's Undo. */
+  ban?: { banId: string; state: 'ACTIVE' | 'PENDING'; version: number; undoUntil: string };
 }
 
 // ------------------------------------------------------------------ refusal details

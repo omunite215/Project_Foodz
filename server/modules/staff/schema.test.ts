@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { STEP_UP_ERRORS, stepUpInput } from './schema';
+import { STEP_UP_ERRORS, STEP_UP_WINDOW_MS, stepUpInput, stepUpWindowMs } from './schema';
 
 const messagesOf = (result: { error?: { issues: { message: string }[] } }) =>
   result.error?.issues.map((issue) => issue.message) ?? [];
@@ -36,5 +36,23 @@ describe('stepUpInput (A7.10)', () => {
     expect(stepUpInput.safeParse({ method: 'totp', code: '123456', orderId: 'x' }).success).toBe(
       false,
     );
+  });
+});
+
+describe('the step-up window knob (F11 §22)', () => {
+  it('only shortens, only under the test flag, never on production', () => {
+    expect(stepUpWindowMs({})).toBe(STEP_UP_WINDOW_MS);
+    expect(stepUpWindowMs({ STEP_UP_MINUTES: '1' })).toBe(STEP_UP_WINDOW_MS);
+    expect(stepUpWindowMs({ FOODZ_TEST_TIMING: '1', STEP_UP_MINUTES: '1' })).toBe(60_000);
+    expect(stepUpWindowMs({ FOODZ_TEST_TIMING: '1', STEP_UP_MINUTES: '30' })).toBe(
+      STEP_UP_WINDOW_MS,
+    );
+    expect(
+      stepUpWindowMs({
+        FOODZ_TEST_TIMING: '1',
+        STEP_UP_MINUTES: '1',
+        FOODZ_DEPLOYMENT: 'production',
+      }),
+    ).toBe(STEP_UP_WINDOW_MS);
   });
 });

@@ -22,7 +22,7 @@ import { readyLateMinutes } from '@/server/modules/orders/progress';
 import { staffOrderFeedbackIn } from '@/server/modules/ratings/service';
 import { passStepUp, stepUpFreshUntilFor } from '@/server/modules/staff/service';
 import { getOrderSupport, timelineCases } from '@/server/modules/support/queue';
-import { STEP_UP_WINDOW_MS } from '@/server/modules/staff/schema';
+import { stepUpWindowMs } from '@/server/modules/staff/schema';
 import { isRealtimeConfigured } from '@/server/realtime/config';
 import { type BoardEffect, runBoardEffects } from './effects';
 import {
@@ -31,6 +31,7 @@ import {
   type BoardLineRow,
   type BoardOrderRow,
   countRecentAudits,
+  findBanFacts,
   findDish,
   findOrder as findOrderRow,
   findOrderByNumber,
@@ -62,6 +63,7 @@ import {
   findOrderInput,
   type FindOrderResult,
   type ForwardMove,
+  type FullOrderDetail,
   LATENESS,
   markDeliveredInput,
   markPickedUpInput,
@@ -455,7 +457,21 @@ export async function getStaffOrderDetail(
     ...(detail.view === 'full' &&
       (viewer.role === 'support' || viewer.role === 'admin') && {
         support: await getOrderSupport(actor, found.order.id),
+        ban: viewer.isDemo ? null : await banFactsOf(actor, found.order.id),
       }),
+  };
+}
+
+async function banFactsOf(actor: UserActor, orderId: string): Promise<FullOrderDetail['ban']> {
+  const row = await runAs(actor, (ctx) => findBanFacts(ctx, orderId));
+  if (!row) return null;
+  return {
+    customerUserId: row.customerUserId,
+    courierSignedOut:
+      row.signedOut && row.courierName ? { name: row.courierName, phone: row.courierPhone } : null,
+    pendingBan: row.pendingBan,
+    finishByStaff:
+      row.finishNote && row.finishBy ? { note: row.finishNote, byName: row.finishBy } : null,
   };
 }
 
@@ -890,7 +906,7 @@ async function cancelFlow(
       if (stepUpNeeded(stepUpFacts(current.order), fresh, now)) {
         await passStepUp(actor, stepUp, now);
         steppedUp = true;
-        fresh = new Date(now.getTime() + STEP_UP_WINDOW_MS);
+        fresh = new Date(now.getTime() + stepUpWindowMs());
       }
     }
   }
@@ -909,7 +925,7 @@ async function cancelFlow(
         403,
         {
           action: 'refund',
-          windowMinutes: STEP_UP_WINDOW_MS / MINUTE_MS,
+          windowMinutes: stepUpWindowMs() / MINUTE_MS,
         },
       );
     }

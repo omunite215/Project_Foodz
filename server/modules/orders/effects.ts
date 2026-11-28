@@ -10,6 +10,7 @@ import { orderDelivered } from '@/server/jobs/earnings-events';
 import { logger } from '@/server/logger';
 import { notify } from '@/server/modules/notifications/service';
 import { keepSavedCard } from '@/server/modules/payments/service';
+import { recordCardFingerprint } from '@/server/modules/users/fingerprints';
 import { sendEmail } from '@/server/notifications/email';
 import { paymentGateway } from '@/server/payments/stripe';
 import { redis, waitUntilReady } from '@/server/redis';
@@ -42,6 +43,8 @@ export type OrderEffect =
   | { kind: 'refund'; orderId: string }
   | { kind: 'cancelIntent'; paymentIntentId: string }
   | { kind: 'keepCard'; customerId: string; paymentMethodId: string; fingerprint: string | null }
+  /** F11 A98.2: a live-mode card that paid, for the shared-card flag. */
+  | { kind: 'cardFingerprint'; userId: string; fingerprint: string }
   | { kind: 'decline'; userId: string; paymentIntentId: string }
   | { kind: 'expiry'; orderId: string; expiresAt: string }
   /** Realtime: the order's status or payment changed (F5 contract 5). */
@@ -115,6 +118,9 @@ async function runEffect(effect: OrderEffect) {
     }
     case 'keepCard':
       await keepSavedCard(effect);
+      return;
+    case 'cardFingerprint':
+      await recordCardFingerprint(effect.userId, effect.fingerprint, 'payment');
       return;
     case 'decline': {
       const network = await networkOf(effect.paymentIntentId);

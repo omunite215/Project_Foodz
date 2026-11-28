@@ -294,6 +294,11 @@ export interface PartnerDeliveryTracking {
   problem: { kind: ProblemKind } | null;
   otp: { locked: boolean; triesLeft: number };
   notice: { kind: PartnerTrackingNotice; orderNumber: string; at: string } | null;
+  /**
+   * F11 A90: the customer's account was banned and staff let the order finish: "Call Foodz
+   * Kitchen at the door. They'll confirm the hand-over." He is never told why.
+   */
+  handOverByStaff?: boolean;
 }
 export type PartnerDeliveryF8 = Omit<PartnerDelivery, 'dropoff'> & PartnerDeliveryTracking;
 

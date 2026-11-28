@@ -12,6 +12,7 @@ import { notifyIn } from '@/server/modules/notifications/service';
 import { cardLabel } from '@/server/modules/orders/text';
 import { suspendPartner } from '@/server/modules/partners/review-service';
 import { passStepUp, stepUpFreshUntilFor } from '@/server/modules/staff/service';
+import { banUser } from '@/server/modules/users/service';
 import { paymentGateway } from '@/server/payments/stripe';
 import { type StoreClock, storeClock } from './clock';
 import { newCreditCode } from './credit-code';
@@ -1220,10 +1221,12 @@ export async function decideCourierReport(
       });
     }
   }
+  const banning = parsed.decision === 'uphold' && parsed.action === 'ban';
   const payload = {
     decision: parsed.decision,
     reasonCode: parsed.decision === 'dismiss' ? (parsed.dismissReason ?? null) : null,
-    action: parsed.decision === 'uphold' ? parsed.action : null,
+    // F11: the decision is written upheld with no action, then the ban marks it banned (A92.1).
+    action: parsed.decision === 'uphold' ? (banning ? 'none' : parsed.action) : null,
     warning: parsed.warning ?? null,
     delaySeconds: Math.round(supportTimings().warningDelayHours * 3600),
     staffNote: parsed.staffNote ?? null,
@@ -1232,7 +1235,7 @@ export async function decideCourierReport(
     idleMinutes: SUPPORT_LIMITS.idleMinutes,
   };
   const box: { decided: repo.Outcome | null } = { decided: null };
-  const record = async (ctx: DbContext, steppedUp: boolean) => {
+  const record = async (ctx: DbContext, steppedUp: boolean, banId: string | null = null) => {
     const outcome = await repo.decideCourierReport(
       ctx,
       parsed.caseId,
@@ -1252,8 +1255,9 @@ export async function decideCourierReport(
       data: {
         caseId: parsed.caseId,
         partnerId: row.report?.partnerId ?? null,
-        action: payload.action,
+        action: banning ? 'banned' : payload.action,
         reason: payload.reasonCode,
+        ...(banId && { banId }),
       },
     });
     if (parsed.action === 'warn') {
@@ -1265,7 +1269,34 @@ export async function decideCourierReport(
       });
     }
   };
-  if (parsed.decision === 'uphold' && parsed.action === 'suspend' && parsed.suspend) {
+  let banned: CaseActionResult['ban'];
+  if (banning && parsed.ban) {
+    // F11's ban with its preview check and effects; upheld and banned together, or neither.
+    const started = await banUser(
+      actor,
+      {
+        userId: row.report.partner.userId,
+        expectedVersion: parsed.ban.accountVersion,
+        idempotencyKey: parsed.idempotencyKey,
+        previewToken: parsed.ban.previewToken,
+        reason: parsed.ban.reason,
+        staffNote: parsed.ban.staffNote,
+        duration: parsed.ban.duration,
+        orderChoices: parsed.ban.orderChoices,
+        startAfterDelivery: parsed.ban.startAfterDelivery,
+        seen: parsed.ban.seen,
+        stepUp: parsed.stepUp,
+      },
+      { now, within: (ctx, banId) => record(ctx, false, banId), reportCaseId: parsed.caseId },
+    );
+    banned = {
+      banId: started.banId,
+      state: started.state,
+      version: started.version,
+      undoUntil: started.undoUntil,
+    };
+    if (started.replayed) box.decided = { outcome: 'replayed' };
+  } else if (parsed.decision === 'uphold' && parsed.action === 'suspend' && parsed.suspend) {
     const partnerId = row.report.partnerId;
     // F6's suspension, its code step and its effects; the report's decision commits with it.
     await suspendPartner(
@@ -1312,7 +1343,12 @@ export async function decideCourierReport(
     version: latest?.version ?? 0,
     status: asStatus(latest?.status),
     replayed: false,
-    boardNotice: parsed.decision === 'uphold' ? 'Report upheld.' : 'Report dismissed.',
+    boardNotice: banning
+      ? 'Report upheld. The courier is banned.'
+      : parsed.decision === 'uphold'
+        ? 'Report upheld.'
+        : 'Report dismissed.',
+    ...(banned && { ban: banned }),
   };
 }
 

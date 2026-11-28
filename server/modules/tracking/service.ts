@@ -436,6 +436,7 @@ export async function getCurrentDeliveryF8(actor: UserActor): Promise<PartnerDel
       : null,
     problem: problemFact(row.problemKind),
     otp: { locked: row.otpLockedAt !== null, triesLeft: triesLeft(row.otpWrongTries) },
+    handOverByStaff: row.handOverByStaff,
     // P43.4: "asked to wait" stays readable for 10 minutes for a phone that missed the event.
     notice:
       row.noAnswerWaitRestartedAt &&
@@ -1593,6 +1594,19 @@ export async function cancelUnreachable(
 }
 
 // ------------------------------------------------------------------ a courier signed out mid-delivery (F11 A91.5)
+
+/** S6.2: her page says the courier can't finish and Foodz Kitchen will; never why. */
+export async function getCustomerDeliveryProblem(
+  actor: UserActor,
+  orderId: string,
+): Promise<'courier-signed-out' | null> {
+  const own = await runAs(actor, (ctx) => repo.findOwnOrder(ctx, orderId, actor.userId));
+  if (!own) return null;
+  const row = await runAsSystem('customer delivery problem', (ctx) =>
+    repo.findTrackedByOrder(ctx, orderId),
+  );
+  return row?.status === 'PICKED_UP' && row.courierSignedOutAt ? 'courier-signed-out' : null;
+}
 
 /**
  * The ban already marked the delivery (`courier_signed_out_at`) in its transaction; this tells

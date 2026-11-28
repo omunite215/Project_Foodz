@@ -24,6 +24,7 @@
     "seed:partners": "tsx prisma/seed-partners.ts",
     "seed:earnings": "tsx prisma/seed-earnings.ts",
     "seed:support": "tsx prisma/seed-support.ts",
+    "seed:users": "tsx prisma/seed-users.ts",
     "db:studio": "prisma studio",
     "test": "vitest run",
     "test:unit": "vitest run --project unit",

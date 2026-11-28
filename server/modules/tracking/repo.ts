@@ -134,6 +134,10 @@ export interface TrackedDelivery {
   lastPointAt: Date | null;
   lastLat: number | null;
   lastLng: number | null;
+  /** F11 A91.5: the courier was banned while carrying it. */
+  courierSignedOutAt: Date | null;
+  /** F11 A90: "Let it finish": staff confirm the hand-over at the door. */
+  handOverByStaff: boolean;
 }
 
 async function tracked(ctx: DbContext, column: 'id' | 'partner' | 'order', value: string) {
@@ -157,7 +161,10 @@ async function tracked(ctx: DbContext, column: 'id' | 'partner' | 'order', value
            d.problem_at AS "problemAt", d.otp_wrong_tries AS "otpWrongTries", d.otp_locked_at AS "otpLockedAt",
            p.last_point_at AS "lastPointAt",
            CASE WHEN p.last_location IS NULL THEN NULL ELSE ST_Y(p.last_location::geometry) END AS "lastLat",
-           CASE WHEN p.last_location IS NULL THEN NULL ELSE ST_X(p.last_location::geometry) END AS "lastLng"
+           CASE WHEN p.last_location IS NULL THEN NULL ELSE ST_X(p.last_location::geometry) END AS "lastLng",
+           d.courier_signed_out_at AS "courierSignedOutAt",
+           EXISTS (SELECT 1 FROM user_ban_orders bo JOIN user_bans b ON b.id = bo.ban_id
+             WHERE bo.order_id = o.id AND bo.choice = 'finish' AND b.state <> 'ENDED') AS "handOverByStaff"
     FROM deliveries d
     JOIN orders o ON o.id = d.order_id
     JOIN users cu ON cu.id = o.user_id

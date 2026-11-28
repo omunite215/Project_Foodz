@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isDeployedProduction } from '@/server/deployment';
 import { TWO_FACTOR_METHODS } from '@/server/modules/auth/schema';
 
 /*
@@ -13,6 +14,19 @@ export const STAFF_SESSION_MS = 12 * 60 * 60 * 1000;
 export const SESSION_WARNING_MS = 15 * 60 * 1000;
 /** A7.10: a sign-in or a code check covers money-back actions for this long. */
 export const STEP_UP_WINDOW_MS = 10 * 60 * 1000;
+
+/**
+ * The window in use: the story's 10 minutes, or shorter under the test-only timing flag
+ * (`FOODZ_TEST_TIMING=1` with `STEP_UP_MINUTES`), never on a production deployment (F11 §22).
+ */
+export function stepUpWindowMs(env: Record<string, string | undefined> = process.env): number {
+  const on = env.FOODZ_TEST_TIMING === '1' || env.FOODZ_TEST_TIMING === 'true';
+  if (!on || isDeployedProduction(env) || !env.STEP_UP_MINUTES) return STEP_UP_WINDOW_MS;
+  const minutes = Number(env.STEP_UP_MINUTES);
+  return Number.isFinite(minutes) && minutes >= 0 && minutes * 60_000 <= STEP_UP_WINDOW_MS
+    ? minutes * 60_000
+    : STEP_UP_WINDOW_MS;
+}
 
 export const STEP_UP_ERRORS = {
   totp: "That code didn't work. Check your app and try again.",

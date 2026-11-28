@@ -10,7 +10,7 @@ import { logger } from '@/server/logger';
 import { audit } from '@/server/modules/audit/service';
 import { cityAndZip, firstNameOf } from '@/server/modules/delivery/text';
 import { passStepUp, stepUpFreshUntilFor } from '@/server/modules/staff/service';
-import { type CsvCell, money as moneyCell, reportCsvRow, toCsv } from './csv';
+import { accountStatusOf, type CsvCell, money as moneyCell, reportCsvRow, toCsv } from './csv';
 import { announceEarnings, notifyPartnerOfEntry } from './effects';
 import * as repo from './repo';
 import {
@@ -1066,6 +1066,7 @@ async function reportData(
       partnerId: sum.partnerId,
       name: sum.deleted ? deletedPartnerName(sum.partnerId) : sum.name,
       deleted: sum.deleted,
+      banned: !sum.deleted && sum.banned,
       masked: sum.masked,
       hidden: false,
       vehicle: sum.vehicle,
@@ -1078,6 +1079,7 @@ async function reportData(
         partnerId: real.partnerId,
         name: real.name,
         deleted: false,
+        banned: false,
         masked: real.masked,
         hidden: true,
         vehicle: real.vehicle,
@@ -1167,9 +1169,18 @@ const REPORT_HEADER = [
   'Paid out',
   'Opening balance',
   'Closing balance',
+  'Status',
 ];
 
-const ENTRIES_HEADER = ['Time', 'Kind', 'Order', 'Amount', 'Message to partner', 'Recorded by'];
+const ENTRIES_HEADER = [
+  'Time',
+  'Kind',
+  'Order',
+  'Amount',
+  'Message to partner',
+  'Recorded by',
+  'Status',
+];
 
 export interface CsvFile {
   fileName: string;
@@ -1205,7 +1216,18 @@ export async function exportEarningsReport(actor: UserActor, input: unknown): Pr
   return runAs(actor, async (ctx) => {
     const { filtered } = await reportData(ctx, viewer, query);
     const rows: CsvCell[][] = filtered.flatMap((row) =>
-      row.figures ? [reportCsvRow(row, query, row.figures)] : [],
+      row.figures
+        ? [
+            reportCsvRow(
+              {
+                ...row,
+                status: accountStatusOf({ deleted: row.deleted, banned: row.banned ?? false }),
+              },
+              query,
+              row.figures,
+            ),
+          ]
+        : [],
     );
     await audit(ctx, {
       action: 'report.exported',
@@ -1248,6 +1270,7 @@ export async function exportPartnerEntries(
       limit: 100_000,
       offset: 0,
     });
+    const status = accountStatusOf(partner);
     const rows: CsvCell[][] = entries.map((entry) => {
       const row = toLedgerRow(entry, viewer);
       return [
@@ -1257,6 +1280,7 @@ export async function exportPartnerEntries(
         moneyCell(row.amountCents),
         row.message,
         recordedByRole(row.recordedBy),
+        status,
       ];
     });
     await audit(ctx, {

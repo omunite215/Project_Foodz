@@ -192,6 +192,13 @@ async function decideAndApply(
       const effects: OrderEffect[] = [
         { kind: 'email', orderId: order.id, email: 'receipt', change: 'placed' },
       ];
+      if (intent.card?.livemode && intent.card.fingerprint) {
+        effects.push({
+          kind: 'cardFingerprint',
+          userId: order.userId,
+          fingerprint: intent.card.fingerprint,
+        });
+      }
       if (intent.saveCard && intent.customerId && intent.paymentMethodId) {
         effects.push({
           kind: 'keepCard',

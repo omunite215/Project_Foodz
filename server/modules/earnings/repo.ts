@@ -218,6 +218,7 @@ export interface StaffPartnerRow {
   vehicle: string;
   status: string;
   deleted: boolean;
+  banned: boolean;
 }
 
 export async function findPartnerForStaff(
@@ -227,7 +228,8 @@ export async function findPartnerForStaff(
   const rows = await db(ctx).$queryRaw<StaffPartnerRow[]>`
     SELECT pd.id::text, pd.user_id::text AS "userId", pd.name, pd.masked, pd.is_demo AS "isDemo",
            pd.vehicle_type::text AS vehicle, pd.status::text AS status,
-           coalesce((SELECT u.deleted_at IS NOT NULL FROM users u WHERE u.id = pd.user_id), false) AS deleted
+           coalesce((SELECT u.deleted_at IS NOT NULL FROM users u WHERE u.id = pd.user_id), false) AS deleted,
+           coalesce((SELECT u.banned FROM users u WHERE u.id = pd.user_id), false) AS banned
     FROM partner_directory pd
     WHERE pd.id = ${partnerId}::uuid`;
   return rows[0] ?? null;
@@ -348,6 +350,8 @@ export interface ReportSumsRow {
   isDemo: boolean;
   vehicle: VehicleType;
   deleted: boolean;
+  /** F11 (P76.3): the account is banned. */
+  banned: boolean;
   deliveries: number;
   deliveryPayCents: number;
   tipsCents: number;
@@ -384,6 +388,7 @@ export function reportSums(
     SELECT s.partner_id::text AS "partnerId", pd.name, pd.masked, pd.is_demo AS "isDemo",
            pd.vehicle_type::text AS vehicle,
            coalesce((SELECT u.deleted_at IS NOT NULL FROM users u WHERE u.id = pd.user_id), false) AS deleted,
+           coalesce((SELECT u.banned FROM users u WHERE u.id = pd.user_id), false) AS banned,
            s.deliveries, s.pay::float8 AS "deliveryPayCents", s.tips::float8 AS "tipsCents",
            s.adj::float8 AS "adjustmentsCents", s.cash::float8 AS "cashCollectedCents",
            s.handed::float8 AS "cashHandedInCents", s.paid::float8 AS "paidOutCents",

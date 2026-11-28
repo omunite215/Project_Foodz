@@ -31,6 +31,7 @@ import {
   INCIDENT_WORDS,
   REJECT_WORDS,
   accountAgeWords,
+  caseEventWords,
   caseOutcomeWords,
   askedWords,
   codeLast4,
@@ -96,16 +97,20 @@ async function flagsFor(ctx: DbContext, rows: readonly repo.DirectoryRow[], view
     return { customers: new Map<string, QueueFlag[]>(), couriers: new Set<string>() };
   const customerStats = customers.length > 0 ? await repo.customerFlagStats(ctx, customers) : [];
   const courierStats = couriers.length > 0 ? await repo.courierFlagStats(ctx, couriers) : [];
+  const banned = customers.length > 0 ? await repo.bannedCustomers(ctx, customers) : new Set();
   return {
     customers: new Map(
-      customerStats.map((stat) => [
+      customerStats.map((stat): [string, QueueFlag[]] => [
         stat.user_id,
-        customerFlags({
-          requests30d: stat.requests_30d,
-          neverArrived90d: stat.never_arrived_90d,
-          paid90dCents: Number(stat.paid_90d_cents),
-          back90dCents: Number(stat.back_90d_cents),
-        }),
+        [
+          ...customerFlags({
+            requests30d: stat.requests_30d,
+            neverArrived90d: stat.never_arrived_90d,
+            paid90dCents: Number(stat.paid_90d_cents),
+            back90dCents: Number(stat.back_90d_cents),
+          }),
+          ...(banned.has(stat.user_id) ? (['account-banned'] as const) : []),
+        ],
       ]),
     ),
     couriers: new Set(
@@ -492,6 +497,7 @@ export async function getCase(actor: UserActor, input: unknown, now = new Date()
       type: event.type,
       byName: event.actorName,
       by: event.actorKind,
+      words: caseEventWords(event.type, event.data),
     })),
     actions: {
       take: !readOnly && open && directory.holder_id !== actor.userId,
@@ -517,6 +523,9 @@ export async function getCase(actor: UserActor, input: unknown, now = new Date()
         !readOnly && open && kind === 'FROM_COURIER' ? (isAdmin ? 'yes' : 'needs-admin') : false,
       readOnly,
       ownCase: directory.customer_id === actor.userId,
+      // F11 A92: a ban from the case (the courier's through the report decision).
+      banCustomer: !readOnly && open && kind === 'FROM_COURIER',
+      banCourier: !readOnly && open && kind === 'ABOUT_COURIER',
     },
   };
 }
@@ -581,6 +590,9 @@ function courierPanel(
   if (!panel || !partnerId) return null;
   return {
     partnerId,
+    // F11: "Open account" and the ban line on the panel.
+    userId: panel.partner.userId,
+    banned: panel.partner.user.banned === true,
     name: panel.partner.user.name,
     rating: panel.partner.ratingCount > 0 ? Math.round(panel.partner.ratingAvg * 10) / 10 : null,
     deliveries30d: panel.deliveries30d,

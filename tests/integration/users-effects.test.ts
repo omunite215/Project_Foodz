@@ -92,6 +92,8 @@ const effects = await import('@/server/modules/users/effects');
 const { sendAccountEmail } = await import('@/server/modules/users/emails');
 const orders = await import('@/server/modules/orders/actions');
 const sync = await import('@/server/modules/orders/payment-sync');
+const orderService = await import('@/server/modules/orders/service');
+const boardService = await import('@/server/modules/board/service');
 
 let migrator: PrismaClient;
 let fake: FakeStripe;
@@ -278,6 +280,14 @@ describe("a customer's open orders (A90, X2)", () => {
     });
     expect(fake.count('cancelIntent')).toBeGreaterThanOrEqual(1);
     expect((await order(finishing)).status).toBe('PLACED');
+    switchBrowser(morgan.browser);
+    const detail = await boardService.getStaffOrderDetail(morgan.actor, finishing);
+    expect(detail && 'ban' in detail ? detail.ban : undefined).toEqual({
+      customerUserId: mila.userId,
+      courierSignedOut: null,
+      pendingBan: false,
+      finishByStaff: { note: 'Already out of the oven', byName: 'Morgan Diaz' },
+    });
     expect(await order(late.id)).toMatchObject({
       status: 'CANCELLED',
       cancelReason: 'account-banned',
@@ -506,7 +516,7 @@ async function carrying(name: string) {
     },
     select: { id: true },
   });
-  return { courier, orderId: ready.id, deliveryId: delivery.id };
+  return { courier, priya, orderId: ready.id, deliveryId: delivery.id };
 }
 
 describe('a ban that waits for a delivery (K3)', () => {
@@ -563,6 +573,14 @@ describe('a ban that waits for a delivery (K3)', () => {
     expect(delivery.status).toBe('PICKED_UP');
     expect(delivery.courierSignedOutAt).not.toBeNull();
     expect((await effectRows(result.banId)).map((r) => r.kind)).toContain('carried-now');
+    const view = await orderService.getOrderView(theo.priya.actor, theo.orderId);
+    expect(view?.progress.delivery).toEqual({ problem: 'courier-signed-out' });
+    switchBrowser(daniel.browser);
+    const detail = await boardService.getStaffOrderDetail(daniel.actor, theo.orderId);
+    expect(detail && 'ban' in detail ? detail.ban?.courierSignedOut : undefined).toEqual({
+      name: 'Theo Grant',
+      phone: '+16175550199',
+    });
     await effects.runBanEffects(inPlace, result.banId, 'start');
     expect(
       mocks.publish.mock.calls.some(

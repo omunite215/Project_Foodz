@@ -21,6 +21,7 @@ import {
   orderEffectKind,
   planEffects,
   sortEffects,
+  usersTimings,
 } from './rules';
 import { emailEvent } from './service';
 
@@ -162,10 +163,7 @@ async function runStartEffect(ban: repo.BanRow, effect: repo.EffectRow): Promise
 /** X2.4: an order that raced the ban never survives it; each found gets its own effect. */
 async function planLateOrders(ban: repo.BanRow): Promise<string[]> {
   return runAsSystem('ban late orders', async (ctx) => {
-    const known = new Set((await repo.banOrders(ctx, ban.id)).map((o) => o.orderId));
-    const late = (await repo.ordersSince(ctx, ban.userId, ban.startsAt ?? ban.createdAt)).filter(
-      (o) => !known.has(o.orderId),
-    );
+    const late = await repo.unlistedOpenOrders(ctx, ban.userId, ban.id);
     await repo.addLateOrders(
       ctx,
       ban.id,
@@ -477,6 +475,14 @@ export async function planEndEffects(
 
 const SWEEP_KEY = 'users:ban-sweep';
 
+/** Runs `work` for each item one after another and collects the answers. */
+function inTurn<T, R>(items: readonly T[], work: (item: T) => Promise<R>): Promise<R[]> {
+  return items.reduce<Promise<R[]>>(
+    async (answers, item) => [...(await answers), await work(item)],
+    Promise.resolve([]),
+  );
+}
+
 /**
  * Every minute, working when the last run is `BAN_EXPIRY_SWEEP_SECONDS` old: ends what should
  * have ended, starts what should have started, re-sends stuck effects, and alerts on a mismatch.
@@ -487,33 +493,30 @@ export async function sweepBans(now = new Date()): Promise<{
   resent: number;
   mismatches: number;
 } | null> {
-  const seconds = Math.max(30, Number(process.env.BAN_EXPIRY_SWEEP_SECONDS ?? 300) || 300);
+  // The cron runs every minute; this gate makes it work once per knob period (300 s).
+  const seconds = Math.max(55, usersTimings().sweepSeconds);
   const free = await redis
     .set(SWEEP_KEY, now.toISOString(), 'EX', seconds - 5, 'NX')
     .catch(() => 'OK');
   if (free !== 'OK') return null;
   const due = await runAsSystem('ban sweep', (ctx) => repo.dueBans(ctx));
-  const expired = await Promise.all(due.expire.map((ban) => expireBanNow(ban.id, null, now)));
-  const started = await Promise.all(
-    due.start.map(async (ban) => {
-      if (ban.pendingCapAt && ban.pendingCapAt <= now) return startWaitingBan(ban.id, 'cap', now);
-      const delivery = ban.startsAfterDeliveryId
-        ? await runAsSystem('ban sweep', (ctx) =>
-            repo.deliveryNow(ctx, ban.startsAfterDeliveryId ?? ''),
-          )
-        : null;
-      return startWaitingBan(
-        ban.id,
-        delivery?.status === 'DELIVERED' ? 'delivered' : 'cancelled',
-        now,
-      );
-    }),
-  );
+  // One ban at a time, so a backlog never takes the whole connection pool.
+  const expired = await inTurn(due.expire, (ban) => expireBanNow(ban.id, null, now));
+  const started = await inTurn(due.start, async (ban) => {
+    if (ban.pendingCapAt && ban.pendingCapAt <= now) return startWaitingBan(ban.id, 'cap', now);
+    const delivery = ban.startsAfterDeliveryId
+      ? await runAsSystem('ban sweep', (ctx) =>
+          repo.deliveryNow(ctx, ban.startsAfterDeliveryId ?? ''),
+        )
+      : null;
+    return startWaitingBan(
+      ban.id,
+      delivery?.status === 'DELIVERED' ? 'delivered' : 'cancelled',
+      now,
+    );
+  });
   const stuck = await runAsSystem('ban sweep', (ctx) => repo.stuckBans(ctx));
-  const bans = await runAsSystem('ban sweep', (ctx) =>
-    Promise.all(stuck.map((id) => repo.findBan(ctx, id))),
-  );
-  const resend = bans.filter((ban): ban is repo.BanRow => ban !== null);
+  const resend = await runAsSystem('ban sweep', (ctx) => repo.findBans(ctx, stuck));
   if (resend.length > 0) {
     logger.warn({ alert: 'ban-effects-stuck', count: resend.length }, 'ban effects still pending');
     // A fresh id: the first event was taken, so only a new one runs the pending effects again.

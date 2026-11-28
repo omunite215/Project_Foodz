@@ -15,7 +15,7 @@ import { logger } from '@/server/logger';
 import { getCustomerDispatch } from '@/server/modules/delivery/service';
 import { getOrderRatingView, orderListFlags } from '@/server/modules/ratings/service';
 import { getOrderHelpView, orderListHelp } from '@/server/modules/support/help';
-import { getCustomerTracking } from '@/server/modules/tracking/service';
+import { getCustomerDeliveryProblem, getCustomerTracking } from '@/server/modules/tracking/service';
 import { cityAndZip } from '@/server/modules/delivery/text';
 import { getAddress, getAddressBook } from '@/server/modules/addresses/service';
 import { ADDRESS_LIMIT } from '@/server/modules/addresses/schema';
@@ -770,9 +770,18 @@ export async function getOrderView(
   const rating = await getOrderRatingView(actor, parsed.data.orderId, now);
   // F10 (contract §4.2): "Get help" and her request card.
   const help = await getOrderHelpView(actor, parsed.data.orderId, now);
+  // F11 (S6.2): a courier banned while carrying it.
+  const problem = tracking ? await getCustomerDeliveryProblem(actor, parsed.data.orderId) : null;
   return {
     ...view,
-    progress: { ...view.progress, ...(dispatch && { dispatch }), tracking, rating, help },
+    progress: {
+      ...view.progress,
+      ...(dispatch && { dispatch }),
+      tracking,
+      rating,
+      help,
+      delivery: { problem },
+    },
   };
 }
 

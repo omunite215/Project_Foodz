@@ -50,6 +50,7 @@ const refunds = await import('@/server/modules/support/refunds');
 const orders = await import('@/server/modules/orders/service');
 const repo = await import('@/server/modules/support/repo');
 const paymentSync = await import('@/server/modules/orders/payment-sync');
+const users = await import('@/server/modules/users/actions');
 
 let migrator: PrismaClient;
 let fake: FakeStripe;
@@ -919,6 +920,78 @@ describe('disputes, order help and couriers (M8, A75, A79)', () => {
     expect(
       await migrator.auditLog.count({ where: { action: 'support.partner-warned' } }),
     ).toBeGreaterThan(0);
+  });
+
+  it('upholds a report with a ban, together or not at all (F11 A92.1)', async () => {
+    const lena = await approvedPartner(migrator, 'Lena Fischer');
+    const order = await deliveredOrder(priya.userId, { courier: lena, minutesAgo: 60 });
+    await call(priya, () =>
+      actions.reportCourierAction({
+        orderId: order.id,
+        idempotencyKey: uuid(),
+        category: 'RUDE',
+        description: 'He shouted at me at the door.',
+        uploadIds: [],
+      }),
+    );
+    const found = await caseOf(order.id);
+    const preview = await call(morgan, () => users.previewBanAction({ userId: lena.userId }));
+    expect(preview?.serverError).toBeUndefined();
+    const ban = {
+      accountVersion: preview.data!.version,
+      previewToken: preview.data!.previewToken,
+      reason: 'Rude or abusive to customers',
+      staffNote: 'Upheld from the report',
+      duration: { kind: 'none' },
+    };
+
+    const stale = await call(morgan, () =>
+      staffActions.decideCourierReportAction({
+        caseId: found.id,
+        caseVersion: found.version,
+        idempotencyKey: uuid(),
+        decision: 'uphold',
+        action: 'ban',
+        ban: { ...ban, previewToken: '0'.repeat(64) },
+      }),
+    );
+    expect(stale?.serverError?.code).toBe('BAN_PREVIEW_CHANGED');
+    expect(await migrator.userBan.count({ where: { userId: lena.userId } })).toBe(0);
+    expect(
+      (await migrator.supportCase.findUniqueOrThrow({ where: { id: found.id } })).status,
+    ).not.toBe('UPHELD');
+
+    const decided = await call(morgan, () =>
+      staffActions.decideCourierReportAction({
+        caseId: found.id,
+        caseVersion: found.version,
+        idempotencyKey: uuid(),
+        decision: 'uphold',
+        action: 'ban',
+        ban,
+      }),
+    );
+    expect(decided?.serverError).toBeUndefined();
+    expect(decided?.data).toMatchObject({
+      status: 'UPHELD',
+      boardNotice: 'Report upheld. The courier is banned.',
+      ban: { state: 'ACTIVE' },
+    });
+    const row = await migrator.userBan.findUniqueOrThrow({
+      where: { id: decided.data!.ban!.banId },
+      select: { userId: true, source: true, sourceCaseId: true },
+    });
+    expect(row).toEqual({ userId: lena.userId, source: 'case', sourceCaseId: found.id });
+    expect(
+      await migrator.supportDecision.findFirstOrThrow({
+        where: { caseId: found.id },
+        select: { reportAction: true },
+      }),
+    ).toEqual({ reportAction: 'banned' });
+    const view = await call(morgan, () => staffActions.caseAction({ caseId: found.id }));
+    const page = view?.data && 'history' in view.data ? view.data : null;
+    expect(page?.history.at(-1)).toMatchObject({ type: 'banned', words: 'Upheld · banned' });
+    expect(page?.courier).toMatchObject({ userId: lena.userId, banned: true });
   });
 
   it('keeps store credit unchangeable outside the decision functions (A78.3)', async () => {

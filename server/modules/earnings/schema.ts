@@ -562,6 +562,11 @@ export interface ReportRow {
   partnerId: string;
   name: string;
   deleted: boolean;
+  /**
+   * F11 (P76.3): "Banned" beside the name; the CSV's Status column. Always set by the server;
+   * optional so older fixtures still type-check.
+   */
+  banned?: boolean;
   masked: boolean;
   hidden: boolean;
   vehicle: VehicleType;

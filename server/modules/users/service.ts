@@ -631,7 +631,7 @@ function casePrefill(c: repo.CaseForBan): string | null {
 export interface BanOptions {
   now?: Date;
   /** F10's report decision, written in the ban's own transaction (A92.1). */
-  within?: (ctx: DbContext) => Promise<void>;
+  within?: (ctx: DbContext, banId: string) => Promise<void>;
   /** The upheld report the ban records (A92.5). */
   reportCaseId?: string;
 }
@@ -800,7 +800,7 @@ export async function banUser(
     if (outcome.outcome === 'replayed') return;
     if (outcome.outcome !== 'banned') throw outcomeError(outcome, target, timeZone);
     const banId = String(outcome.banId);
-    if (options.within) await options.within(ctx);
+    if (options.within) await options.within(ctx, banId);
     if (options.reportCaseId) await repo.markReportBanned(ctx, options.reportCaseId, banId);
     await audit(ctx, {
       action: waitForDelivery ? 'user.ban-pending' : 'user.banned',

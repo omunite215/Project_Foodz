@@ -385,6 +385,12 @@ export async function findBan(ctx: DbContext, banId: string): Promise<BanRow | n
   return rows[0] ?? null;
 }
 
+export async function findBans(ctx: DbContext, banIds: readonly string[]): Promise<BanRow[]> {
+  if (banIds.length === 0) return [];
+  return db(ctx).$queryRaw<BanRow[]>`
+    SELECT ${BAN_COLUMNS} FROM user_bans b WHERE b.id = ANY(${[...banIds]}::uuid[])`;
+}
+
 export async function findPendingBanForDelivery(
   ctx: DbContext,
   deliveryId: string,
@@ -554,11 +560,15 @@ export async function banOrders(ctx: DbContext, banId: string): Promise<BanOrder
     WHERE bo.ban_id = ${banId}::uuid ORDER BY o.created_at, o.id`;
 }
 
-/** Orders that reached the account at or after the ban started, for the late-order check. */
-export async function ordersSince(
+/**
+ * Open orders the ban didn't list, for the late-order check (X2.4). Every order open when the
+ * ban committed is listed, so anything else raced it; no clock comparison, which the app
+ * server's and the database's clocks could disagree on.
+ */
+export async function unlistedOpenOrders(
   ctx: DbContext,
   userId: string,
-  since: Date,
+  banId: string,
 ): Promise<OpenOrderRow[]> {
   return db(ctx).$queryRaw<OpenOrderRow[]>`
     SELECT o.id::text AS "orderId", o.number, o.status::text AS status, o.payment_method::text AS "paymentMethod",
@@ -566,7 +576,8 @@ export async function ordersSince(
       o.card_brand AS "cardBrand", o.card_last4 AS "cardLast4", o.number LIKE 'S%' AS "isSample",
       NULL::text AS "deliveryStatus", NULL::text AS "courierName", o.created_at AS "createdAt"
     FROM orders o
-    WHERE o.user_id = ${userId}::uuid AND o.status::text IN ${OPEN_STATUSES} AND o.created_at >= ${since}
+    WHERE o.user_id = ${userId}::uuid AND o.status::text IN ${OPEN_STATUSES}
+      AND NOT EXISTS (SELECT 1 FROM user_ban_orders bo WHERE bo.ban_id = ${banId}::uuid AND bo.order_id = o.id)
     ORDER BY o.created_at, o.id`;
 }
 
@@ -645,6 +656,16 @@ export async function sharingAccounts(
 ): Promise<{ id: string; staff: boolean }[]> {
   return db(ctx).$queryRaw<{ id: string; staff: boolean }[]>`
     SELECT account_id::text AS id, staff FROM app_accounts_sharing(${userId}::uuid)`;
+}
+
+export async function recordCardFingerprint(
+  ctx: DbContext,
+  userId: string,
+  hash: string,
+  source: 'payment' | 'saved-card',
+) {
+  await db(ctx)
+    .$executeRaw`SELECT app_record_card_fingerprint(${userId}::uuid, ${hash}, ${source})`;
 }
 
 export async function setAuthorRatings(ctx: DbContext, userId: string, hide: boolean) {

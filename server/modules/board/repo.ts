@@ -356,3 +356,32 @@ export async function releaseOrderCode(ctx: DbContext, orderId: string) {
 export function countRecentAudits(ctx: DbContext, actorId: string, action: string, since: Date) {
   return db(ctx).auditLog.count({ where: { actorId, action, createdAt: { gte: since } } });
 }
+
+/** F11: what a ban means for this order, read by the board's own SQL (board never imports users). */
+export async function findBanFacts(ctx: DbContext, orderId: string) {
+  const rows = await db(ctx).$queryRaw<
+    {
+      customerUserId: string;
+      signedOut: boolean;
+      courierName: string | null;
+      courierPhone: string | null;
+      pendingBan: boolean;
+      finishNote: string | null;
+      finishBy: string | null;
+    }[]
+  >`
+    SELECT o.user_id::text AS "customerUserId",
+      coalesce(d.courier_signed_out_at IS NOT NULL AND d.status = 'PICKED_UP', false) AS "signedOut",
+      pu.name AS "courierName", pu.phone AS "courierPhone",
+      EXISTS (SELECT 1 FROM user_bans b WHERE b.starts_after_delivery_id = d.id AND b.state = 'PENDING') AS "pendingBan",
+      (SELECT bo.finish_note FROM user_ban_orders bo JOIN user_bans b ON b.id = bo.ban_id
+        WHERE bo.order_id = o.id AND bo.choice = 'finish' AND b.state <> 'ENDED' LIMIT 1) AS "finishNote",
+      (SELECT b.banned_by_name FROM user_ban_orders bo JOIN user_bans b ON b.id = bo.ban_id
+        WHERE bo.order_id = o.id AND bo.choice = 'finish' AND b.state <> 'ENDED' LIMIT 1) AS "finishBy"
+    FROM orders o
+    LEFT JOIN deliveries d ON d.order_id = o.id
+    LEFT JOIN delivery_partners p ON p.id = d.partner_id
+    LEFT JOIN users pu ON pu.id = p.user_id
+    WHERE o.id = ${orderId}::uuid`;
+  return rows[0] ?? null;
+}

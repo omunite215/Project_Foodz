@@ -61,12 +61,18 @@ export function toCsv(header: readonly string[], rows: readonly (readonly CsvCel
   return `${BOM}${[csvLine(header), ...rows.map(csvLine)].join('\r\n')}\r\n`;
 }
 
+/** F11 P76.3: the account's status, the last column of both exports. */
+export type AccountStatus = 'active' | 'banned' | 'deleted';
+
+export const accountStatusOf = (row: { deleted: boolean; banned: boolean }): AccountStatus =>
+  row.deleted ? 'deleted' : row.banned ? 'banned' : 'active';
+
 /**
  * One report row (A64.1): the partner, the vehicle in the screens' words ("Bicycle or e-bike",
  * never the enum, review P6), the range and the figures.
  */
 export function reportCsvRow(
-  row: { partnerId: string; name: string; vehicle: VehicleType },
+  row: { partnerId: string; name: string; vehicle: VehicleType; status: AccountStatus },
   range: { from: string; to: string },
   figures: ReportFigures,
 ): CsvCell[] {
@@ -86,5 +92,6 @@ export function reportCsvRow(
     money(figures.paidOutCents),
     money(figures.openingCents),
     money(figures.closingCents),
+    row.status,
   ];
 }

@@ -483,6 +483,7 @@ export async function getPartnerReview(
 
   return {
     partnerId: row.id,
+    userId: row.userId,
     version: row.version,
     asOf: now.toISOString(),
     status: row.status,

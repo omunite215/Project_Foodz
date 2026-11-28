@@ -756,6 +756,19 @@ export interface FullOrderDetail extends DetailBase {
    * Never on the kitchen's shape. Optional so older fixtures still type-check.
    */
   feedback?: StaffOrderFeedback | null;
+  /**
+   * F11 (§21 F5): an order a ban touches, for SUPPORT and ADMIN only; never on the kitchen's
+   * shape. `customerUserId` links the name to the account page (A87.7).
+   */
+  ban?: {
+    customerUserId: string;
+    /** "Courier signed out · call Grace": his name and phone, staff only (A91.5). */
+    courierSignedOut: { name: string; phone: string | null } | null;
+    /** "This courier's ban starts when this order ends." */
+    pendingBan: boolean;
+    /** "Allowed to finish by Morgan Diaz: …" (A90). */
+    finishByStaff: { note: string; byName: string } | null;
+  } | null;
   /** F10 (§7.6): the Support section for SUPPORT and ADMIN; never on the kitchen's shape. */
   support?: {
     cases: { caseId: string; number: number; kind: string; status: string }[];
