@@ -13,6 +13,9 @@ import { expectAccessibleBothThemes } from '../support/support';
 
 const PRIYA = 'second.customer@foodz.example';
 
+// One after another: each test changes Priya's account, and a ban signs her out everywhere.
+test.describe.configure({ mode: 'serial' });
+
 async function signInCustomer(
   browser: Browser,
   baseURL: string | undefined,
@@ -158,7 +161,8 @@ test('Priya turns two-factor sign-in on, saves her codes, and turns it off', asy
   await expect(card.getByRole('list', { name: 'Backup codes' }).getByRole('listitem')).toHaveCount(
     10,
   );
-  await card.getByRole('button', { name: 'Done' }).click();
+  // Blocked until ticked: it stays focusable and says why when pressed (aria-disabled).
+  await card.getByRole('button', { name: 'Done' }).click({ force: true });
   await expect(card.getByText("Tick the box once you've saved your codes.")).toBeVisible();
   await card.getByLabel("I've saved my backup codes").check();
   await card.getByRole('button', { name: 'Done' }).click();
