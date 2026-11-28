@@ -77,6 +77,14 @@ function useServerClock(asOf: string) {
   return now;
 }
 
+/** "Last seen yesterday", "Last seen Nov 2", "Never signed in" (design 2.2). */
+function lastSeenLine(words: string): string {
+  if (words === 'Never') return 'Never signed in';
+  return /^(Today|Yesterday|\d)/.test(words)
+    ? `Last seen ${words.charAt(0).toLowerCase()}${words.slice(1)}`
+    : `Last seen ${words}`;
+}
+
 const SECTION_LINK =
   'relative inline-flex h-12 shrink-0 items-center px-3 text-body-5 font-medium text-neutral-3 hover:text-neutral-1 focus-visible:-outline-offset-2';
 
@@ -263,7 +271,7 @@ function Header({
           {h.activeNow ? (
             <OnlineLine state="online" words={h.lastSeenWords} />
           ) : (
-            <span>Last seen {h.lastSeenWords.toLowerCase()}</span>
+            <span>{lastSeenLine(h.lastSeenWords)}</span>
           )}
           <span className="inline-flex items-center gap-1.5">
             <MonitorSmartphone className="size-3.5" aria-hidden />

@@ -1045,18 +1045,21 @@ interface OpenDialog {
 
 /** Same-query refreshes keep the rows where they were (A86.8); a new query replaces them. */
 function useStableRows(page: UsersPage, placeholder: boolean) {
-  const [held, setHeld] = useState<{ key: string; page: UsersPage }>({
-    key: JSON.stringify(page.query),
+  const key = JSON.stringify(page.query);
+  const [held, setHeld] = useState<{ key: string; source: UsersPage; page: UsersPage }>({
+    key,
+    source: page,
     page,
   });
-  const key = JSON.stringify(page.query);
-  if (!placeholder && held.page !== page) {
+  if (!placeholder && held.source !== page) {
     if (held.key !== key) {
-      setHeld({ key, page });
+      setHeld({ key, source: page, page });
     } else {
+      // Rows that stop matching stay where they are; fresh rows replace theirs in place.
       const fresh = new Map(page.rows.map((row) => [row.id, row]));
       setHeld({
         key,
+        source: page,
         page: { ...page, rows: held.page.rows.map((row) => fresh.get(row.id) ?? row) },
       });
     }

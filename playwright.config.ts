@@ -221,6 +221,36 @@ export default defineConfig({
           },
         ]
       : []),
+    // F11: the user list, account pages, the ban screen and two-factor setup. `users-setup` puts the
+    // users fixtures back once (`npm run seed:users`); the read-only specs run at the design's
+    // three widths, then the flows that change Priya's account (and put it back) at 1440 only.
+    ...(process.env.E2E_ADMIN === '1'
+      ? [
+          { name: 'users-setup', testMatch: /e2e\/users\/setup\.ts/, timeout: 180_000 },
+          ...[
+            { width: 375, height: 812, name: 'users-375', phone: true },
+            { width: 1024, height: 768, name: 'users-1024', phone: false },
+            { width: 1440, height: 900, name: 'users-1440', phone: false },
+          ].map(({ width, height, name, phone }) => ({
+            name,
+            testMatch: /e2e\/users\/.*\.spec\.ts/,
+            dependencies: ['users-setup'],
+            timeout: 120_000,
+            use: {
+              ...devices['Desktop Chrome'],
+              viewport: { width, height },
+              ...(phone ? { isMobile: true, hasTouch: true } : {}),
+            },
+          })),
+          {
+            name: 'users-flows',
+            testMatch: /e2e\/users-flows\/.*\.spec\.ts/,
+            dependencies: ['users-375', 'users-1024', 'users-1440'],
+            timeout: 180_000,
+            use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+          },
+        ]
+      : []),
   ],
   // Tests run against a production build, the same thing users get.
   webServer: process.env.E2E_BASE_URL

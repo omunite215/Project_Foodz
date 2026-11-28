@@ -1,0 +1,165 @@
+import type { TestInfo } from '@playwright/test';
+import { ACCOUNTS, expectNoSidewaysScroll, open, SAMPLE_PASSWORD } from '../account/support';
+import { expect, signInDemoAdmin, signInStaff, STAFF, test } from '../admin/support';
+import { expectAccessibleBothThemes } from '../support/support';
+
+/*
+ * F11's staff and customer screens, read-only (design 1, 2, 4.4, 4.5, 6.2): the user list with
+ * its tabs, search and filters in the address; Ezra's account page with the flags as sentences;
+ * the kitchen's gate; the demo admin's masked rows; and Sam's ban screen after the right
+ * password. At 375, 1024 and 1440, with axe in both colour schemes.
+ */
+
+const ROBIN = 'robin.admin@foodz.example';
+const phone = (testInfo: TestInfo) => testInfo.project.name === 'users-375';
+
+test('Morgan finds an account by phone, reads the flags and the tabs, all in the address', async ({
+  page,
+}, testInfo) => {
+  await signInStaff(page, STAFF.support, '/admin/users');
+  await expect(page).toHaveTitle('Users | Foodz Admin');
+  if (!phone(testInfo)) {
+    await expect(page.getByRole('link', { name: 'Users', exact: true })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    // SUPPORT never has the Staff tab (U16).
+    await expect(page.getByRole('navigation', { name: 'Accounts' })).toBeVisible();
+    await expect(page.getByRole('link', { name: /^Staff, / })).toHaveCount(0);
+  }
+  await expectNoSidewaysScroll(page);
+  await expectAccessibleBothThemes(page);
+
+  // A86.4: a phone number finds Ezra, and the row says what matched.
+  await page.getByLabel('Search name, email, phone or order').fill('617 555 0188');
+  await expect(page).toHaveURL(/q=617/);
+  const ezra = page
+    .getByRole(phone(testInfo) ? 'listitem' : 'row')
+    .filter({ hasText: 'Ezra Cole' });
+  await expect(ezra.first()).toBeVisible();
+  await expect(ezra.first().getByText('(617) 555-0188')).toBeVisible();
+  await expect(
+    ezra
+      .first()
+      .getByText(/Same phone as a banned account|2 flags/)
+      .first(),
+  ).toBeVisible();
+
+  // Filters live in the address; a chip removes one.
+  await page.getByRole('button', { name: /^Filters/ }).click();
+  await expect(page.getByRole('heading', { name: 'Filters' })).toBeFocused();
+  await page.getByLabel('Card also used by a banned account').check();
+  await page.getByRole('button', { name: 'Show accounts' }).click();
+  await expect(page).toHaveURL(/flag=shared-card/);
+  await expect(
+    page.getByRole('button', { name: 'Remove filter: Card also used by a banned account' }),
+  ).toBeVisible();
+  await expectAccessibleBothThemes(page);
+
+  // Ezra's account: the flags as sentences, Sam's name a link (design 2.8).
+  await ezra.first().getByRole('link', { name: 'Ezra Cole' }).click();
+  await expect(page).toHaveURL(/\/admin\/users\/[0-9a-f-]{36}$/);
+  await expect(page).toHaveTitle('Customer account | Foodz Admin');
+  await expect(page.getByRole('heading', { level: 1, name: 'Ezra Cole' })).toBeVisible();
+  const flags = page.getByRole('region', { name: 'Flags' }).filter({ visible: true });
+  await expect(flags.getByText(/Same phone as a banned account: /)).toBeVisible();
+  await expect(flags.getByText(/Only the card's fingerprint is compared\./)).toBeVisible();
+  await expect(flags.getByRole('link').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Ban' })).toBeVisible();
+  await expectNoSidewaysScroll(page);
+  await expectAccessibleBothThemes(page);
+
+  // History is its own link tab; the title says so without a name.
+  await page
+    .getByRole('navigation', { name: 'Account sections' })
+    .getByRole('link', { name: 'History' })
+    .click();
+  await expect(page).toHaveURL(/view=history/);
+  await expect(page.getByRole('heading', { name: 'Account history' })).toBeVisible();
+});
+
+test('the banned tab, a backfilled ban and the ban panel', async ({ page }) => {
+  await signInStaff(page, STAFF.support, '/admin/users?tab=banned');
+  await expect(page.getByText('Sam Rivera').filter({ visible: true }).first()).toBeVisible();
+  await page.getByRole('link', { name: 'Sam Rivera' }).filter({ visible: true }).first().click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Banned' })).toBeVisible();
+  await expect(page.getByText('Reason Sam sees')).toBeVisible();
+  // SUPPORT can't lift (A93.3); the panel says so.
+  await expect(page.getByRole('button', { name: 'Lift ban' })).toHaveCount(0);
+  await expect(page.getByText('Only an admin can lift a ban.')).toBeVisible();
+  await expectAccessibleBothThemes(page);
+});
+
+test('an admin sees the Staff tab and staff accounts', async ({ page }, testInfo) => {
+  test.skip(phone(testInfo), 'The tab menu is covered at 375 by the list test.');
+  await signInStaff(page, ROBIN, '/admin/users?tab=staff');
+  await expect(page.getByRole('link', { name: /^Staff, / })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await expect(page.getByRole('columnheader', { name: /Cases held/ })).toBeVisible();
+  await expectAccessibleBothThemes(page);
+});
+
+test('the kitchen gets the no-access page with no account data', async ({ page }) => {
+  await signInStaff(page, STAFF.kitchen, '/admin/users');
+  await expect(
+    page.getByRole('heading', { level: 1, name: "You don't have access to this page" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("You don't have access to users. Ask an admin if you need it."),
+  ).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Back to the board' })).toBeVisible();
+  await expect(page.getByText('mila.customer@foodz.example')).toHaveCount(0);
+});
+
+test('the demo admin reads real people masked', async ({ page }) => {
+  await signInDemoAdmin(page, '/admin/users');
+  await expect(
+    page.getByText('Hidden for demo staff').filter({ visible: true }).first(),
+  ).toBeVisible();
+  await expect(page.getByText('ezra.customer@foodz.example')).toHaveCount(0);
+});
+
+test('Sam signs in and reads the ban screen, never the word "ban"', async ({ page }) => {
+  await open(page, '/sign-in');
+  await page.getByLabel('Email').fill(ACCOUNTS.suspended);
+  await page.getByLabel('Password', { exact: true }).fill(SAMPLE_PASSWORD);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  const heading = page.getByRole('heading', { level: 1, name: 'Your Foodz account is suspended' });
+  await expect(heading).toBeFocused();
+  await expect(page).toHaveTitle('Your account is suspended | Foodz');
+  await expect(page).toHaveURL(/\/sign-in$/);
+  await expect(page.getByText('Since')).toBeVisible();
+  await expect(page.getByRole('link', { name: /Call Foodz Kitchen/ })).toHaveAttribute(
+    'href',
+    /^tel:/,
+  );
+  await expect(page.getByText(/\bban(ned)?\b/i)).toHaveCount(0);
+  await expectNoSidewaysScroll(page);
+  await expectAccessibleBothThemes(page);
+
+  // S1.4: a reload shows the ordinary form; nothing about the ban is kept.
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await expect(page).toHaveTitle('Sign in | Foodz');
+
+  // D15: "Sign in with another account" brings back an empty form.
+  await page.getByLabel('Email').fill(ACCOUNTS.suspended);
+  await page.getByLabel('Password', { exact: true }).fill(SAMPLE_PASSWORD);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('button', { name: 'Sign in with another account' }).click();
+  await expect(page.getByLabel('Email')).toHaveValue('');
+  await expect(page.getByLabel('Email')).toBeFocused();
+});
+
+test('a wrong password on a suspended account reads like any wrong password', async ({ page }) => {
+  await open(page, '/sign-in');
+  await page.getByLabel('Email').fill(ACCOUNTS.suspended);
+  await page.getByLabel('Password', { exact: true }).fill('not-the-password-123');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByText(/That email and password don't match/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your Foodz account is suspended' })).toHaveCount(
+    0,
+  );
+});
