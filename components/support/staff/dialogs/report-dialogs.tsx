@@ -149,7 +149,6 @@ export function DecideReportDialog({ view, onClose, onDone }: DialogBase) {
       open
       title={`Decide ${shortPerson(view.customer.name)}'s report about ${courier?.name ?? 'the courier'}`}
       pending={pending}
-      irreversible={action === 'suspend'}
       danger={action === 'suspend'}
       safeLabel="Cancel"
       actionLabel={label}

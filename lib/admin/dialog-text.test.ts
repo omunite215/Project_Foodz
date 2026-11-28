@@ -43,6 +43,7 @@ describe('the decide dialog arithmetic (design 3.15, F9 D27)', () => {
     expect(decideActionLabel(2353, 'card', true)).toBe('Approve $23.53 as credit');
     expect(decideActionLabel(4354, 'sample', false)).toBe('Approve $43.54');
     expect(decideActionLabel(0, 'credit', false)).toBe('Reject request');
+    expect(decideActionLabel(null, 'credit', false)).toBe('Decide');
     expect(customerSeesWords(2567, 3743, 'Sorry it arrived cold.')).toBe(
       'Partly approved · $25.67 of $37.43 · Sorry it arrived cold.',
     );

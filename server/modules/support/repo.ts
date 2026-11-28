@@ -969,7 +969,16 @@ export function findCaseDetail(ctx: DbContext, caseId: string) {
         },
       },
       report: { select: { category: true, description: true } },
-      incident: { select: { kind: true, stage: true, note: true, deliveryId: true } },
+      incident: {
+        select: {
+          kind: true,
+          stage: true,
+          note: true,
+          deliveryId: true,
+          createdAt: true,
+          delivery: { select: { atRestaurantAt: true, pickedUpAt: true } },
+        },
+      },
       orderHelp: { select: { kind: true, reason: true, note: true } },
       messages: {
         orderBy: { createdAt: 'asc' },
@@ -991,7 +1000,15 @@ export function findCaseDetail(ctx: DbContext, caseId: string) {
         select: { type: true, actorName: true, actorKind: true, createdAt: true },
       },
       decision: {
-        select: { outcome: true, totalCents: true, route: true, reasonCode: true, message: true },
+        select: {
+          outcome: true,
+          totalCents: true,
+          route: true,
+          reasonCode: true,
+          message: true,
+          decidedAt: true,
+          staff: { select: { staffName: true, staffRole: true } },
+        },
       },
       refundPayments: {
         orderBy: { attempt: 'desc' },

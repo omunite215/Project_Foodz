@@ -464,7 +464,7 @@ function DecideForm({
             creditInstead,
           ).replace('Reject request', 'Refund')
         : decideActionLabel(
-            total ?? 0,
+            total,
             opening.route === 'demo' ? 'credit' : opening.route,
             creditInstead,
           );

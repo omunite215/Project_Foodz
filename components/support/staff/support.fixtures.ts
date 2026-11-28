@@ -271,6 +271,7 @@ export const COURIER_CASE: FullCaseView = {
     kindWords: 'I had an accident',
     stage: 'deliver',
     note: 'Hit a pothole, the bike is damaged.',
+    kitchenWords: 'Arrived at the kitchen 7:52 pm · picked up 8:17 pm · waited 25 min',
   },
   courier: {
     partnerId: 'luis',

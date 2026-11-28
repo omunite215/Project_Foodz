@@ -289,6 +289,7 @@ export function RequestBlock({
           >
             {decisionHeading(view)}
           </h3>
+          <p className="mt-0.5 text-neutral-3 tabular-nums">{money.decision.byWords}</p>
           {money.decision.message ? (
             <p className={cn('mt-2', PLAIN)}>Message: {money.decision.message}</p>
           ) : null}
@@ -384,6 +385,9 @@ export function IncidentBlock({
       ) : null}
       <Section id="case-incident" title={`${courier}'s report`}>
         <p className="text-body-4 font-medium text-neutral-1">{incident.kindWords}</p>
+        {incident.kitchenWords ? (
+          <p className="mt-1 text-body-5 text-neutral-2 tabular-nums">{incident.kitchenWords}</p>
+        ) : null}
         {incident.note ? <p className={cn('mt-2', QUOTE)}>{incident.note}</p> : null}
         <CasePhotos view={view} timeZone={timeZone} />
         {bar}
@@ -404,6 +408,9 @@ export function OrderHelpBlock({ view, bar }: { view: FullCaseView; bar: ReactNo
   if (!help) return null;
   return (
     <Section id="case-order-help" title="The order now">
+      <p className="mb-3 inline-flex h-7 items-center rounded-md bg-neutral-7 px-2.5 text-body-5 font-medium whitespace-nowrap text-neutral-1">
+        {help.orderStatusWords}
+      </p>
       <p className="text-body-4 text-neutral-1">
         {help.kind === 'cancel'
           ? (CANCEL_REASONS[help.reason ?? ''] ?? 'Asked to cancel')

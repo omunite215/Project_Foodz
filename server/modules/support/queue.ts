@@ -39,8 +39,10 @@ import {
   accountAgeWords,
   caseOutcomeWords,
   dayWords,
+  decidedByWords,
   flagLeadWords,
   flagOutcomeWords,
+  kitchenTimesWords,
   requestLineWords,
   upheldActionWords,
   askedWords,
@@ -50,6 +52,7 @@ import {
   reasonsWords,
   urgentWords,
 } from './text';
+import { STAFF_STATUS_WORDS } from '@/server/modules/board/text';
 import { shortName } from '@/server/modules/delivery/text';
 
 /*
@@ -261,9 +264,14 @@ export async function getSupportBadge(actor: UserActor, now = new Date()): Promi
   );
   return {
     count: counted.length,
+    // The demo admin's banner keeps to demo cases (3.2, Q4.2): a real one would only be masked.
     urgent: rows
       .filter(
-        (row) => row.urgent && row.holder_id === null && ['SENT', 'IN_REVIEW'].includes(row.status),
+        (row) =>
+          row.urgent &&
+          !row.masked &&
+          row.holder_id === null &&
+          ['SENT', 'IN_REVIEW'].includes(row.status),
       )
       .map((row) => ({
         caseId: row.id,
@@ -434,9 +442,23 @@ export async function getCase(actor: UserActor, input: unknown, now = new Date()
             detail.incident.kind,
           stage: detail.incident.stage,
           note: detail.incident.note,
+          kitchenWords: kitchenTimesWords(
+            {
+              arrivedAt: detail.incident.delivery?.atRestaurantAt ?? null,
+              pickedUpAt: detail.incident.delivery?.pickedUpAt ?? null,
+              reportedAt: detail.incident.createdAt,
+            },
+            clock.timeZone,
+          ),
         }
       : null,
-    orderHelp: detail.orderHelp,
+    // A75.1: the order's status now, live with the case.
+    orderHelp: detail.orderHelp
+      ? {
+          ...detail.orderHelp,
+          orderStatusWords: STAFF_STATUS_WORDS[detail.order.status],
+        }
+      : null,
     photos,
     money: {
       paidWith: directory.paid_with,
@@ -460,7 +482,20 @@ export async function getCase(actor: UserActor, input: unknown, now = new Date()
           }
         : null,
       decision: detail.decision
-        ? { ...detail.decision, totalWords: formatPrice(detail.decision.totalCents) }
+        ? {
+            outcome: detail.decision.outcome,
+            totalCents: detail.decision.totalCents,
+            route: detail.decision.route,
+            reasonCode: detail.decision.reasonCode,
+            message: detail.decision.message,
+            totalWords: formatPrice(detail.decision.totalCents),
+            // 3.8: "Morgan Diaz (Support) · 6:52 am".
+            byWords: decidedByWords(
+              detail.decision.staff,
+              detail.decision.decidedAt,
+              clock.timeZone,
+            ),
+          }
         : null,
       disputeWords:
         detail.order.disputeStatus === 'OPEN' || detail.order.disputeStatus === 'LOST'

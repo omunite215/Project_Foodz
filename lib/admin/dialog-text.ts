@@ -44,12 +44,16 @@ export function previewTotal(parts: readonly (number | null)[]): number | null {
   return parts.reduce<number>((sum, part) => sum + (part ?? 0), 0);
 }
 
-/** The primary button (design 3.15): what pressing it does, in money. */
+/**
+ * The primary button (design 3.15): what pressing it does, in money; a neutral "Decide" until
+ * every dish has a choice (null total).
+ */
 export function decideActionLabel(
-  total: number,
+  total: number | null,
   route: 'card' | 'credit' | 'sample' | 'demo',
   creditInstead: boolean,
 ): string {
+  if (total === null) return 'Decide';
   if (total === 0) return 'Reject request';
   if (route === 'card' && !creditInstead) return `Refund ${formatPrice(total)} to card`;
   if (route === 'sample') return `Approve ${formatPrice(total)}`;
