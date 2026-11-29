@@ -185,10 +185,15 @@ describe('seed:support (Q10.1)', () => {
     const page = await asBrowser(noor.browser, () => getCasePage(noor.actor, { caseId: ids.c503 }));
     if (!('customer' in page) || !page.customer) throw new Error('the case page has no customer');
     expect(page.customer).toMatchObject({ requests30d: 3, requests90d: 3, orders90d: 3 });
+    // The flag lists its requests oldest first, this one last (design 3.13).
     expect(page.customer.flags).toContainEqual({
       kind: 'frequent-requests',
-      words: 'Frequent requests',
-      caseIds: [ids.c511, ids.c510],
+      words: '3 requests in 30 days',
+      cases: [
+        { caseId: ids.c510, day: expect.any(String), outcome: 'approved, $13.90 credit' },
+        { caseId: ids.c511, day: expect.any(String), outcome: 'not approved' },
+        { caseId: null, day: expect.any(String), outcome: 'this one' },
+      ],
     });
     expect(page.customer.earlier.map((row) => [row.number, row.outcomeWords])).toEqual([
       [511, 'Rejected'],
