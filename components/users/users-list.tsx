@@ -841,7 +841,7 @@ function ResultsTable({
                         )}
                       </td>
                       <td className="hidden px-3 py-3 xl:table-cell">
-                        <RoleChip kind={row.roleKind} words={row.roleWords} />
+                        <RoleChip kind={row.roleKind} words={row.roleWords} wrap />
                       </td>
                       <td className="px-3 py-3">
                         <AccountStatusChip

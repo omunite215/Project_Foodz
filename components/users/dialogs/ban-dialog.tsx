@@ -134,12 +134,15 @@ export function BanDialog({
         ...stepUp.payload(),
       }),
     ).then(async (result) => {
-      setPending(false);
       if (result.ok) {
-        void queryClient.invalidateQueries({ queryKey: userKeys.all });
+        // Review S3: the page reads the ban before the dialog closes, so the panel and its focus
+        // are there as the notice is read.
+        await queryClient.invalidateQueries({ queryKey: userKeys.all }).catch(() => undefined);
+        setPending(false);
         onDone(result.data);
         return true;
       }
+      setPending(false);
       const failure = result.error;
       if (stepUp.handle(failure)) return false;
       if (failure.code === 'BAN_PREVIEW_CHANGED') {

@@ -40,11 +40,23 @@ const ROLE_ICONS: Record<RoleKind, LucideIcon> = {
   admin: ShieldCheck,
 };
 
-export function RoleChip({ kind, words }: { kind: RoleKind; words: string }) {
+/** In a table cell a chip wraps inside its fill rather than run over the next column (design 1.4). */
+const WRAP = 'h-auto min-h-7 max-w-full shrink py-1 whitespace-normal';
+
+export function RoleChip({
+  kind,
+  words,
+  wrap = false,
+}: {
+  kind: RoleKind;
+  words: string;
+  /** In a table cell: "Partner · Suspended" wraps rather than be cut (review S1). */
+  wrap?: boolean;
+}) {
   const Icon = ROLE_ICONS[kind];
   return (
-    <span className={cn(CHIP, 'bg-neutral-7')}>
-      <Icon className="size-3.5 text-neutral-3" aria-hidden />
+    <span className={cn(CHIP, 'bg-neutral-7', wrap && WRAP)}>
+      <Icon className="size-3.5 shrink-0 text-neutral-3" aria-hidden />
       {words}
     </span>
   );
@@ -74,13 +86,7 @@ export function AccountStatusChip({
   const status = STATUS[kind];
   const Icon = status.icon;
   return (
-    <span
-      className={cn(
-        CHIP,
-        status.box,
-        wrap && 'h-auto min-h-7 max-w-full shrink py-1 whitespace-normal',
-      )}
-    >
+    <span className={cn(CHIP, status.box, wrap && WRAP)}>
       <Icon className={cn('size-3.5 shrink-0', status.mark)} aria-hidden />
       {spoken && spoken !== words ? (
         <>
