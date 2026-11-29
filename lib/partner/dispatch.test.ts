@@ -23,7 +23,7 @@ import {
   reportProblem,
   reportUrgent,
   resetDispatchForTests,
-  URGENT_BACKOFF_MS,
+  URGENT_RETRY_MS,
   tellNobodyAnswered,
 } from './dispatch';
 
@@ -631,20 +631,20 @@ describe('urgent reports (F10 P67.2, P67.3)', () => {
       kind: 'unsafe',
     });
 
-    // Still nothing, then a server error: it keeps trying with backoff, no sheet needed.
-    await vi.advanceTimersByTimeAsync(URGENT_BACKOFF_MS[0]);
+    // Still nothing, then a server error: it tries every 5 s, no sheet needed.
+    await vi.advanceTimersByTimeAsync(URGENT_RETRY_MS);
     routes[problemPath] = () => ({ status: 503, body: { code: 'UNAVAILABLE' } });
-    await vi.advanceTimersByTimeAsync(URGENT_BACKOFF_MS[1]);
+    for (let index = 0; index < 6; index += 1) await vi.advanceTimersByTimeAsync(URGENT_RETRY_MS);
     expect(dispatchStore.state.urgentHeld?.kind).toBe('unsafe');
 
-    // Signal: the next try reaches the server and the held report is done.
+    // Signal after a long outage: the next try, within 5 s, reaches the server (R2-3).
     routes[problemPath] = told;
-    await vi.advanceTimersByTimeAsync(URGENT_BACKOFF_MS[2]);
+    await vi.advanceTimersByTimeAsync(URGENT_RETRY_MS);
     await flush();
     expect(dispatchStore.state.urgentHeld).toBeNull();
     expect(dispatchStore.state.urgentLast).toMatchObject({ kind: 'unsafe', outcome: 'told' });
     const sends = calls.filter((call) => `${call.method} ${call.path}` === problemPath);
-    expect(sends.length).toBeGreaterThanOrEqual(4);
+    expect(sends.length).toBe(9);
   });
 
   it('can be sent at once when signal or the app comes back', async () => {

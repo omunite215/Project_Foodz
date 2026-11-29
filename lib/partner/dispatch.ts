@@ -1065,10 +1065,12 @@ export async function reportProblem(kind: ProblemKind): Promise<StepOutcome> {
 export type UrgentOutcome = 'told' | 'demo' | 'held' | 'failed';
 
 const URGENT_STORE_KEY = 'foodz.partner.urgent-held';
-/** Again after 3 s, then 6, 12, 24 and every 30 s, and at once on `online` or focus (P67.3). */
-export const URGENT_BACKOFF_MS = [3_000, 6_000, 12_000, 24_000, 30_000] as const;
+/**
+ * Again every 5 s while held, and at once on `online` or focus: one small request, so the report
+ * leaves within P67.3's 5 s of the signal coming back, dead zones included.
+ */
+export const URGENT_RETRY_MS = 5_000;
 let urgentTimer: ReturnType<typeof setTimeout> | null = null;
-let urgentTries = 0;
 let urgentFlushing = false;
 let urgentWatching = false;
 
@@ -1107,17 +1109,15 @@ async function sendUrgentOnce(
 
 function scheduleUrgent() {
   if (urgentTimer) clearTimeout(urgentTimer);
-  const delay = URGENT_BACKOFF_MS[Math.min(urgentTries, URGENT_BACKOFF_MS.length - 1)];
   urgentTimer = setTimeout(() => {
     urgentTimer = null;
     void flushUrgent();
-  }, delay);
+  }, URGENT_RETRY_MS);
 }
 
-/** Signal or the app came back: try the held report now, and restart the backoff. */
+/** Signal or the app came back: try the held report now. */
 function flushUrgentNow() {
   if (!get().urgentHeld) return;
-  urgentTries = 0;
   void flushUrgent();
 }
 
@@ -1133,7 +1133,7 @@ function watchUrgent() {
   document.addEventListener('visibilitychange', flushUrgentWhenVisible);
 }
 
-/** Sends the held urgent report; keeps trying with backoff until the server answers. */
+/** Sends the held urgent report; keeps trying every 5 s until the server answers. */
 export async function flushUrgent(): Promise<void> {
   const held = get().urgentHeld;
   if (!held || urgentFlushing) return;
@@ -1141,7 +1141,6 @@ export async function flushUrgent(): Promise<void> {
   try {
     const result = await sendUrgentOnce(held.deliveryId, held.kind);
     if (result === 'retry') {
-      urgentTries += 1;
       scheduleUrgent();
       return;
     }
@@ -1167,7 +1166,6 @@ export async function reportUrgent(kind: ProblemKind): Promise<UrgentOutcome> {
   const result = await sendUrgentOnce(delivery.deliveryId, kind);
   if (result === 'retry') {
     keepHeld({ deliveryId: delivery.deliveryId, kind, at: Date.now() });
-    urgentTries = 0;
     watchUrgent();
     scheduleUrgent();
     return 'held';
@@ -1206,7 +1204,6 @@ function resumeHeldUrgent() {
     )
       return;
     set({ urgentHeld: { deliveryId, kind, at } });
-    urgentTries = 0;
     watchUrgent();
     void flushUrgent();
   } catch {
@@ -1390,7 +1387,6 @@ export function resetDispatchForTests() {
   loadingDelivery = null;
   if (urgentTimer) clearTimeout(urgentTimer);
   urgentTimer = null;
-  urgentTries = 0;
   urgentFlushing = false;
   dispatchStore.setState(() => ({ ...initial }));
 }
