@@ -1,6 +1,5 @@
 'use client';
 
-import { useQueryClient } from '@tanstack/react-query';
 import {
   Bike,
   Flag,
@@ -55,7 +54,6 @@ import { cn } from '@/lib/utils';
 import { type CasePageView, type FullCaseView, isFullCase } from '../case-types';
 import { type CaseDialogKind, CaseDialogs } from '../dialogs/case-dialogs';
 import { DueBlock } from '../queue/due-block';
-import { SUPPORT_KEYS } from '../use-support-badge';
 import {
   CARD,
   CourierPanel,
@@ -90,7 +88,6 @@ const CHIP =
 
 export function CasePage({ initial }: { initial: CasePageView }) {
   const shell = useStaffShell();
-  const queryClient = useQueryClient();
   // The server's render is the first view, and every fresh render (a router refresh) replaces it.
   const [shown, setShown] = useState({ from: initial, view: initial });
   if (shown.from !== initial) setShown({ from: initial, view: initial });
@@ -113,11 +110,9 @@ export function CasePage({ initial }: { initial: CasePageView }) {
     readOnceRef.current = readOnce;
   });
   const read = () => readOnceRef.current();
-  const refetch = async () => {
-    await read();
-    void queryClient.invalidateQueries({ queryKey: SUPPORT_KEYS.queue });
-    void queryClient.invalidateQueries({ queryKey: SUPPORT_KEYS.badge });
-  };
+  // The badge and queue refresh on the action's own `support.changed`; reading them again here
+  // only queues more work in front of the case read.
+  const refetch = () => read();
   useChannelEvent(
     shell.readOnly ? channels.supportDemo : channels.support,
     'support.changed',
