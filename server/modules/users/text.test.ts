@@ -47,6 +47,15 @@ describe('dates (B9)', () => {
   });
 });
 
+/** The status chip's screen-reader words for a ban ending `minutes` from NOW. */
+const spoken = (minutes: number) =>
+  statusWords(
+    'banned',
+    { endsAt: new Date(NOW.getTime() + minutes * 60_000), orderNumber: null },
+    NOW,
+    ZONE,
+  ).spoken;
+
 describe('statuses (A86.3, A93.5)', () => {
   it('uses the countdown only within a day of the end', () => {
     expect(statusWords('banned', { endsAt: null, orderNumber: null }, NOW, ZONE).words).toBe(
@@ -71,6 +80,12 @@ describe('statuses (A86.3, A93.5)', () => {
     expect(statusWords('pending', { endsAt: null, orderNumber: '1073' }, NOW, ZONE).words).toBe(
       'Ban starts after order 1073',
     );
+  });
+
+  it('reads one unit as one (QA N5)', () => {
+    expect(spoken(60)).toBe('Banned, ends in 1 hour');
+    expect(spoken(300)).toBe('Banned, ends in 5 hours');
+    expect(spoken(1)).toBe('Banned, ends in 1 minute');
   });
 });
 

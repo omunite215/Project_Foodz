@@ -90,7 +90,7 @@ const spokenSpan = (ms: number) =>
   spanWords(ms)
     .replace(' min', ' minutes')
     .replace(' h', ' hours')
-    .replace(/^1 minutes$/, '1 minute');
+    .replace(/^1 (minute|hour)s$/, '1 $1');
 
 /** U22: "Active now", "Today", "Yesterday", "3 days ago", "Nov 2", "Nov 2, 2025", "Never". */
 export function lastSeenWords(
