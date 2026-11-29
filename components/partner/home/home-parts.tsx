@@ -22,7 +22,9 @@ import Link from 'next/link';
 import { useEffect, useId, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
+import { kitchenCall } from '@/lib/partner/cover';
 import type { HelpCard } from '@/lib/partner/sharing';
+import { coverClass } from '@/lib/partner/shell-classes';
 import { type LocationLineState, locationLine } from '@/lib/partner/text';
 import { cn } from '@/lib/utils';
 import { IconDisc } from '../shell';
@@ -337,10 +339,7 @@ export function SuspensionCover({
   }
   const event = how === 'event';
   return (
-    <section
-      aria-labelledby="suspension-title"
-      className="fixed inset-y-0 left-1/2 z-[60] flex w-full max-w-md -translate-x-1/2 flex-col bg-background motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-200"
-    >
+    <section aria-labelledby="suspension-title" className={coverClass}>
       <div className="flex-1 px-4 pt-16 text-center">
         <IconDisc icon={Ban} tone="error" />
         <h2
@@ -381,13 +380,9 @@ function SignedOutCover({
   phone: string | null;
   titleRef: React.RefObject<HTMLHeadingElement | null>;
 }) {
-  const display = phone ?? '(617) 555-0142';
-  const tel = `+1${display.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '')}`;
+  const { display, tel } = kitchenCall(phone);
   return (
-    <section
-      aria-labelledby="suspension-title"
-      className="fixed inset-y-0 left-1/2 z-[60] flex w-full max-w-md -translate-x-1/2 flex-col overflow-y-auto bg-background motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-200"
-    >
+    <section aria-labelledby="suspension-title" className={cn(coverClass, 'overflow-y-auto')}>
       <div className="flex-1 px-4 pt-16 text-center">
         <IconDisc icon={LogOut} tone="muted" />
         <h2

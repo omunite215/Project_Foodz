@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { plainHeaderClass, statusHeaderClass } from './shell-classes';
+import { coverClass, plainHeaderClass, statusHeaderClass } from './shell-classes';
 
 const POSITIONS = new Set(['static', 'relative', 'absolute', 'fixed', 'sticky']);
 const positionsOf = (className: string) =>
@@ -14,5 +14,14 @@ describe('partner headers (review S1)', () => {
 
   it('keep the plain header stuck to the top', () => {
     expect(positionsOf(plainHeaderClass)).toEqual(['sticky']);
+  });
+});
+
+describe('the signed-out covers (F11 N1)', () => {
+  it('sit on whole pixels at any width: centred by margins, never a half-width translate', () => {
+    expect(positionsOf(coverClass)).toEqual(['fixed']);
+    expect(coverClass).toContain('inset-x-0');
+    expect(coverClass).toContain('mx-auto');
+    expect(coverClass).not.toMatch(/translate-x|left-1\/2/);
   });
 });

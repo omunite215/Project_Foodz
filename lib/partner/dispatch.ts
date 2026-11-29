@@ -95,6 +95,8 @@ export interface DispatchState {
     pay: string;
     /** F9 P51.3: today's figures read with the hand-over, so they include this one. */
     today: { earnedCents: number; deliveries: number } | null;
+    /** When the delivered body appeared (epoch ms); F11's cover follows it 3 s later. */
+    at?: number;
   } | null;
   /** F8 P43.4: staff asked him to wait; the waiting card says so until the clock restarts. */
   askedToWaitAt: string | null;
@@ -976,7 +978,12 @@ export async function handOverCode(
       ownRelease = held.deliveryId;
       // The delivered moment first, so the sheet goes straight from the code to the pay.
       set({
-        delivered: { orderNumber: held.orderNumber, pay, today: result.today ?? null },
+        delivered: {
+          orderNumber: held.orderNumber,
+          pay,
+          today: result.today ?? null,
+          at: Date.now(),
+        },
         ...(result.today ? { latestToday: { ...result.today, at: Date.now() } } : {}),
       });
       if (get().delivery?.deliveryId === held.deliveryId) endHeld(held);

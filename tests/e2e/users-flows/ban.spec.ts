@@ -407,6 +407,12 @@ test('Grace, banned "Now" with Priya\'s food in her bag, gets the call-the-kitch
     'href',
     /^tel:\+1\d{10}$/,
   );
+  // QA N2: the kitchen's number as the money line writes it.
+  await expect(grace.getByText(/^Foodz Kitchen · \(\d{3}\) \d{3}-\d{4}$/)).toBeVisible();
+  // QA N1: the cover sits on whole pixels: nothing of the header shows at its left edge.
+  // Grace's phone is 375 wide, narrower than the shell, so the cover starts at x = 0.
+  const box = await grace.locator('section[aria-labelledby="suspension-title"]').boundingBox();
+  expect(box?.x).toBe(0);
   // Review S4: Priya's banner within 5 seconds, and nothing on her page names the courier.
   await expect(
     priya.getByText("We're sorting out a problem with your delivery.").first(),

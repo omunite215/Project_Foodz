@@ -25,3 +25,11 @@ export const statusHeaderClass = (online: boolean) =>
       ? 'bg-status-online text-status-online-foreground'
       : 'bg-status-offline text-status-offline-foreground',
   );
+
+/**
+ * F11's signed-out covers over the app (design 7.1, 7.2): full height, the shell's width, centred
+ * by margins. A `left-1/2 -translate-x-1/2` lands on a half pixel at odd widths and lets a 1 px
+ * strip of the header show at the edge.
+ */
+export const coverClass =
+  'fixed inset-y-0 inset-x-0 mx-auto z-[60] flex w-full max-w-md flex-col bg-background motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-200';

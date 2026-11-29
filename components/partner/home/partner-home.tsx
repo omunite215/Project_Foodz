@@ -38,6 +38,7 @@ import {
   releasedByOwnChoice,
   wentOffline,
 } from '@/lib/partner/dispatch';
+import { coverDelayMs } from '@/lib/partner/cover';
 import { LOOKING_AFTER_MS, STALE_AFTER_MS, fixQuality } from '@/lib/partner/location-queue';
 import { keepRecent, ownMapStale, type PartnerFix } from '@/lib/partner/moving';
 import { pickedUpAnnouncement } from '@/lib/partner/delivery-text';
@@ -208,10 +209,12 @@ export function usePartnerSession(
       forgetForSignOut();
       onSessionEnded(carrying);
     };
-    // P75.1: a ban that waited for this delivery shows his pay for 3 s before the cover.
-    if (dispatchStore.state.delivered) {
+    // P75.1: a ban that waited for this delivery shows his pay for 3 s before the cover, counted
+    // from when the delivered body appeared, not from the session's end a moment later.
+    const delivered = dispatchStore.state.delivered;
+    if (delivered) {
       stopLocationForSignOut();
-      const timer = setTimeout(end, 3_000);
+      const timer = setTimeout(end, coverDelayMs(delivered.at, Date.now()));
       return () => clearTimeout(timer);
     }
     end();
