@@ -94,6 +94,7 @@ const orders = await import('@/server/modules/orders/actions');
 const sync = await import('@/server/modules/orders/payment-sync');
 const orderService = await import('@/server/modules/orders/service');
 const boardService = await import('@/server/modules/board/service');
+const dispatchService = await import('@/server/modules/delivery/service');
 
 let migrator: PrismaClient;
 let fake: FakeStripe;
@@ -575,6 +576,13 @@ describe('a ban that waits for a delivery (K3)', () => {
     expect((await effectRows(result.banId)).map((r) => r.kind)).toContain('carried-now');
     const view = await orderService.getOrderView(theo.priya.actor, theo.orderId);
     expect(view?.progress.delivery).toEqual({ problem: 'courier-signed-out' });
+    // Security S3: the signed-out courier's card (name, photo link, vehicle, rating) isn't sent.
+    expect(view?.progress.dispatch?.state).toBe('pickedUp');
+    expect(view?.progress.dispatch?.courier).toBeNull();
+    expect(JSON.stringify(view)).not.toContain('Theo');
+    expect(
+      await dispatchService.courierPhotoLink(theo.priya.actor, { orderId: theo.orderId }),
+    ).toBeNull();
     switchBrowser(daniel.browser);
     const detail = await boardService.getStaffOrderDetail(daniel.actor, theo.orderId);
     expect(detail && 'ban' in detail ? detail.ban?.courierSignedOut : undefined).toEqual({

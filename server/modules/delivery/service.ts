@@ -1485,10 +1485,14 @@ export async function courierHolding(orderId: string): Promise<{ shortName: stri
 
 // ------------------------------------------------------------------ the customer (S1 to S4)
 
-/** The order page's courier card; null for anyone else's order. */
+/**
+ * The order page's courier card; null for anyone else's order. `hideCourier`: the courier was
+ * signed out mid-delivery (F11 S6.2), so no card and no fresh photo link is sent at all.
+ */
 export async function getCustomerDispatch(
   actor: UserActor,
   orderId: string,
+  { hideCourier = false }: { hideCourier?: boolean } = {},
 ): Promise<CustomerDispatchView | null> {
   const own = await runAs(actor, (ctx) => repo.findOwnOrderId(ctx, orderId, actor.userId));
   if (!own) return null;
@@ -1518,7 +1522,8 @@ export async function getCustomerDispatch(
   const partner = facts.partner;
   // The courier card while he has the order; after delivery only his first name ("Delivered by
   // Luis."), never a photo link, vehicle, plate or rating (security S8), and never a position.
-  const shown = (state === 'assigned' || state === 'pickedUp') && partner;
+  const holding = (state === 'assigned' || state === 'pickedUp') && partner;
+  const shown = holding && !hideCourier;
   const named = state === 'delivered' && partner;
   const delivery = facts.delivery;
   let photo: { url: string; expiresAt: string } | null = null;
@@ -1548,9 +1553,9 @@ export async function getCustomerDispatch(
       : null,
     changed: Boolean(shown && delivery?.courierChanged),
     deliveredBy: named ? { firstName: firstNameOf(partner.name) } : null,
-    assignedAt: shown || named ? (delivery?.assignedAt?.toISOString() ?? null) : null,
-    pickedUpAt: shown || named ? (delivery?.pickedUpAt?.toISOString() ?? null) : null,
-    deliveredAt: shown || named ? (delivery?.deliveredAt?.toISOString() ?? null) : null,
+    assignedAt: holding || named ? (delivery?.assignedAt?.toISOString() ?? null) : null,
+    pickedUpAt: holding || named ? (delivery?.pickedUpAt?.toISOString() ?? null) : null,
+    deliveredAt: holding || named ? (delivery?.deliveredAt?.toISOString() ?? null) : null,
   };
 }
 
@@ -1564,8 +1569,11 @@ export async function courierPhotoLink(
   if (!own) throw orderNotFound();
   const partner = await runAsSystem('courier photo', async (ctx) => {
     const delivery = await repo.findDeliveryByOrder(ctx, orderId);
-    // Only while the courier holds the order: no photo is signed once it's delivered (S8).
-    if (!delivery?.partnerId || !isActive(delivery.status)) return null;
+    // Only while the courier holds the order: no photo is signed once it's delivered (S8), or
+    // once a ban signed them out of it (F11 security S3).
+    if (!delivery?.partnerId || !isActive(delivery.status) || delivery.courierSignedOutAt) {
+      return null;
+    }
     const [found] = await repo.listCourierFacts(ctx, [delivery.partnerId]);
     return found ?? null;
   });

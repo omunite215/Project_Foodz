@@ -43,6 +43,8 @@ export interface DeliveryRow {
   partnerFeeCents: number;
   tipCents: number;
   partnerWaitingSince: Date | null;
+  /** F11 A91.5: a ban signed the courier out while carrying it. */
+  courierSignedOutAt: Date | null;
 }
 
 const DELIVERY_COLUMNS = {
@@ -67,6 +69,7 @@ const DELIVERY_COLUMNS = {
   partnerFeeCents: true,
   tipCents: true,
   partnerWaitingSince: true,
+  courierSignedOutAt: true,
 } as const;
 
 const asDelivery = (row: Omit<DeliveryRow, 'pool'> & { pool: string }): DeliveryRow => ({
