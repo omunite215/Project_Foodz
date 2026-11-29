@@ -43,11 +43,17 @@ export async function storeClock(now = new Date()): Promise<StoreClock> {
   };
 }
 
-/** A new clock for a case: its budget and when it falls due, in open minutes (Q2.1, Q2.2). */
+/**
+ * A new clock for a case: its budget and when it falls due, in open minutes (Q2.1, Q2.2). An
+ * urgent case (an accident, danger, an order that's late now) runs in wall time: a courier can
+ * be out after closing with orders placed before it (F10 acceptance U2).
+ */
 export function newClock(subject: DueSubject, clock: StoreClock) {
   const budget = dueBudget(subject, supportTimings().dueScale);
   return {
     ...budget,
-    dueAt: addOpenMinutes(clock.now, budget.minutes, clock.ranges),
+    dueAt: budget.urgent
+      ? new Date(clock.now.getTime() + budget.minutes * 60_000)
+      : addOpenMinutes(clock.now, budget.minutes, clock.ranges),
   };
 }

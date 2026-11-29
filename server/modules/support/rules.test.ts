@@ -740,3 +740,23 @@ describe('a stale answer to the customer never names staff (frontend gate S1)', 
     for (const text of words) expect(text).not.toMatch(/Someone|took this case|decided this case/);
   });
 });
+
+describe('an urgent case never pauses with the kitchen (acceptance U2)', () => {
+  const closedRanges: readonly [number, number][] = [];
+  it('counts wall minutes while the kitchen is closed', () => {
+    const now = at('2026-11-29T07:00:00Z'); // 2 am in Boston, kitchen closed
+    const facts = {
+      status: 'SENT' as const,
+      dueAt: at('2026-11-29T07:03:00Z'),
+      amberMinutes: 5,
+      closedAt: null,
+      urgent: true,
+    };
+    expect(dueState(facts, now, closedRanges, false)).toEqual({ tone: 'soon', minutes: 3 });
+    expect(dueState(facts, at('2026-11-29T07:10:00Z'), closedRanges, false)).toEqual({
+      tone: 'late',
+      minutes: 7,
+    });
+    expect(dueState({ ...facts, urgent: false }, now, closedRanges, false).tone).toBe('paused');
+  });
+});

@@ -76,7 +76,10 @@ const incidentWordsOf = (kind: string) =>
 const utc = (value: Date | null) => value;
 
 function dueOf(
-  row: Pick<repo.DirectoryRow, 'status' | 'due_at' | 'amber_minutes' | 'closed_at' | 'asked_at'>,
+  row: Pick<
+    repo.DirectoryRow,
+    'status' | 'due_at' | 'amber_minutes' | 'closed_at' | 'asked_at' | 'urgent'
+  >,
   clock: StoreClock,
 ): DueView {
   const state = dueState(
@@ -85,6 +88,7 @@ function dueOf(
       dueAt: utc(row.due_at),
       amberMinutes: row.amber_minutes,
       closedAt: row.closed_at,
+      urgent: row.urgent,
     },
     clock.now,
     clock.ranges,
