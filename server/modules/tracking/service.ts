@@ -1,4 +1,6 @@
 import 'server-only';
+import { enforceRateLimit } from '@/server/security/rate-limit';
+import { URGENT_INCIDENT_KINDS } from '@/server/modules/support/schema';
 import { randomInt } from 'node:crypto';
 import { v7 as uuidv7 } from 'uuid';
 import { z } from 'zod';
@@ -703,9 +705,21 @@ export async function reportProblem(
   actor: UserActor,
   deliveryId: string,
   input: unknown,
-): Promise<{ since: string; incident: { id: string; urgent: boolean; told: boolean } | null }> {
+): Promise<{
+  since: string;
+  incident: { id: string; urgent: boolean; told: boolean } | null;
+  /** The demo partner's practice: nothing reached support (F10 P72.1). */
+  demo?: true;
+}> {
   const id = z.uuid().parse(deliveryId);
   const { kind } = problemInput.parse(input);
+  // F10 P67.2: an accident or safety report never meets F8's problem limit.
+  await enforceRateLimit(
+    URGENT_INCIDENT_KINDS.some((value) => value === kind)
+      ? 'partner.problem-urgent'
+      : 'partner.problem',
+    `user:${actor.userId}`,
+  );
   const partner = await partnerOf(actor);
   // F10 (P65.3): accident, safety, damaged, missing and unpaid cash open a support case too.
   const incidentKind = actor.isDemo ? null : autoCaseKindOf(kind);
@@ -735,7 +749,7 @@ export async function reportProblem(
       }
     }
   }
-  return { since, incident: opened };
+  return { since, incident: opened, ...(actor.isDemo ? { demo: true as const } : {}) };
 }
 
 async function noAnswerStarted(deliveryId: string, orderId: string, since: string) {

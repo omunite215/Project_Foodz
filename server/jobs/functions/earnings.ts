@@ -5,7 +5,7 @@ import { ratingTimings } from '@/server/modules/ratings/rules';
 import { sendRatingReminder } from '@/server/modules/ratings/service';
 import { resetDemoSupport } from '@/server/modules/support/background';
 import { inngest } from '../client';
-import { orderDelivered, ratingSettled } from '../earnings-events';
+import { orderDelivered, RATING_REMINDER_KEY, ratingSettled } from '../earnings-events';
 
 /*
  * F9's three functions (contract §12). The reminder's 60 minutes are a durable sleep, so a
@@ -17,7 +17,7 @@ export const ratingReminder = inngest.createFunction(
   {
     id: 'rating-reminder',
     triggers: [orderDelivered],
-    idempotency: 'event.data.orderId',
+    idempotency: RATING_REMINDER_KEY,
     cancelOn: [{ event: ratingSettled, match: 'data.orderId' }],
     retries: 3,
   },

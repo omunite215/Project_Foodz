@@ -3,6 +3,7 @@
 import { useSelector } from '@tanstack/react-store';
 import {
   Ban,
+  CircleAlert,
   Banknote,
   CircleCheck,
   CircleHelp,
@@ -32,17 +33,25 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/
 import { Spinner } from '@/components/ui/spinner';
 import { announce } from '@/lib/announce';
 import { createMotion } from '@/lib/motion';
-import { dispatchStore, reportProblem } from '@/lib/partner/dispatch';
+import {
+  dispatchStore,
+  reportProblem,
+  reportUrgent,
+  SENT_NOTICE_MS,
+  showNotice,
+  type UrgentOutcome,
+} from '@/lib/partner/dispatch';
 import {
   DELIVERY_COPY,
   problemGroups,
   problemLabel,
   URGENT_PROBLEMS,
 } from '@/lib/partner/delivery-text';
-import { REPORT_WORDS } from '@/lib/partner/report-text';
+import { PRACTICE_DELIVERY_ID, REPORT_WORDS } from '@/lib/partner/report-text';
 import { sendReport } from '@/lib/partner/reports';
 import { revealDeliveryOutcome } from '@/lib/partner/reveal';
 import { telHref } from '@/lib/partner/offer-text';
+import { displayPhone } from '@/lib/phone';
 import { cn } from '@/lib/utils';
 
 /*
@@ -75,22 +84,33 @@ const ICONS: Record<ProblemKind, LucideIcon> = {
 const ROW =
   'flex min-h-14 w-full items-center gap-3 rounded-xl border px-4 text-left text-body-4 font-medium text-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid';
 
+type UrgentStatus = 'sending' | UrgentOutcome;
+
 type Step =
   | { kind: 'list' }
-  | { kind: 'urgent'; problem: ProblemKind; status: 'sending' | 'told' | 'offline' | 'demo' }
-  | { kind: 'details'; problem: ProblemKind };
+  | { kind: 'urgent'; problem: ProblemKind; status: UrgentStatus }
+  /** `confirmed`: the server has the report, so the step may say "sent to Foodz support". */
+  | { kind: 'details'; problem: ProblemKind; confirmed: boolean };
 
 export function ProblemSheet({
   open,
   onOpenChange,
   returnFocus,
+  practice = false,
+  practiceKitchenPhone = null,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   returnFocus: () => void;
+  /** Riley's practice (P72.1): the same sheets with no delivery; nothing is sent. */
+  practice?: boolean;
+  /** Practice still dials Foodz Kitchen (design 2.10). */
+  practiceKitchenPhone?: string | null;
 }) {
   const delivery = useSelector(dispatchStore, (state) => state.delivery);
   const offerOpen = useSelector(dispatchStore, (state) => state.card !== null);
+  const urgentHeld = useSelector(dispatchStore, (state) => state.urgentHeld);
+  const urgentLast = useSelector(dispatchStore, (state) => state.urgentLast);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const alertRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -101,9 +121,9 @@ export function ProblemSheet({
   const sent = useRef(false);
   const slow = useSlowPending(sending !== null);
   const first = delivery?.dropoff?.firstName ?? 'The customer';
-  const stage = delivery?.status === 'PICKED_UP' ? 'deliver' : 'pickup';
+  const stage = practice || delivery?.status === 'PICKED_UP' ? 'deliver' : 'pickup';
   const groups = problemGroups(stage, delivery?.payment.kind === 'cash');
-  const kitchenPhone = delivery?.kitchen.phone ?? '';
+  const kitchenPhone = delivery?.kitchen.phone ?? practiceKitchenPhone ?? '';
 
   // Steps crossfade inside the sheet (150 ms; a swap under reduced motion), and focus their heading.
   const shownStep = useRef(step.kind);
@@ -117,21 +137,17 @@ export function ProblemSheet({
     return () => media.revert();
   }, [step.kind]);
 
-  // An urgent report that found no signal goes again as soon as the phone is back online (P67.3).
-  useEffect(() => {
-    if (step.kind !== 'urgent' || step.status !== 'offline') return undefined;
-    const retry = () => {
-      void reportProblem(step.problem).then((outcome) => {
-        if (outcome === 'done') {
-          setStep({ ...step, status: 'told' });
-          announce(REPORT_WORDS.told);
-        }
-        return outcome;
-      });
-    };
-    window.addEventListener('online', retry);
-    return () => window.removeEventListener('online', retry);
-  }, [step]);
+  // A held urgent report goes from the dispatch store's queue (P67.3), with or without this
+  // sheet; while it's open, the step follows what the queue learns.
+  const heldEnded =
+    step.kind === 'urgent' &&
+    step.status === 'held' &&
+    urgentHeld === null &&
+    urgentLast?.kind === step.problem &&
+    urgentLast.deliveryId === delivery?.deliveryId;
+  if (heldEnded && step.kind === 'urgent' && urgentLast) {
+    setStep({ ...step, status: urgentLast.outcome });
+  }
 
   const close = () => {
     onOpenChange(false);
@@ -140,9 +156,28 @@ export function ProblemSheet({
   const send = async (kind: ProblemKind) => {
     if (sending) return;
     const urgent = URGENT_PROBLEMS.includes(kind);
+    if (practice) {
+      // Nothing goes to support from the practice account; the details step's Send is refused
+      // by the server with the demo's words.
+      setStep(
+        urgent
+          ? { kind: 'urgent', problem: kind, status: 'demo' }
+          : { kind: 'details', problem: kind, confirmed: false },
+      );
+      return;
+    }
     setSending(kind);
     setAlert(null);
-    if (urgent) setStep({ kind: 'urgent', problem: kind, status: 'sending' });
+    if (urgent) {
+      setStep({ kind: 'urgent', problem: kind, status: 'sending' });
+      const outcome = await reportUrgent(kind);
+      setSending(null);
+      // The step's status line is a live region: it reads the outcome once (N1). Told or held,
+      // the screen's line says so, and closing the sheet brings it into view (R2-2).
+      if (outcome === 'told' || outcome === 'held') sent.current = true;
+      setStep({ kind: 'urgent', problem: kind, status: outcome });
+      return;
+    }
     const outcome = await reportProblem(kind);
     setSending(null);
     const show = (text: string, offline = false) => {
@@ -150,23 +185,10 @@ export function ProblemSheet({
       announce(text);
       requestAnimationFrame(() => alertRef.current?.focus());
     };
-    if (urgent) {
-      if (outcome === 'done') {
-        sent.current = true;
-        setStep({ kind: 'urgent', problem: kind, status: 'told' });
-        announce(REPORT_WORDS.told);
-      } else if (outcome === 'offline') {
-        setStep({ kind: 'urgent', problem: kind, status: 'offline' });
-        announce(REPORT_WORDS.savedOffline);
-      } else {
-        setStep({ kind: 'urgent', problem: kind, status: 'demo' });
-      }
-      return;
-    }
     if (outcome === 'done' || outcome === 'gone') {
       sent.current = outcome === 'done';
       if (kind === 'no-answer' || outcome === 'gone') close();
-      else setStep({ kind: 'details', problem: kind });
+      else setStep({ kind: 'details', problem: kind, confirmed: true });
       return;
     }
     if (outcome === 'offline') show("You're offline. Nothing was sent.", true);
@@ -185,7 +207,7 @@ export function ProblemSheet({
 
   return (
     <Sheet
-      open={open && !offerOpen && delivery !== null}
+      open={open && !offerOpen && (practice || delivery !== null)}
       onOpenChange={(next) => {
         if (!next && sending) return;
         if (!next) setAlert(null);
@@ -232,7 +254,10 @@ export function ProblemSheet({
         <SheetDescription className="sr-only">
           {step.kind === 'list'
             ? 'Choose what happened. It is sent to Foodz support at once.'
-            : 'Foodz support already has your report.'}
+            : (step.kind === 'urgent' && step.status === 'told') ||
+                (step.kind === 'details' && step.confirmed)
+              ? 'Foodz support already has your report.'
+              : 'Call 911 if anyone is hurt, then call Foodz Kitchen.'}
         </SheetDescription>
         <div ref={bodyRef}>
           {step.kind === 'list' ? (
@@ -275,16 +300,28 @@ export function ProblemSheet({
             <UrgentStep
               status={step.status}
               kitchenPhone={kitchenPhone}
-              onDetails={() => setStep({ kind: 'details', problem: step.problem })}
+              onDetails={() =>
+                setStep({
+                  kind: 'details',
+                  problem: step.problem,
+                  confirmed: step.status === 'told',
+                })
+              }
               onBack={close}
             />
-          ) : delivery ? (
+          ) : delivery || practice ? (
             <DetailsStep
-              deliveryId={delivery.deliveryId}
+              deliveryId={delivery?.deliveryId ?? PRACTICE_DELIVERY_ID}
               kind={step.problem}
               label={problemLabel(step.problem, first)}
+              confirmed={step.confirmed}
               onSent={() => {
-                announce(REPORT_WORDS.sentLine);
+                // P65.4: on screen for 8 s in the notice slot, and read once from there.
+                showNotice(
+                  { text: REPORT_WORDS.sentLine, tone: 'success', icon: 'check' },
+                  { durationMs: SENT_NOTICE_MS },
+                );
+                sent.current = true;
                 close();
               }}
               onSkip={close}
@@ -365,7 +402,7 @@ export function UrgentStep({
   onDetails,
   onBack,
 }: {
-  status: 'sending' | 'told' | 'offline' | 'demo';
+  status: UrgentStatus;
   kitchenPhone: string;
   onDetails: () => void;
   onBack: () => void;
@@ -382,12 +419,14 @@ export function UrgentStep({
           Call 911
         </a>
       </Button>
-      <Button asChild variant="outline" size="dock" className="mt-2 w-full bg-card text-strong">
-        <a href={telHref(kitchenPhone)}>
-          <Phone className="size-5" aria-hidden />
-          Call Foodz Kitchen
-        </a>
-      </Button>
+      {kitchenPhone ? (
+        <Button asChild variant="outline" size="dock" className="mt-2 w-full bg-card text-strong">
+          <a href={telHref(kitchenPhone)}>
+            <Phone className="size-5" aria-hidden />
+            Call Foodz Kitchen
+          </a>
+        </Button>
+      ) : null}
       <output className="mt-4 flex min-h-12 items-center gap-2 text-body-4 text-strong">
         {status === 'sending' ? (
           <>
@@ -399,15 +438,29 @@ export function UrgentStep({
             <CircleCheck className="size-5 shrink-0 text-success-mark" aria-hidden />
             {REPORT_WORDS.told}
           </>
-        ) : status === 'offline' ? (
+        ) : status === 'held' ? (
           <>
             <WifiOff className="size-5 shrink-0 text-warning-mark" aria-hidden />
             {REPORT_WORDS.savedOffline}
           </>
-        ) : (
+        ) : status === 'demo' ? (
           <>
             <FlaskConical className="size-5 shrink-0 text-muted-foreground" aria-hidden />
             {REPORT_WORDS.demo}
+          </>
+        ) : (
+          <>
+            <CircleAlert className="size-5 shrink-0 text-danger-mark" aria-hidden />
+            <span>
+              {REPORT_WORDS.urgentFailed}{' '}
+              <a
+                href={telHref(kitchenPhone)}
+                className="font-medium whitespace-nowrap underline underline-offset-4"
+              >
+                {displayPhone(kitchenPhone).display}
+              </a>
+              .
+            </span>
           </>
         )}
       </output>
@@ -439,12 +492,15 @@ export function DetailsStep({
   onSent,
   onSkip,
   history = null,
+  confirmed = true,
 }: {
   deliveryId: string;
   kind: ProblemKind | IncidentKind;
   label: string;
   onSent: () => void;
   onSkip: () => void;
+  /** The server has the report: only then does the line say "sent to Foodz support" (P67.2). */
+  confirmed?: boolean;
   /** From Earnings history (2.6): nothing was sent yet, so "Send" is the report itself. */
   history?: { line: string } | null;
 }) {
@@ -507,11 +563,13 @@ export function DetailsStep({
       <p className="mt-2 flex items-center gap-2 text-body-5 text-muted-foreground">
         {history ? (
           history.line
-        ) : (
+        ) : confirmed ? (
           <>
             <CircleCheck className="size-4 text-success-mark" aria-hidden />
             {label} · sent to Foodz support
           </>
+        ) : (
+          label
         )}
       </p>
       <label htmlFor={`${id}-note`} className="mt-4 block text-body-4 font-medium text-strong">

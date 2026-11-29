@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import type { Route } from 'next';
 import Link from 'next/link';
-import { type ReactNode, useId, useRef, useState } from 'react';
+import { Fragment, type ReactNode, useId, useRef, useState } from 'react';
 import {
   addCaseNoteAction,
   casePhotoLinksAction,
@@ -23,6 +23,7 @@ import {
 import { showBoardNotice } from '@/components/admin/board-notices';
 import { FormAlert } from '@/components/forms/form-alert';
 import { SubmitButton } from '@/components/forms/submit-button';
+import { PaymentRows } from '@/components/board/detail/staff-order-detail';
 import { DocumentViewer, type ViewerLink } from '@/components/partner-review/document-viewer';
 import { Button } from '@/components/ui/button';
 import {
@@ -34,10 +35,12 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Spinner } from '@/components/ui/spinner';
 import { callAction } from '@/lib/action-result';
-import { firstName, KIND_CHIPS, shortPerson } from '@/lib/admin/support-text';
+import { caseTimesRows, firstName, KIND_CHIPS, shortPerson } from '@/lib/admin/support-text';
+import { methodLine } from '@/lib/board/text';
 import { formatPrice } from '@/lib/format';
 import { clockOf, counterWords, shortDay } from '@/lib/help-text';
 import { isSitePath } from '@/lib/navigation';
+import { displayPhone } from '@/lib/phone';
 import { useOnline } from '@/lib/use-online';
 import { cn } from '@/lib/utils';
 import type { FullCaseView } from '../case-types';
@@ -288,6 +291,7 @@ export function RequestBlock({
           >
             {decisionHeading(view)}
           </h3>
+          <p className="mt-0.5 text-neutral-3 tabular-nums">{money.decision.byWords}</p>
           {money.decision.message ? (
             <p className={cn('mt-2', PLAIN)}>Message: {money.decision.message}</p>
           ) : null}
@@ -383,6 +387,9 @@ export function IncidentBlock({
       ) : null}
       <Section id="case-incident" title={`${courier}'s report`}>
         <p className="text-body-4 font-medium text-neutral-1">{incident.kindWords}</p>
+        {incident.kitchenWords ? (
+          <p className="mt-1 text-body-5 text-neutral-2 tabular-nums">{incident.kitchenWords}</p>
+        ) : null}
         {incident.note ? <p className={cn('mt-2', QUOTE)}>{incident.note}</p> : null}
         <CasePhotos view={view} timeZone={timeZone} />
         {bar}
@@ -403,6 +410,9 @@ export function OrderHelpBlock({ view, bar }: { view: FullCaseView; bar: ReactNo
   if (!help) return null;
   return (
     <Section id="case-order-help" title="The order now">
+      <p className="mb-3 inline-flex h-7 items-center rounded-md bg-neutral-7 px-2.5 text-body-5 font-medium whitespace-nowrap text-neutral-1">
+        {help.orderStatusWords}
+      </p>
       <p className="text-body-4 text-neutral-1">
         {help.kind === 'cancel'
           ? (CANCEL_REASONS[help.reason ?? ''] ?? 'Asked to cancel')
@@ -418,7 +428,6 @@ export function OrderHelpBlock({ view, bar }: { view: FullCaseView; bar: ReactNo
 
 export function MoneyBlock({ view }: { view: FullCaseView }) {
   const money = view.money;
-  const paid = money.totalCents;
   return (
     <Section
       id="case-money"
@@ -433,24 +442,61 @@ export function MoneyBlock({ view }: { view: FullCaseView }) {
       }
     >
       <div className="rounded-xl border border-neutral-6 bg-neutral-8 p-4">
-        <p className="text-body-5 text-neutral-3">Paid</p>
+        <p className="text-body-5 text-neutral-3">Refundable now</p>
         <p className="mt-1 text-title-2 font-semibold text-neutral-1 tabular-nums">
-          {formatPrice(paid)}
+          {formatPrice(money.refundableNowCents)}
         </p>
         <p className="mt-1 text-body-5 text-neutral-2 tabular-nums">
-          Refunded {formatPrice(money.refundedCents)} · credited {formatPrice(money.creditedCents)}
+          Paid {formatPrice(money.paidCents)} · refunded {formatPrice(money.refundedCents)} ·
+          credited {formatPrice(money.creditedCents)}
         </p>
       </div>
-      <p className="mt-3 text-body-5 text-neutral-1">
-        {money.paidWith === 'cash'
-          ? 'Cash'
-          : `${money.cardLabel ?? 'Card'} · ${money.paymentStatus.toLowerCase().replaceAll('_', ' ')}`}
-      </p>
+      {view.payment ? (
+        <div className="mt-4">
+          <PaymentRows
+            lines={view.payment.lines}
+            money={view.payment.money}
+            distanceKm={view.payment.distanceKm}
+          />
+        </div>
+      ) : (
+        <p className="mt-3 text-body-4 text-neutral-1">
+          {methodLine({
+            method: money.method,
+            cardLabel: money.cardLabel,
+            paymentStatus: money.paymentStatus,
+            totalCents: money.totalCents,
+          })}
+        </p>
+      )}
       {money.disputeWords ? (
         <FormAlert variant="warning" className="mt-3">
           Dispute open: no refund or credit can be given on this order.
         </FormAlert>
       ) : null}
+    </Section>
+  );
+}
+
+// ------------------------------------------------------------------ times (3.11)
+
+/** A72.1: the promised window, when it was delivered and how, and how late. */
+export function TimesBlock({ view, timeZone }: { view: FullCaseView; timeZone: string }) {
+  const rows = caseTimesRows(view.times, view.handedOverBy, (iso) => clockOf(iso, timeZone));
+  if (rows.length === 0) return null;
+  return (
+    <Section id="case-times" title="Times">
+      <dl className="space-y-1.5">
+        {rows.map((row) => (
+          <div
+            key={row.label}
+            className="flex items-baseline justify-between gap-4 text-body-4 text-neutral-2 tabular-nums"
+          >
+            <dt>{row.label}</dt>
+            <dd className="text-right text-neutral-1">{row.value}</dd>
+          </div>
+        ))}
+      </dl>
     </Section>
   );
 }
@@ -495,7 +541,13 @@ export function CustomerPanel({
       </p>
       {customer.name ? (
         <p className="text-body-5 text-neutral-3 [overflow-wrap:anywhere]">
-          {[customer.email, customer.phone, customer.accountAge].filter(Boolean).join(' · ')}
+          {[
+            customer.email,
+            customer.phone ? displayPhone(customer.phone).display : null,
+            customer.accountAge,
+          ]
+            .filter(Boolean)
+            .join(' · ')}
         </p>
       ) : null}
       {onBan && view.actions.banCustomer && customer.name ? (
@@ -523,22 +575,23 @@ export function CustomerPanel({
               >
                 <Flag className="size-4 text-warning-strong" />
               </span>
-              <span className="text-body-4 text-neutral-1">
+              <p className="text-body-4 text-neutral-1">
                 {flag.words}
-                {flag.caseIds.length > 0 ? (
-                  <span className="mt-1 flex flex-wrap gap-x-3 text-body-5">
-                    {flag.caseIds.map((caseId, index) => (
-                      <Link
-                        key={caseId}
-                        href={caseLink(caseId)}
-                        className="inline-flex min-h-11 items-center underline underline-offset-4"
-                      >
-                        Request {index + 1}
+                {flag.cases.length > 0 ? ': ' : '.'}
+                {flag.cases.map((item, index) => (
+                  <Fragment key={item.caseId ?? 'this'}>
+                    {index > 0 ? ', ' : ''}
+                    {item.caseId ? (
+                      <Link href={caseLink(item.caseId)} className="underline underline-offset-4">
+                        {item.day}
                       </Link>
-                    ))}
-                  </span>
-                ) : null}
-              </span>
+                    ) : (
+                      item.day
+                    )}{' '}
+                    ({item.outcome}){index === flag.cases.length - 1 ? '.' : ''}
+                  </Fragment>
+                ))}
+              </p>
             </li>
           ))}
         </ul>
@@ -696,7 +749,7 @@ export function CourierPanel({ view, timeZone }: { view: FullCaseView; timeZone:
         <ul className="mt-3 space-y-1 text-body-5 text-neutral-1">
           {courier.upheld30d.map((row) => (
             <li key={row.at}>
-              {shortDay(row.at, timeZone)} · {row.category} · upheld
+              {shortDay(row.at, timeZone)} · {row.categoryWords} · {row.actionWords}
             </li>
           ))}
         </ul>

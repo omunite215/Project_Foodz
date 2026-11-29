@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { announce } from '@/lib/announce';
 import { audioContext, playChime } from '@/lib/board/sound';
 import { readSwitch } from '@/lib/board/preferences';
+import { urgentBannerRows } from '@/lib/admin/support-text';
 import { isSitePath } from '@/lib/navigation';
 import { useMinuteClock } from '@/lib/use-minute-clock';
 import { useSupportBadge } from './use-support-badge';
@@ -58,9 +59,9 @@ export function UrgentCaseBanner() {
   }, [newest]);
 
   if (urgent.length === 0) return null;
-  const sorted = urgent.toSorted((a, b) => a.at.localeCompare(b.at));
-  const first = sorted[0];
-  if (sorted.length === 1 && first) {
+  const { shown, more } = urgentBannerRows(urgent);
+  const first = shown[0];
+  if (urgent.length === 1 && first) {
     return (
       <div id={URGENT_BANNER_ID} tabIndex={-1} className="focus:outline-none">
         <Banner
@@ -83,9 +84,9 @@ export function UrgentCaseBanner() {
   return (
     <div id={URGENT_BANNER_ID} tabIndex={-1} className="focus:outline-none">
       <Banner variant="error" icon={Siren} announceOnShow={false}>
-        <p className="font-semibold">{sorted.length} urgent cases</p>
+        <p className="font-semibold">{urgent.length} urgent cases</p>
         <ul className="mt-1 space-y-1 text-body-5">
-          {sorted.slice(0, 3).map((item) => (
+          {shown.map((item) => (
             <li key={item.caseId}>
               <Link
                 href={caseHref(item.caseId)}
@@ -95,13 +96,13 @@ export function UrgentCaseBanner() {
               </Link>
             </li>
           ))}
-          {sorted.length > 3 ? (
+          {more > 0 ? (
             <li>
               <Link
                 href="/admin/support"
                 className="inline-flex min-h-11 items-center underline underline-offset-4"
               >
-                and {sorted.length - 3} more
+                and {more} more
               </Link>
             </li>
           ) : null}

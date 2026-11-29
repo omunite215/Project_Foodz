@@ -36,6 +36,7 @@ import {
   unpaidOrderMessage,
 } from '@/server/modules/orders/text';
 import { DemoNotice } from '@/components/account/demo-notice';
+import { CreditLeftover } from '@/components/cart/cart-credits';
 import { PromoSection } from '@/components/cart/promo';
 import { UNPAID_ORDER_QUERY_KEY } from '@/components/cart/use-unpaid-order';
 import {
@@ -1435,17 +1436,21 @@ export function Checkout({
             ) : null
           }
           promo={
-            <PromoSection
-              request={{ lines: request.lines, delivery: request.delivery, tip, method }}
-              quote={quote}
-              storedCode={meta.code}
-              signedIn
-              onCodeEnded={setCodeEnded}
-              onAction={() => setUndo(null)}
-              onNavigate={() => undefined}
-              showOffers={false}
-              className="mt-6"
-            />
+            <>
+              <PromoSection
+                request={{ lines: request.lines, delivery: request.delivery, tip, method }}
+                quote={quote}
+                storedCode={meta.code}
+                signedIn
+                onCodeEnded={setCodeEnded}
+                onAction={() => setUndo(null)}
+                onNavigate={() => undefined}
+                showOffers={false}
+                className="mt-6"
+              />
+              {/* F10 (design 1.20): what's left of a store credit, as in the cart. */}
+              <CreditLeftover credit={quote?.promo?.credit} className="mt-3" />
+            </>
           }
           undoRef={undoRef}
           removeRef={(key, element) => {

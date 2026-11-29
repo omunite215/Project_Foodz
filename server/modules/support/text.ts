@@ -85,6 +85,7 @@ export function dueWords(
 ): { words: string; spokenWords: string } {
   switch (state.tone) {
     case 'late':
+      if (state.minutes < 1) return { words: 'Due now', spokenWords: 'Due now' };
       return {
         words: `Overdue ${durationWords(state.minutes)}`,
         spokenWords: `Overdue by ${durationSpoken(state.minutes)}`,
@@ -160,6 +161,22 @@ export function dishLineWords(
 export const LATE_LINE = 'Late delivery';
 export const NEVER_ARRIVED_LINE = 'Never arrived';
 
+/**
+ * A request line as staff read it (design 3.8): "Kimchi · missing", "Gimbap · wrong dish (got
+ * Bibimbap)", "Never arrived", "Late delivery". Never the stored code.
+ */
+export function requestLineWords(line: {
+  title: string | null;
+  problem: string;
+  gotInstead: string | null;
+}): string {
+  if (line.problem === 'never-arrived') return NEVER_ARRIVED_LINE;
+  if (line.problem === 'late') return LATE_LINE;
+  const problem = lookup(PROBLEM_WORDS, line.problem) ?? 'something else';
+  const got = line.gotInstead ? ` (got ${line.gotInstead})` : '';
+  return `${line.title ?? 'A dish'} · ${problem}${got}`;
+}
+
 /** S4.6: where the money goes, said before sending. */
 export function whereWords(route: MoneyRoute, cardWords: string | null): string {
   if (route === 'card') return `back to ${cardWords ?? 'your card'}`;
@@ -183,6 +200,26 @@ export function quoteTotalWords(
     ? `Up to ${formatPrice(cents)} ${whereWords(route, cardWords)}`
     : `Up to ${formatPrice(cents)} back as Foodz credit`;
 }
+
+/**
+ * The line under the total (1.9): the route is said once, in the total, so a cash order adds only
+ * "Cash orders are refunded as Foodz credit." and a card food request adds nothing. Late and
+ * never-arrived totals don't name the card, so the line does.
+ */
+export function quoteWhereWords(
+  kind: 'food' | 'late' | 'never-arrived',
+  route: MoneyRoute,
+  cardWords: string | null,
+): string {
+  const credit = route === 'credit' || route === 'demo';
+  if (kind === 'food') return credit ? CASH_CREDIT_WORDS : '';
+  // 1.11: "It would come back as Foodz credit." / "It would go back to Visa •••• 4242."
+  if (credit) return 'It would come back as Foodz credit.';
+  return `It would go back to ${route === 'card' ? (cardWords ?? 'your card') : 'your card'}.`;
+}
+
+/** 1.11: what the never-arrived total covers, under it. */
+export const NEVER_ARRIVED_SMALL_WORDS = 'This includes the tip and delivery.';
 
 export const QUOTE_SMALL_WORDS =
   "Includes tax. We'll tell you what we can approve, usually within 30 minutes while the kitchen is open.";
@@ -400,25 +437,34 @@ export const CATEGORY_WORDS: Record<ReportCategory, string> = {
   OTHER: 'Something else',
 };
 
-/** What a warned courier reads (P69.1): "A customer reported unsafe driving." */
+/** The same categories in staff words (design 0): "Asked for extra money", not "me". */
+export const STAFF_CATEGORY_WORDS: Record<ReportCategory, string> = {
+  ...CATEGORY_WORDS,
+  EXTRA_MONEY: 'Asked for extra money',
+};
+
+/** What a warned courier reads (P69.1, design 2.8): "A customer reported unsafe driving." */
 export const WARNING_KIND_WORDS: Record<ReportCategory, string> = {
-  LATE: 'A customer reported a very late delivery.',
-  RUDE: 'A customer reported rude or threatening behaviour.',
+  LATE: 'A customer reported that you were very late.',
+  RUDE: 'A customer reported that you were rude or threatening.',
   UNSAFE_DRIVING: 'A customer reported unsafe driving.',
   FOOD_TAMPERED: 'A customer reported that the food looked tampered with.',
   EXTRA_MONEY: 'A customer reported that you asked for extra money.',
   OTHER: 'A customer reported a problem with a delivery.',
 };
 
+/**
+ * Staff's prefilled message (design 3.19): the advice only. The notice already leads with the
+ * kind sentence above, so the message never repeats it (acceptance U4). "Something else" is
+ * staff's to write.
+ */
 export const WARNING_PREFILL: Record<ReportCategory, string> = {
-  LATE: 'A customer reported a very late delivery. Head to the customer as soon as you pick up.',
-  RUDE: 'A customer reported rude or threatening behaviour. Please stay polite, whatever happens.',
-  UNSAFE_DRIVING: 'A customer reported unsafe driving. Keep to the road and the traffic rules.',
-  FOOD_TAMPERED:
-    'A customer reported that the food looked tampered with. Keep bags sealed until hand-over.',
-  EXTRA_MONEY:
-    'A customer reported that you asked for extra money. Collect only the amount shown in the app.',
-  OTHER: 'A customer reported a problem with a delivery. Please follow the courier guidelines.',
+  LATE: "Head to the customer as soon as you've picked up, and call Foodz Kitchen if something holds you up.",
+  RUDE: 'Be polite at every hand-over, and call Foodz Kitchen if a customer makes you feel unsafe.',
+  UNSAFE_DRIVING: 'Ride on the road, never on the sidewalk, and follow traffic rules.',
+  FOOD_TAMPERED: 'Keep bags closed and sealed from pickup to the door.',
+  EXTRA_MONEY: 'Collect only the amount shown in the app.',
+  OTHER: '',
 };
 
 export const REPORT_SENT_WORDS = 'Report sent. Thanks for telling us.';
@@ -453,6 +499,55 @@ export const CLOSE_PRESET_WORDS = {
   'told-kitchen': "We've passed this to the kitchen.",
 } as const;
 
+/**
+ * What the courier is told when his report closes (A80.3): with pay added, exactly the preview
+ * the dialog showed, "Thanks, Luis. We've added $3.00 for the wait.", then any words of staff's.
+ */
+export function closeMessageWords(facts: {
+  preset: keyof typeof CLOSE_PRESET_WORDS | undefined;
+  text: string | undefined;
+  payCents: number | null;
+  courierName: string | null;
+}): string {
+  const first = facts.courierName ? firstNameOf(facts.courierName) : null;
+  const lead =
+    facts.preset === 'pay-added' && facts.payCents
+      ? `Thanks${first ? `, ${first}` : ''}. We've added ${formatPrice(facts.payCents)} for the wait.`
+      : facts.preset
+        ? CLOSE_PRESET_WORDS[facts.preset]
+        : null;
+  return [lead, facts.text?.trim()].filter(Boolean).join(' ');
+}
+
+/** 3.8: who decided and when, "Morgan Diaz (Support) · 6:52 am"; "Foodz support" when no one did. */
+export function decidedByWords(
+  staff: { staffName: string; staffRole: string } | null,
+  decidedAt: Date,
+  timeZone: string,
+): string {
+  const who = staff
+    ? `${staff.staffName} (${staff.staffRole.charAt(0).toUpperCase()}${staff.staffRole.slice(1)})`
+    : 'Foodz support';
+  return `${who} · ${clockWords(decidedAt, timeZone)}`;
+}
+
+/** A72.4: "Arrived at the kitchen 7:52 pm · picked up 8:17 pm · waited 25 min"; null before he arrived. */
+export function kitchenTimesWords(
+  times: { arrivedAt: Date | null; pickedUpAt: Date | null; reportedAt: Date },
+  timeZone: string,
+): string | null {
+  if (!times.arrivedAt) return null;
+  const until = times.pickedUpAt ?? times.reportedAt;
+  const waited = Math.floor((until.getTime() - times.arrivedAt.getTime()) / 60_000);
+  return [
+    `Arrived at the kitchen ${clockWords(times.arrivedAt, timeZone)}`,
+    times.pickedUpAt ? `picked up ${clockWords(times.pickedUpAt, timeZone)}` : null,
+    waited > 0 ? `waited ${durationWords(waited)}` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
 export const NOTICE_RULES_WORDS = [
   'Repeated warnings can lead to a suspension.',
   'If you think this is unfair, call Foodz Kitchen.',
@@ -473,7 +568,7 @@ export const KIND_WORDS: Record<CaseKind, string> = {
 
 /** Staff words for a case's status (case page, other cases, earlier requests). */
 export const CASE_STATUS_WORDS: Record<string, string> = {
-  SENT: 'New',
+  SENT: 'Sent',
   IN_REVIEW: 'In review',
   NEEDS_INFO: 'Waiting for the customer',
   ON_HOLD: 'On hold',
@@ -483,7 +578,7 @@ export const CASE_STATUS_WORDS: Record<string, string> = {
   UPHELD: 'Upheld',
   DISMISSED: 'Dismissed',
   CLOSED: 'Closed',
-  CLOSED_NO_REPLY: 'Closed, no reply',
+  CLOSED_NO_REPLY: 'Closed: no reply',
   WITHDRAWN: 'Withdrawn',
 };
 
@@ -548,6 +643,54 @@ export function caseEventWords(type: string, data: unknown): string | null {
   return null;
 }
 
+/** One request in a flag's sentence: "approved, $13.90 credit", "not approved" (design 3.13). */
+export function flagOutcomeWords(
+  status: string,
+  decision: { totalCents: number; route: string } | null,
+): string {
+  if (status === 'APPROVED' || status === 'PART_APPROVED') {
+    const lead = status === 'APPROVED' ? 'approved' : 'partly approved';
+    if (!decision || decision.totalCents === 0) return lead;
+    const how =
+      decision.route === 'card' ? 'to the card' : decision.route === 'sample' ? 'sample' : 'credit';
+    return `${lead}, ${formatPrice(decision.totalCents)} ${how}`;
+  }
+  if (status === 'REJECTED') return 'not approved';
+  return (lookup(CASE_STATUS_WORDS, status) ?? status).toLowerCase();
+}
+
+/**
+ * A customer flag as a sentence's lead (U11, design 3.13): "3 requests in 30 days", "2 \"never
+ * arrived\" requests in 90 days", "Got back $45.00 of $120.00 paid in 90 days". The requests behind
+ * it follow, dated.
+ */
+export function flagLeadWords(
+  flag: QueueFlag,
+  facts: { count: number; backCents: number; paidCents: number },
+): string {
+  switch (flag) {
+    case 'frequent-requests':
+      return `${facts.count} requests in 30 days`;
+    case 'never-arrived-repeat':
+      return `${facts.count} "never arrived" requests in 90 days`;
+    case 'high-refunds':
+      return `Got back ${formatPrice(facts.backCents)} of ${formatPrice(facts.paidCents)} paid in 90 days`;
+    case 'courier-flagged':
+    default:
+      return FLAG_WORDS[flag];
+  }
+}
+
+/** What a courier's upheld report led to, for his panel: "warned", "suspended", "banned", "upheld". */
+export const upheldActionWords = (action: string | null) =>
+  action === 'warned'
+    ? 'warned'
+    : action === 'suspended'
+      ? 'suspended'
+      : action === 'banned' || action === 'ban'
+        ? 'banned'
+        : 'upheld';
+
 export const FLAG_WORDS: Record<QueueFlag, string> = {
   'frequent-requests': 'Frequent requests',
   'high-refunds': 'High refunds',
@@ -566,7 +709,7 @@ export function reasonsWords(
   courierName: string | null,
 ): string {
   const labels = reasons.map((reason) => {
-    if (kind === 'ABOUT_COURIER') return lookup(CATEGORY_WORDS, reason) ?? reason;
+    if (kind === 'ABOUT_COURIER') return lookup(STAFF_CATEGORY_WORDS, reason) ?? reason;
     if (kind === 'FROM_COURIER') return lookup(INCIDENT_WORDS, reason) ?? reason;
     if (kind === 'ORDER_HELP') return reason === 'cancel' ? 'Ask to cancel' : 'Late while coming';
     return (
@@ -606,7 +749,35 @@ export function urgentWords(
   return `${first} says order ${orderNumber} never arrived`;
 }
 
-/** A73.7, A71.5: what happened, for a refusal after a stale version. */
+/**
+ * The same refusal for the customer (F10 frontend gate S1): what happened to her request, in
+ * Foodz support's name, never a staff member's.
+ */
+export function customerChangedWords(
+  latest: { type: string; at: string } | null,
+  timeZone: string,
+): string {
+  if (!latest) return 'Your request changed a moment ago. Check it again.';
+  const at = clockWords(new Date(latest.at), timeZone);
+  switch (latest.type) {
+    case 'taken':
+    case 'taken-over':
+    case 'assigned':
+      return 'Foodz support is looking at your request now.';
+    case 'decided':
+      return `Foodz support answered your request at ${at}.`;
+    case 'withdrawn':
+      return `You withdrew this request at ${at}.`;
+    case 'on-hold':
+      return 'A dispute opened on this payment, so your request is on hold.';
+    case 'closed-order-moved':
+      return 'Your order moved on, so this request closed by itself.';
+    default:
+      return 'Your request changed a moment ago. Check it again.';
+  }
+}
+
+/** A73.7, A71.5: what happened, for a refusal after a stale version (staff only). */
 export function changedWords(
   latest: { type: string; actorKind: string; actorName: string | null; at: string } | null,
   customerFirst: string | null,
@@ -705,11 +876,10 @@ export const NOTICES = {
     title: `Foodz removed a ${formatPrice(cents)} credit`,
     body: reason,
   }),
-  reportClosed: (orderNumber: string, payCents: number | null, message: string) => ({
-    title: payCents
-      ? `Foodz support answered your report and added ${formatPrice(payCents)}`
-      : `Foodz support answered your report about order ${orderNumber}`,
-    body: message,
+  /** 2.9: "Foodz support closed your report about order S3007: Thanks, Luis. We've added…". */
+  reportClosed: (orderNumber: string, message: string) => ({
+    title: `Foodz support closed your report about order ${orderNumber}`,
+    body: `Foodz support closed your report about order ${orderNumber}: ${message}`,
   }),
   warning: () => ({
     title: 'A notice from Foodz about your deliveries',

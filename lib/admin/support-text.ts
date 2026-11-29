@@ -337,3 +337,113 @@ export function holderWords(
   const idle = holder.idle ? ' · idle 1 h' : '';
   return holder.mine ? `You have this${since}` : `${holder.name} has this${since}${idle}`;
 }
+
+/**
+ * A due timer's words split before the figure, so the figure and its unit never break apart in a
+ * narrow column ("Due soon ·" / "4 min", F9's rule): `figure` is rendered unbroken.
+ */
+export function dueParts(words: string): { lead: string; figure: string } {
+  const match = /^(.*?)(\d.*)$/.exec(words);
+  return match ? { lead: match[1] ?? '', figure: match[2] ?? '' } : { lead: words, figure: '' };
+}
+
+const wordFor = (table: Readonly<Record<string, string>>, key: string) =>
+  Object.entries(table).find(([entry]) => entry.toLowerCase() === key.toLowerCase())?.[1];
+
+/** A report's decision as the partner page's Reports tab words it: "Upheld", "Dismissed", "Open". */
+export const reportDecisionWords = (outcome: string | null) =>
+  outcome ? (wordFor({ upheld: 'Upheld', dismissed: 'Dismissed' }, outcome) ?? 'Decided') : 'Open';
+
+/** What an upheld report led to: "Warned", "Suspended", "Banned", "No further action". */
+export const reportActionWords = (action: string | null) =>
+  action
+    ? (wordFor(
+        {
+          warned: 'Warned',
+          warn: 'Warned',
+          suspended: 'Suspended',
+          suspend: 'Suspended',
+          // F11 A92.5: a report upheld with a ban.
+          banned: 'Banned',
+          ban: 'Banned',
+          none: 'No further action',
+        },
+        action,
+      ) ?? '—')
+    : '—';
+
+export interface CaseTimes {
+  promised: { from: string; to: string } | null;
+  deliveredAt: string | null;
+  /** F8's record on the delivery: 'code', 'staff-confirmed', 'admin-override', 'demo'. */
+  handover: string | null;
+}
+
+export interface HandedOverBy {
+  reason: string | null;
+  staff: { name: string | null; role: string } | null;
+}
+
+const ROLE_WORDS: Record<string, string> = {
+  support: 'Support',
+  admin: 'Admin',
+  kitchen: 'Kitchen',
+  content_editor: 'Content',
+};
+
+/**
+ * A72.1, design 3.11: the case's times as rows, "Promised 7:35 pm–7:50 pm", "Delivered 7:46 pm ·
+ * with the code" (or "confirmed by Morgan Diaz (Support)", "marked by …", "our own driver") and,
+ * when it came after the window, "Late by 38 min". `clock` words a time in the store's zone.
+ */
+export function caseTimesRows(
+  times: CaseTimes,
+  by: HandedOverBy | null,
+  clock: (iso: string) => string,
+): { label: string; value: string }[] {
+  const rows: { label: string; value: string }[] = [];
+  if (times.promised) {
+    rows.push({
+      label: 'Promised',
+      value: `${clock(times.promised.from)}–${clock(times.promised.to)}`,
+    });
+  }
+  if (!times.deliveredAt) return rows;
+  const who = by?.staff?.name
+    ? `${by.staff.name} (${ROLE_WORDS[by.staff.role] ?? by.staff.role})`
+    : null;
+  const how =
+    times.handover === 'code'
+      ? 'with the code'
+      : times.handover === 'staff-confirmed'
+        ? `confirmed by ${who ?? 'Foodz staff'}`
+        : times.handover === 'admin-override'
+          ? `marked by ${who ?? 'an admin'}`
+          : by?.reason === 'own-driver'
+            ? 'our own driver'
+            : by?.reason === 'customer-collected'
+              ? 'collected by the customer'
+              : who
+                ? `marked by ${who}`
+                : null;
+  rows.push({
+    label: 'Delivered',
+    value: how ? `${clock(times.deliveredAt)} · ${how}` : clock(times.deliveredAt),
+  });
+  if (times.promised) {
+    const late = Math.floor(
+      (Date.parse(times.deliveredAt) - Date.parse(times.promised.to)) / 60_000,
+    );
+    if (late >= 1) rows.push({ label: 'Late by', value: `${late} min` });
+  }
+  return rows;
+}
+
+/**
+ * The urgent banner's rows (A70.6, acceptance U1): newest first, so the case happening now is
+ * always named; three at most, the rest counted.
+ */
+export function urgentBannerRows<T extends { at: string }>(urgent: readonly T[]) {
+  const sorted = urgent.toSorted((a, b) => b.at.localeCompare(a.at));
+  return { shown: sorted.slice(0, 3), more: Math.max(0, sorted.length - 3) };
+}

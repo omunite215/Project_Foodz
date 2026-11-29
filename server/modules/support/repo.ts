@@ -265,32 +265,34 @@ export function findCaseOwner(ctx: DbContext, caseId: string) {
 
 // ------------------------------------------------------------------ store credit (M5–M7)
 
+const CREDIT_SELECT = {
+  id: true,
+  code: true,
+  value: true,
+  isActive: true,
+  usedCount: true,
+  endsAt: true,
+  createdAt: true,
+  removedAt: true,
+  removedReason: true,
+  removedMessage: true,
+  sourceOrder: { select: { number: true } },
+  parentCoupon: { select: { value: true } },
+  redemptions: {
+    orderBy: { createdAt: 'desc' },
+    select: {
+      status: true,
+      updatedAt: true,
+      order: { select: { number: true, expiresAt: true } },
+    },
+  },
+} as const;
+
 export function findOwnCredits(ctx: DbContext, userId: string) {
   return db(ctx).coupon.findMany({
     where: { ownerUserId: userId, isStoreCredit: true },
     orderBy: { createdAt: 'desc' },
-    select: {
-      id: true,
-      code: true,
-      value: true,
-      isActive: true,
-      usedCount: true,
-      endsAt: true,
-      createdAt: true,
-      removedAt: true,
-      removedReason: true,
-      removedMessage: true,
-      sourceOrder: { select: { number: true } },
-      parentCoupon: { select: { value: true } },
-      redemptions: {
-        orderBy: { createdAt: 'desc' },
-        select: {
-          status: true,
-          updatedAt: true,
-          order: { select: { number: true, expiresAt: true } },
-        },
-      },
-    },
+    select: CREDIT_SELECT,
   });
 }
 export type CreditRow = Awaited<ReturnType<typeof findOwnCredits>>[number];
@@ -980,7 +982,16 @@ export function findCaseDetail(ctx: DbContext, caseId: string) {
         },
       },
       report: { select: { category: true, description: true } },
-      incident: { select: { kind: true, stage: true, note: true, deliveryId: true } },
+      incident: {
+        select: {
+          kind: true,
+          stage: true,
+          note: true,
+          deliveryId: true,
+          createdAt: true,
+          delivery: { select: { atRestaurantAt: true, pickedUpAt: true } },
+        },
+      },
       orderHelp: { select: { kind: true, reason: true, note: true } },
       messages: {
         orderBy: { createdAt: 'asc' },
@@ -1002,7 +1013,15 @@ export function findCaseDetail(ctx: DbContext, caseId: string) {
         select: { type: true, actorName: true, actorKind: true, data: true, createdAt: true },
       },
       decision: {
-        select: { outcome: true, totalCents: true, route: true, reasonCode: true, message: true },
+        select: {
+          outcome: true,
+          totalCents: true,
+          route: true,
+          reasonCode: true,
+          message: true,
+          decidedAt: true,
+          staff: { select: { staffName: true, staffRole: true } },
+        },
       },
       refundPayments: {
         orderBy: { attempt: 'desc' },
@@ -1020,7 +1039,12 @@ export function findCaseDetail(ctx: DbContext, caseId: string) {
           cardBrand: true,
           cardLast4: true,
           deliveredAt: true,
+          placedAt: true,
+          arrivalFromMinutes: true,
+          arrivalToMinutes: true,
+          delivery: { select: { handoverHow: true } },
           disputeStatus: true,
+          stripePaymentIntentId: true,
           items: { select: { id: true, title: true, quantity: true } },
           user: {
             select: {
@@ -1030,6 +1054,7 @@ export function findCaseDetail(ctx: DbContext, caseId: string) {
               phone: true,
               createdAt: true,
               banned: true,
+              isDemo: true,
             },
           },
         },
@@ -1129,7 +1154,7 @@ export async function findCourierPanel(ctx: DbContext, partnerId: string, since3
       supportCase: { partnerId },
     },
     orderBy: { decidedAt: 'desc' },
-    select: { decidedAt: true, supportCase: { select: { reasons: true } } },
+    select: { decidedAt: true, reportAction: true, supportCase: { select: { reasons: true } } },
   });
   const warnings = await db(ctx).partnerWarning.findMany({
     where: { partnerId, createdAt: { gte: since30 } },
@@ -1383,6 +1408,7 @@ export async function findOrderSupport(ctx: DbContext, orderId: string) {
       autoRefundReason: true,
       paymentMethod: true,
       paymentStatus: true,
+      user: { select: { name: true } },
     },
   });
   if (!order) return null;
@@ -1395,7 +1421,12 @@ export async function findOrderSupport(ctx: DbContext, orderId: string) {
     where: { orderId },
     select: { kind: true, status: true, amountCents: true },
   });
-  return { order, cases, refunds };
+  const credits = await db(ctx).coupon.findMany({
+    where: { sourceOrderId: orderId, isStoreCredit: true },
+    orderBy: { createdAt: 'desc' },
+    select: CREDIT_SELECT,
+  });
+  return { order, cases, refunds, credits };
 }
 
 /** M8.3: support's refunds (not failed) and credit on an order, in cents. */

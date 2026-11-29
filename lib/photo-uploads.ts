@@ -362,6 +362,23 @@ export function createPhotoQueue(options: PhotoQueueOptions, deps: PhotoQueueDep
     })();
   }
 
+  /** A kept upload is asked about once: ready ones draw again, gone ones leave with one line. */
+  function checkKept(key: string, uploadId: string) {
+    void (async () => {
+      const outcome = await deps.status(uploadId);
+      if (!find(key) || disposed) return;
+      if (outcome.ok && outcome.data.status === 'READY') {
+        setState(key, { kind: 'ready', url: outcome.data.url, expiresAt: outcome.data.expiresAt });
+      } else if (outcome.ok && outcome.data.status === 'CHECKING') {
+        poll(key, uploadId, PHOTO_POLL_MS);
+      } else {
+        entries = entries.filter((candidate) => candidate.tile.key !== key);
+        message = PHOTO_WORDS.expired;
+        emit();
+      }
+    })();
+  }
+
   /** Kept draft uploads are asked about once; gone ones leave quietly with one line. */
   function start() {
     disposed = false;
@@ -370,25 +387,28 @@ export function createPhotoQueue(options: PhotoQueueOptions, deps: PhotoQueueDep
     for (const entry of entries) {
       const uploadId = entry.tile.uploadId;
       if (!uploadId || entry.tile.state.kind !== 'checking') continue;
-      const key = entry.tile.key;
-      void (async () => {
-        const outcome = await deps.status(uploadId);
-        if (!find(key) || disposed) return;
-        if (outcome.ok && outcome.data.status === 'READY') {
-          setState(key, {
-            kind: 'ready',
-            url: outcome.data.url,
-            expiresAt: outcome.data.expiresAt,
-          });
-        } else if (outcome.ok && outcome.data.status === 'CHECKING') {
-          poll(key, uploadId, PHOTO_POLL_MS);
-        } else {
-          entries = entries.filter((candidate) => candidate.tile.key !== key);
-          message = PHOTO_WORDS.expired;
-          emit();
-        }
-      })();
+      checkKept(entry.tile.key, uploadId);
     }
+  }
+
+  /** A draft read after the page drew (F10 S2.10): its uploads join, up to the limit. */
+  function keep(kept: readonly { uploadId: string }[]) {
+    const fresh = kept.filter(
+      (item) => !entries.some((entry) => entry.tile.uploadId === item.uploadId),
+    );
+    const room = Math.max(0, max - entries.length);
+    const checking: PhotoTileState = { kind: 'checking' };
+    const added: Entry[] = fresh.slice(0, room).map((item) => ({
+      tile: { key: `kept-${item.uploadId}`, uploadId: item.uploadId, state: checking },
+      abort: null,
+      stallTimer: null,
+      pollTimer: null,
+      stallSaid: false,
+    }));
+    if (added.length === 0) return;
+    entries = [...entries, ...added];
+    emit();
+    for (const entry of added) checkKept(entry.tile.key, entry.tile.uploadId ?? '');
   }
 
   function dispose() {
@@ -415,6 +435,7 @@ export function createPhotoQueue(options: PhotoQueueOptions, deps: PhotoQueueDep
     clear,
     refresh,
     start,
+    keep,
     dispose,
   };
 }

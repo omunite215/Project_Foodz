@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { useRef, useState } from 'react';
+import { CreditLeftover } from '@/components/cart/cart-credits';
 import { StoreCredit } from '@/components/credit/store-credit';
 import { HelpWordChip } from '@/components/orders/order-row';
 import { PhotoTiles } from '@/components/support/photo-tiles';
@@ -179,6 +180,15 @@ export const StoreCreditWithCredits: Story = {
   render: () => (
     <div className="mx-auto max-w-[760px]">
       <StoreCredit initial={CREDITS} timeZone={TZ} orderLinks={{}} />
+    </div>
+  ),
+};
+
+/** S5.4: the leftover line under an applied credit, in the cart and at checkout. */
+export const CreditLeftoverLine: Story = {
+  render: () => (
+    <div className="mx-auto max-w-[400px] bg-white p-4">
+      <CreditLeftover credit={{ cents: 800, leftoverCents: 101 }} />
     </div>
   ),
 };

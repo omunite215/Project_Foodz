@@ -10,10 +10,10 @@ import {
   CancelOrderDialog,
   CantCancelDialog,
   CreditInsteadDialog,
-  RemoveCreditDialog,
   ReplyAndCloseDialog,
   RetryRefundDialog,
 } from './small-dialogs';
+import { RemoveCreditDialog } from './remove-credit-dialog';
 
 /*
  * Every decision dialog the case page opens (design 3.15 to 3.22), behind one component so the
@@ -110,7 +110,14 @@ export function CaseDialogs({
     case 'close-report':
       return <CloseReportDialog {...base} />;
     case 'remove-credit':
-      return couponId ? <RemoveCreditDialog {...base} couponId={couponId} /> : null;
+      return (
+        <RemoveCreditDialog
+          customerName={view.customer.name}
+          credit={view.customer.credits.find((row) => row.couponId === couponId) ?? null}
+          onClose={onClose}
+          onDone={done}
+        />
+      );
     case 'ban-customer': {
       const name = view.customer.name ?? '';
       const first = name.split(/\s+/)[0] ?? name;

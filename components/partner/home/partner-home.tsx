@@ -77,7 +77,7 @@ import { channels } from '@/lib/realtime/channels';
 import { useChannelEvent } from '@/lib/realtime/client';
 import { isSessionEnded, markSessionEnded, useSessionEnded } from '@/lib/session-ended';
 import { CodeSheet } from '../delivery/code-sheet';
-import { DeliverDock, DeliverScreen } from '../delivery/deliver-screen';
+import { DeliverDock, DeliverScreen, ProblemOutcome } from '../delivery/deliver-screen';
 import { PartnerMapCard } from '../delivery/partner-map';
 import { OpenInMapsButton, PickUpDock, PickUpScreen } from '../delivery/pick-up-screen';
 import { ProblemSheet } from '../delivery/problem-sheet';
@@ -409,6 +409,7 @@ export function PartnerHome({
   userId = null,
   asOf,
   delivery = null,
+  practiceKitchenPhone = null,
 }: {
   state: Home;
   /** For the staff money notices on his own channel (F9 design 1.10). */
@@ -416,6 +417,8 @@ export function PartnerHome({
   asOf: string;
   /** The order he holds, read on the server so the pick-up screen is in the first HTML. */
   delivery?: PartnerDeliveryF8 | null;
+  /** Riley's practice sheets still dial Foodz Kitchen (design 2.10). */
+  practiceKitchenPhone?: string | null;
 }) {
   const { sharing, online, holding: heldNow } = usePartnerSession(state, asOf, delivery);
   // Until the engine adopts the server's state, the server's copy draws the first paint.
@@ -436,6 +439,8 @@ export function PartnerHome({
   const [problemsOpen, setProblemsOpen] = useState(false);
   const enterCodeRef = useRef<HTMLButtonElement>(null);
   const problemRef = useRef<HTMLButtonElement>(null);
+  const practiceProblemRef = useRef<HTMLButtonElement>(null);
+  const [practiceProblems, setPracticeProblems] = useState(false);
   const delivered = useSelector(dispatchStore, (value) => value.delivered);
   const askedToWaitAt = useSelector(dispatchStore, (value) => value.askedToWaitAt);
   const offset = useSelector(dispatchStore, (value) => value.offset);
@@ -563,9 +568,22 @@ export function PartnerHome({
   const holdingNotices = (
     <>
       <MoneyNoticeSlot userId={userId} />
-      <SupportNoticeSlot userId={userId} />
+      <SupportNoticeSlot userId={userId} compact />
       <DispatchNoticeSlot />
     </>
+  );
+  // P72.1: Riley tries the problem sheets, online or not; nothing is sent from the practice account.
+  const practiceProblemButton = (
+    <Button
+      ref={practiceProblemRef}
+      type="button"
+      variant="outline"
+      size="kitchen"
+      className="w-full bg-card text-strong"
+      onClick={() => setPracticeProblems(true)}
+    >
+      Practice a problem report
+    </Button>
   );
   const todayLink = state.today ? (
     <TodayLink partnerId={state.partner.id} initial={state.today} />
@@ -637,7 +655,15 @@ export function PartnerHome({
           delivery={holding}
           distance={toKitchen}
           locationOff={sharing.locationOff}
-          notices={holdingNotices}
+          notices={
+            <>
+              {/* The sheet scrolls this into view when it closes (design 2.8, acceptance U3). */}
+              <div data-delivery-outcome="" className="scroll-mt-24 empty:hidden">
+                <ProblemOutcome delivery={holding} />
+              </div>
+              {holdingNotices}
+            </>
+          }
           mapCard={mapCard}
           atKitchenAtLoad={atKitchenAtLoad}
           onGiveBack={() => {
@@ -740,7 +766,12 @@ export function PartnerHome({
           </div>
           <HowOffersWorkLink />
         </div>
-        {sharing.isDemo ? <PracticeOfferCard /> : null}
+        {sharing.isDemo ? (
+          <>
+            <PracticeOfferCard />
+            {practiceProblemButton}
+          </>
+        ) : null}
       </div>
     );
   } else {
@@ -770,6 +801,7 @@ export function PartnerHome({
             <KitchenChip open={kitchen.isOpen} line={kitchen.offlineLine} />
           </div>
           <HowOffersWorkLink />
+          {sharing.isDemo ? <div className="mt-4">{practiceProblemButton}</div> : null}
         </div>
         <div className="mt-8">
           <InstallCard />
@@ -893,6 +925,15 @@ export function PartnerHome({
           open={problemsOpen}
           onOpenChange={setProblemsOpen}
           returnFocus={() => problemRef.current?.focus({ preventScroll: true })}
+        />
+      ) : null}
+      {sharing.isDemo ? (
+        <ProblemSheet
+          practice
+          practiceKitchenPhone={practiceKitchenPhone}
+          open={practiceProblems}
+          onOpenChange={setPracticeProblems}
+          returnFocus={() => practiceProblemRef.current?.focus({ preventScroll: true })}
         />
       ) : null}
       <OfferLayer />

@@ -8,6 +8,7 @@ import {
   TriangleAlert,
 } from 'lucide-react';
 import type { DueView } from '@/server/modules/support/schema';
+import { dueParts } from '@/lib/admin/support-text';
 import { cn } from '@/lib/utils';
 
 /*
@@ -63,6 +64,7 @@ export function DueBlock({
   }
   const tone = TONES[due.tone];
   const Icon = tone.icon;
+  const { lead, figure } = dueParts(due.words);
   return (
     <p
       className={cn(
@@ -73,7 +75,8 @@ export function DueBlock({
     >
       <Icon className={cn('size-4 shrink-0', tone.iconClass)} aria-hidden />
       <span aria-hidden className="text-body-5 font-medium tabular-nums">
-        {due.words}
+        {lead}
+        {figure ? <span className="whitespace-nowrap">{figure}</span> : null}
       </span>
       <span className="sr-only">{due.spokenWords}</span>
     </p>

@@ -244,20 +244,20 @@ function Row({ label, value, strong }: { label: string; value: string; strong?: 
   );
 }
 
-function PaymentSection({
-  detail,
-  level,
-  timeZone,
+/** F5's payment rows: the lines, subtotal, promo, delivery, tax, tip, total and how it was paid. */
+export function PaymentRows({
+  lines,
+  money,
+  distanceKm,
 }: {
-  detail: FullOrderDetail;
-  level: 'h2' | 'h3';
-  timeZone: string;
+  lines: FullOrderDetail['lines'];
+  money: FullOrderDetail['money'];
+  distanceKm: number;
 }) {
-  const money = detail.money;
   return (
-    <Section title="Payment" level={level}>
+    <>
       <dl className="space-y-1.5">
-        {detail.lines.map((line) => (
+        {lines.map((line) => (
           <Row
             key={line.id}
             label={`${line.quantity} × ${line.title}`}
@@ -272,7 +272,7 @@ function PaymentSection({
           />
         ) : null}
         <Row
-          label={`Delivery · ${detail.customer.distanceKm.toFixed(1)} km`}
+          label={`Delivery · ${distanceKm.toFixed(1)} km`}
           value={formatPrice(money.deliveryFeeCents - money.deliveryDiscountCents)}
         />
         <Row
@@ -283,6 +283,23 @@ function PaymentSection({
         <Row label="Total" value={formatPrice(money.totalCents)} strong />
       </dl>
       <p className="mt-3 text-body-4 text-neutral-1">{methodLine(money)}</p>
+    </>
+  );
+}
+
+function PaymentSection({
+  detail,
+  level,
+  timeZone,
+}: {
+  detail: FullOrderDetail;
+  level: 'h2' | 'h3';
+  timeZone: string;
+}) {
+  const money = detail.money;
+  return (
+    <Section title="Payment" level={level}>
+      <PaymentRows lines={detail.lines} money={money} distanceKm={detail.customer.distanceKm} />
       {money.refund.state === 'pending' && money.refund.amountCents !== null ? (
         <p className="mt-2 flex items-center gap-2 text-body-4 text-neutral-1">
           <Clock className="size-4 text-neutral-3" aria-hidden />

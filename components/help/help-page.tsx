@@ -60,7 +60,7 @@ const DECIDED = new Set([
   'lookedInto',
 ]);
 
-export function HelpPage({ view }: { view: OrderView }) {
+export function HelpPage({ view, userId }: { view: OrderView; userId: string }) {
   const pathname = usePathname();
   const params = useSearchParams();
   const online = useOnline();
@@ -169,6 +169,7 @@ export function HelpPage({ view }: { view: OrderView }) {
   const context: FormContext = {
     help,
     orderId: view.id,
+    userId,
     onSent: (sent: SentKind, already = false) => {
       // Set before the refetch: the new card ends the form view, and that change moves focus.
       focusNext.current =

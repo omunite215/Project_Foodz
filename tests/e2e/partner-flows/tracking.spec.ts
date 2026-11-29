@@ -249,6 +249,20 @@ test('a courier picks up, finds the door with the map and hands over with the co
   await live.close();
   await detail.close();
 
+  // A report with details (F10 P65.4): the sheet closes onto the delivery, and "Sent." shows in
+  // the screen's notice slot, in view, for 8 s; it isn't only read out.
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await problem.click();
+  await problems.getByRole('button', { name: /^I can't find the address/ }).click();
+  // The sheet takes the step's name.
+  const details = page.getByRole('dialog', { name: 'Add details (optional)' });
+  await details.getByLabel('What happened? (optional)').fill('The gate code in the app was wrong.');
+  await details.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(details).toHaveCount(0, { timeout: 15_000 });
+  const sent = page.getByRole('main').getByText('Sent. Foodz support will look at it.');
+  await expect(sent).toBeInViewport();
+  await expect(sent).toBeHidden({ timeout: 12_000 });
+
   // A wrong code: the boxes clear, the server's tries, said assertively (P42).
   await page.setViewportSize({ width: 375, height: 812 });
   await page.getByRole('button', { name: 'Enter delivery code' }).click();

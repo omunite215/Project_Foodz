@@ -36,6 +36,7 @@ import {
 } from '@/lib/checkout-storage';
 import { useCartActions } from '@/lib/data/cart';
 import {
+  acceptedCancelHelpSentence,
   acceptedCancelSentence,
   courierHidden,
   courierShown,
@@ -597,7 +598,21 @@ export function OrderPage({ view: initial, payment }: OrderPageProps) {
               tabIndex={-1}
               className="max-w-[480px] text-body-5 text-neutral-3 focus:outline-none"
             >
-              <WithPhone text={acceptedCancelSentence('{phone}')} phone={view.store.phone} />
+              {help?.offers.includes('cancel') ? (
+                // F10 S7.1: "Ask us to cancel" is on the help page now, so the line points there.
+                <>
+                  {acceptedCancelHelpSentence}{' '}
+                  <Link
+                    href={orderPath(view.id, '/help')}
+                    className="font-medium text-neutral-1 underline underline-offset-4"
+                  >
+                    Get help
+                  </Link>
+                  .
+                </>
+              ) : (
+                <WithPhone text={acceptedCancelSentence('{phone}')} phone={view.store.phone} />
+              )}
             </p>
           </div>
         ) : null}

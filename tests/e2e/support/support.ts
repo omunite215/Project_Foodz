@@ -10,6 +10,17 @@ export async function expectAccessibleBothThemes(page: Page) {
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
     await settleBeforeScan(page);
+    // The urgent banner rises in with a short tween the page's animation list doesn't hold.
+    await page
+      .waitForFunction(
+        () =>
+          [...document.querySelectorAll('#urgent-alert > div')].every(
+            (banner) => getComputedStyle(banner).opacity === '1',
+          ),
+        null,
+        { timeout: 3_000 },
+      )
+      .catch(() => undefined);
     // A background refresh (the badge, a realtime refetch) re-renders the head, so its title can
     // be gone for a moment between the wait and the scan. Only that lone finding is scanned again.
     let violations = await scan(page);

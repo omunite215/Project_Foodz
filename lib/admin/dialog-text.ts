@@ -44,17 +44,32 @@ export function previewTotal(parts: readonly (number | null)[]): number | null {
   return parts.reduce<number>((sum, part) => sum + (part ?? 0), 0);
 }
 
-/** The primary button (design 3.15): what pressing it does, in money. */
+/**
+ * The primary button (design 3.15): what pressing it does, in money; a neutral "Decide" until
+ * every dish has a choice (null total).
+ */
 export function decideActionLabel(
-  total: number,
+  total: number | null,
   route: 'card' | 'credit' | 'sample' | 'demo',
   creditInstead: boolean,
 ): string {
+  if (total === null) return 'Decide';
   if (total === 0) return 'Reject request';
   if (route === 'card' && !creditInstead) return `Refund ${formatPrice(total)} to card`;
   if (route === 'sample') return `Approve ${formatPrice(total)}`;
   return `Approve ${formatPrice(total)} as credit`;
 }
+
+/** A73.6: SUPPORT's cap, said in the dialog as soon as the total passes it. */
+export const overCapWords = (capCents: number) =>
+  `Approvals over ${formatPrice(capCents)} need an admin.`;
+
+/**
+ * The decide dialog's outcome lines over SUPPORT's cap (A73.6): why the button asks an admin,
+ * first, then what the admin's approval would do.
+ */
+export const withCapLine = (lines: readonly string[], capCents: number | null, overCap: boolean) =>
+  overCap && capCents !== null ? [overCapWords(capCents), ...lines] : [...lines];
 
 /** "Partly approved · $25.67 of $37.43" or "Approved · $37.43" (what the customer will see). */
 export function customerSeesWords(total: number, asked: number, message: string): string {

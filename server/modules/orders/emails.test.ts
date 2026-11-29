@@ -346,6 +346,17 @@ describe('a cancellation by the store (F5 S5.5, S5.7, B24)', () => {
     expect(email.text).not.toMatch(/You cancelled|refused|staff|kitchen-refused/i);
   });
 
+  it('says a store credit is back by its amount, never its code (F10 S5.5, S3.3)', () => {
+    const email = renderOrderEmail(
+      'cancelled',
+      order(cancelledByStore({ codeReleased: null, creditReleasedCents: 1760 })),
+      options,
+    );
+    expect(email.text).toContain('Your $17.60 store credit is back in your account.');
+    expect(email.text).not.toMatch(/CREDIT-|free to use again/);
+    expect(email.html).not.toMatch(/CREDIT-|free to use again/);
+  });
+
   it('says it plainly for her own request, and nothing charged for cash', () => {
     const email = renderOrderEmail(
       'cancelled',

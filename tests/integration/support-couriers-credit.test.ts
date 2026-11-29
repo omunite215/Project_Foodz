@@ -50,6 +50,7 @@ const tracking = await import('@/server/modules/tracking/service');
 const cart = await import('@/server/modules/cart/service');
 const orders = await import('@/server/modules/orders/service');
 const orderViews = await import('@/server/modules/orders/views');
+const boardActions = await import('@/server/modules/board/actions');
 const board = await import('@/server/modules/board/service');
 
 let migrator: PrismaClient;
@@ -148,6 +149,16 @@ beforeEach(async () => {
   const { resetRateLimit } = await import('@/server/security/rate-limit');
   await resetRateLimit('help.request', `user:${priya.userId}`);
   await resetRateLimit('help.message', `user:${priya.userId}`);
+  for (const courier of [luis, grace]) {
+    for (const policy of [
+      'partner.problem',
+      'partner.problem-urgent',
+      'partner.report',
+      'partner.report-urgent',
+    ] as const) {
+      await resetRateLimit(policy, `user:${courier.userId}`);
+    }
+  }
   await quietDispatch(migrator);
   setPaymentGatewayForTests(new FakeStripe());
   mocks.send.mockClear();
@@ -187,6 +198,66 @@ describe("couriers' reports (P65–P68, A80)", () => {
     await expect(incidents.getMyReport(grace.actor, { reportId: found.id })).rejects.toThrow(
       /could not be found/,
     );
+  });
+
+  it("never refuses an accident or safety report at F8's problem limit (acceptance F1)", async () => {
+    const { enforceRateLimit } = await import('@/server/security/rate-limit');
+    const held = await order(priya.userId, luis, 'PICKED_UP');
+    // Ten problems this hour on other deliveries: F8's limit is used up.
+    for (let index = 0; index < 10; index += 1) {
+      await enforceRateLimit('partner.problem', `user:${luis.userId}`);
+    }
+    await expect(
+      tracking.reportProblem(luis.actor, held.deliveryId, { kind: 'vehicle' }),
+    ).rejects.toThrow(/reported a lot of problems/);
+    const urgent = await tracking.reportProblem(luis.actor, held.deliveryId, { kind: 'accident' });
+    expect(urgent.incident).toMatchObject({ urgent: true, told: true });
+    expect(urgent).not.toHaveProperty('demo');
+
+    // The daily report limit doesn't stop an urgent report's details either.
+    for (let index = 0; index < 10; index += 1) {
+      await enforceRateLimit('partner.report', `user:${luis.userId}`);
+    }
+    const details = await incidents.fileIncident(luis.actor, {
+      deliveryId: held.deliveryId,
+      kind: 'unsafe',
+      note: 'A man followed me to the door.',
+      uploadIds: [],
+      idempotencyKey: uuid(),
+    });
+    expect(details).toMatchObject({ urgent: true, told: true });
+    await expect(
+      incidents.fileIncident(luis.actor, {
+        deliveryId: held.deliveryId,
+        kind: 'address',
+        uploadIds: [],
+        idempotencyKey: uuid(),
+      }),
+    ).rejects.toThrow(/sent a lot of reports today/);
+  });
+
+  it('adds details sent again for a kind he already reported (acceptance B1)', async () => {
+    const done = await order(priya.userId, luis);
+    const first = await incidents.fileIncident(luis.actor, {
+      deliveryId: done.deliveryId,
+      kind: 'food-not-ready',
+      note: 'Waited 20 minutes.',
+      uploadIds: [],
+      idempotencyKey: uuid(),
+    });
+    const again = await incidents.fileIncident(luis.actor, {
+      deliveryId: done.deliveryId,
+      kind: 'food-not-ready',
+      note: 'They said the fryer was down.',
+      uploadIds: [],
+      idempotencyKey: uuid(),
+    });
+    expect(again).toMatchObject({ id: first.id, replayed: false });
+    const incident = await migrator.partnerIncident.findUniqueOrThrow({
+      where: { caseId: first.id },
+      select: { note: true },
+    });
+    expect(incident.note).toBe('Waited 20 minutes.\n\nThey said the fryer was down.');
   });
 
   it("keeps a second courier's report on his own case when the order moves (gate S5)", async () => {
@@ -239,7 +310,7 @@ describe("couriers' reports (P65–P68, A80)", () => {
         uploadIds: [],
         idempotencyKey: uuid(),
       }),
-    ).rejects.toThrow(/isn't available/);
+    ).rejects.toThrow(/^That delivery could not be found\.$/);
 
     const found = await migrator.supportCase.findUniqueOrThrow({ where: { id: sent.id } });
     const support = await call(morgan, () =>
@@ -286,7 +357,8 @@ describe("couriers' reports (P65–P68, A80)", () => {
     );
     expect(reply).toMatchObject({
       status: 'closed',
-      reply: { text: "We've added pay for the wait." },
+      // A80.3: the words the dialog previewed, amount included.
+      reply: { text: "Thanks, Luis. We've added $3.00 for the wait." },
     });
   });
 });
@@ -531,6 +603,73 @@ describe('store credit spent and left over (M6, S5)', () => {
     expect((await orderViews.loadOrderViewAsSystem(placed.orderId))?.view.creditReleased).toEqual({
       cents: 800,
     });
+  });
+
+  it("tells a cancelled order's store credit by its amount, never its code (S5.5, S3.3)", async () => {
+    const who = await customer(migrator, { tag: 'credit-back' });
+    const actor = { kind: 'user', userId: who.userId, role: 'customer', isDemo: false } as const;
+    const source = await order(who.userId, luis);
+    const credit = await migrator.coupon.create({
+      data: {
+        id: uuid(),
+        code: `CREDIT-BACK-${String(Date.now()).slice(-4).replaceAll(/[01]/g, '7')}-QRST`,
+        description: 'Store credit',
+        type: 'FIXED',
+        value: 1760,
+        usageLimit: 1,
+        perUserLimit: 1,
+        ownerUserId: who.userId,
+        isStoreCredit: true,
+        endsAt: new Date(Date.now() + 300 * 86_400_000),
+        sourceOrderId: source.id,
+      },
+      select: { id: true, code: true },
+    });
+    const dish = await dishIds(migrator);
+    const lines = cartA(dish);
+    const quote = await cart.quoteCart(
+      actor,
+      { lines, creditId: credit.id, tip: { kind: 'none' }, method: 'cash' },
+      { ip: who.browser.ip },
+    );
+    const placed = await orders.placeOrder(
+      actor,
+      press(who, dish, { lines, creditId: credit.id, expectedTotalCents: quote.totalCents }),
+      { ip: who.browser.ip },
+    );
+    if (placed.kind !== 'placed') throw new Error('the cash order was not placed');
+    const { version } = await migrator.order.findUniqueOrThrow({
+      where: { id: placed.orderId },
+      select: { version: true },
+    });
+
+    const cancelled = await call(morgan, () =>
+      boardActions.staffCancelOrderAction({
+        orderId: placed.orderId,
+        expectedVersion: version,
+        reason: 'customer-asked',
+      }),
+    );
+    expect(cancelled?.data?.status).toBe('CANCELLED');
+    expect(JSON.stringify(cancelled)).not.toContain(credit.code);
+    const event = await migrator.orderEvent.findFirstOrThrow({
+      where: { orderId: placed.orderId, type: 'cancelled' },
+      select: { data: true },
+    });
+    expect(event.data).toMatchObject({ codeReleased: null, creditReleasedCents: 1760 });
+
+    // Her order page and the email's notice: the amount, never the code.
+    const loaded = await orderViews.loadOrderViewAsSystem(placed.orderId);
+    expect(loaded?.view.progress.cancellation).toMatchObject({
+      codeReleased: null,
+      creditReleasedCents: 1760,
+    });
+    expect(JSON.stringify(loaded?.view)).not.toContain(credit.code);
+    const notices = await migrator.notification.findMany({
+      where: { userId: who.userId },
+      select: { title: true, body: true },
+    });
+    expect(JSON.stringify(notices)).not.toContain(credit.code);
   });
 
   it('puts the request and its decision on the staff timeline, with the case and who decided (Q7.2)', async () => {

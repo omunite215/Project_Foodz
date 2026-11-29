@@ -353,6 +353,8 @@ export interface DueFacts {
   dueAt: Date | null;
   amberMinutes: number;
   closedAt: Date | null;
+  /** An urgent case counts wall minutes and never pauses with the kitchen (U2). */
+  urgent?: boolean;
 }
 
 /** Where a case stands against its clock, in open minutes (design 0's due timers). */
@@ -366,11 +368,19 @@ export function dueState(
   if (facts.status === 'ON_HOLD') return { tone: 'hold', minutes: 0 };
   if (!facts.dueAt || !['SENT', 'IN_REVIEW'].includes(facts.status))
     return { tone: 'closed', minutes: 0 };
+  if (facts.urgent) {
+    const gap = Math.floor((facts.dueAt.getTime() - now.getTime()) / 60_000);
+    if (facts.dueAt.getTime() <= now.getTime()) return { tone: 'late', minutes: Math.max(1, -gap) };
+    if (gap < 1) return { tone: 'late', minutes: 0 };
+    return { tone: gap <= facts.amberMinutes ? 'soon' : 'ok', minutes: gap };
+  }
   if (facts.dueAt.getTime() <= now.getTime()) {
     return { tone: 'late', minutes: Math.max(1, openMinutesBetween(facts.dueAt, now, ranges)) };
   }
   const left = openMinutesBetween(now, facts.dueAt, ranges);
   if (!storeOpen) return { tone: 'paused', minutes: left };
+  // Less than a minute left reads "Due now" in the late tone, never "0 min" (B11).
+  if (left < 1) return { tone: 'late', minutes: 0 };
   return { tone: left <= facts.amberMinutes ? 'soon' : 'ok', minutes: left };
 }
 

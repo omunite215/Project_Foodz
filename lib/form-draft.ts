@@ -93,6 +93,41 @@ export function takeDraft<T>(
   return values.success ? values.data : null;
 }
 
+/**
+ * The draft for the form at `path`, if `owner` kept it within `lifetimeMs`, left in place. For a
+ * form whose draft must survive a reload or Back until it is sent (F10 S2.10): it goes only with
+ * `forgetDraft` on send, or `forgetDrafts` on sign-out.
+ */
+export function peekDraft<T>(
+  path: string,
+  owner: string,
+  schema: ZodType<T>,
+  {
+    store = sessionStore(),
+    now = Date.now(),
+    lifetimeMs = DRAFT_LIFETIME_MS,
+  }: Options & { lifetimeMs?: number } = {},
+): T | null {
+  let raw: string | null;
+  try {
+    raw = store?.getItem(keyFor(path)) ?? null;
+  } catch {
+    return null;
+  }
+  if (!raw) return null;
+  let saved: unknown;
+  try {
+    saved = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!isSavedDraft(saved) || saved.owner !== owner) return null;
+  const age = now - saved.savedAt;
+  if (age < 0 || age > lifetimeMs) return null;
+  const values = schema.safeParse(saved.values);
+  return values.success ? values.data : null;
+}
+
 /** The form at `path` was saved: its draft has nothing left to give back. */
 export function forgetDraft(path: string, { store = sessionStore() }: Options = {}): void {
   try {

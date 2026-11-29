@@ -7,6 +7,7 @@ import { type DbContext, runAs } from '@/server/db/context';
 import { AppError, forbidden, invalidInput, notFound } from '@/server/errors';
 import { logger } from '@/server/logger';
 import { audit } from '@/server/modules/audit/service';
+import { parseAmountText } from '@/server/modules/earnings/schema';
 import { adjustEarnings } from '@/server/modules/earnings/service';
 import { notifyIn } from '@/server/modules/notifications/service';
 import { cardLabel } from '@/server/modules/orders/text';
@@ -60,7 +61,7 @@ import {
 } from './schema';
 import {
   CANT_CANCEL_WORDS,
-  CLOSE_PRESET_WORDS,
+  closeMessageWords,
   NOTICES,
   PRESET_WORDS,
   PROBLEM_WORDS,
@@ -108,7 +109,7 @@ async function withFreshCode<T>(work: (code: string) => Promise<T>, attempt = 0)
 function staffRefusal(outcome: repo.Outcome, clock: StoreClock): AppError {
   switch (outcome.outcome) {
     case 'changed':
-      return caseChanged(outcome, clock, null);
+      return caseChanged(outcome, clock, 'staff');
     case 'held': {
       const name = typeof outcome.holderName === 'string' ? outcome.holderName : 'Someone';
       return new AppError('CASE_HELD', heldWords(name), 409, {
@@ -1368,9 +1369,22 @@ export async function closeIncident(
   const clock = await storeClock(now);
   const row = await runAs(actor, (ctx) => repo.findCaseForDecision(ctx, parsed.caseId));
   if (!row || row.kind !== 'FROM_COURIER' || !row.incident) throw notFound('That case');
-  const message = [parsed.preset ? CLOSE_PRESET_WORDS[parsed.preset] : null, parsed.text]
-    .filter(Boolean)
-    .join(' ');
+  const courier = await runAs({ kind: 'system', reason: 'incident notice' }, async (ctx) => {
+    const found = await repo.findCourierOf(ctx, row.orderId);
+    return found?.courier ?? null;
+  });
+  // The words the dialog previewed, amount included, are what is saved and sent (A80.3).
+  const askedPay = parsed.pay
+    ? typeof parsed.pay.amount === 'number'
+      ? parsed.pay.amount
+      : parseAmountText(parsed.pay.amount)
+    : null;
+  const message = closeMessageWords({
+    preset: parsed.preset,
+    text: parsed.text,
+    payCents: askedPay,
+    courierName: courier?.user.name ?? null,
+  });
   const box: { decided: repo.Outcome | null } = { decided: null };
   const record = async (ctx: DbContext, payEntryId: string | null, steppedUp: boolean) => {
     const outcome = await repo.closeIncident(
@@ -1426,11 +1440,8 @@ export async function closeIncident(
   }
   const outcome: repo.Outcome = box.decided ?? { outcome: 'not-found' };
   if (outcome.outcome === 'decided') {
-    const userId = await runAs({ kind: 'system', reason: 'incident notice' }, async (ctx) => {
-      const found = await repo.findCourierOf(ctx, row.orderId);
-      return found?.courier?.userId ?? null;
-    });
-    const notice = NOTICES.reportClosed(row.order.number, payCents, message);
+    const userId = courier?.userId ?? null;
+    const notice = NOTICES.reportClosed(row.order.number, message);
     await announce(
       parsed.caseId,
       userId

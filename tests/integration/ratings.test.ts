@@ -577,6 +577,62 @@ describe('the reminder (S4, V6)', () => {
   });
 });
 
+describe('a reminder for every delivery (V6.1)', () => {
+  it('starts one per delivered order, two from one courier to one customer included', async () => {
+    const effects = await import('@/server/modules/orders/effects');
+    const { RATING_REMINDER_KEY } = await import('@/server/jobs/earnings-events');
+    const first = await deliveredOrder(maya.userId, { courier: luis });
+    const second = await deliveredOrder(maya.userId, { courier: luis });
+    const deliveredEvents = () =>
+      mocks.send.mock.calls
+        .map(([event]) => event)
+        .filter((event) => Reflect.get(Object(event), 'name') === 'order.delivered')
+        .map((event) => ({
+          id: String(Reflect.get(Object(event), 'id')),
+          data: Object(Reflect.get(Object(event), 'data')) as {
+            orderId: string;
+            deliveredAt: string;
+          },
+        }));
+
+    mocks.send.mockClear();
+    await effects.runEffects([
+      { kind: 'notice', orderId: first.id, step: 'delivered' },
+      { kind: 'notice', orderId: second.id, step: 'delivered' },
+    ]);
+    const sent = deliveredEvents();
+    expect(sent.map((event) => event.data.orderId)).toEqual([first.id, second.id]);
+    expect(new Set(sent.map((event) => event.id)).size).toBe(2);
+    const rows = await migrator.order.findMany({
+      where: { id: { in: [first.id, second.id] } },
+      select: { id: true, deliveredAt: true },
+    });
+    for (const event of sent) {
+      expect(event.data.deliveredAt).toBe(
+        rows.find((row) => row.id === event.data.orderId)?.deliveredAt?.toISOString(),
+      );
+    }
+    // The job's key is the delivery, never the customer or courier.
+    expect(RATING_REMINDER_KEY).toContain('event.data.orderId');
+    expect(RATING_REMINDER_KEY).toContain('event.data.deliveredAt');
+
+    // Fixtures put back reuse an order's id: its new delivery gets a new event, not a dropped one.
+    await migrator.order.update({
+      where: { id: first.id },
+      data: { deliveredAt: new Date(Date.now() - 60_000), ratingRemindedAt: null },
+    });
+    mocks.send.mockClear();
+    await effects.runEffects([{ kind: 'notice', orderId: first.id, step: 'delivered' }]);
+    const again = deliveredEvents();
+    expect(again).toHaveLength(1);
+    expect(again[0]?.id).not.toBe(sent[0]?.id);
+
+    // Each order gets its own reminder.
+    expect(await ratings.sendRatingReminder(first.id)).toBe('sent');
+    expect(await ratings.sendRatingReminder(second.id)).toBe('sent');
+  });
+});
+
 describe('hooks on other screens (S6, A65, V9)', () => {
   it('flags Orders list rows, gives SUPPORT the feedback and the kitchen nothing', async () => {
     const page = await asBrowser(priya.browser, () => orders.listMyOrders(priya.actor, {}));

@@ -238,9 +238,18 @@ describe('cancellations (S5)', () => {
       refundedAt: null,
       tipIncluded: false,
       codeReleased: 'LASTONE',
+      creditReleasedCents: null,
       refundSlow: false,
       at: T.toISOString(),
     });
+  });
+
+  it('tells a store credit coming back by its amount, never its code (F10 S5.5)', () => {
+    // Even an older event that recorded the credit's code gives none of it to her.
+    const notice = cancellationOf(refused({ storeCredit: { releasedCents: 1760 } }), T);
+    expect(notice?.creditReleasedCents).toBe(1760);
+    expect(notice?.codeReleased).toBeNull();
+    expect(JSON.stringify(notice)).not.toContain('LASTONE');
   });
 
   it('never carries a staff name, role, note or the reason code (S5.6)', () => {

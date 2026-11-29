@@ -16,6 +16,7 @@ import { useMinuteClock } from '@/lib/use-minute-clock';
 import { useOnline } from '@/lib/use-online';
 import { DetailRows } from '../shell';
 import { EarningsReadError, useDeliveryDetail } from './earnings-data';
+import { PRACTICE_DELIVERY_ID } from '@/lib/partner/report-text';
 import { HistoryReports } from './history-reports';
 import { PartnerSheet } from './partner-sheet';
 import { useSkeleton } from './earnings-list';
@@ -159,10 +160,11 @@ export function DeliverySheet({
           {endedWords(how, (detail?.orderTipCents ?? 0) > 0)}
         </p>
       ) : null}
-      {detail && row.deliveryId && !practice ? (
+      {detail && (row.deliveryId || practice) ? (
         <HistoryReports
+          practice={practice}
           partnerId={partnerId}
-          deliveryId={row.deliveryId}
+          deliveryId={row.deliveryId ?? PRACTICE_DELIVERY_ID}
           orderNumber={row.orderNumber ?? ''}
           dateWords={deliverySubtitle({ date, areaWords: null, distanceKm: null })}
           detail={detail}

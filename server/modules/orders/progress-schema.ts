@@ -111,8 +111,10 @@ export interface CancellationNotice {
   cardLabel: string | null;
   refundedAt: string | null;
   tipIncluded: boolean;
-  /** "Your code LASTONE is free to use again." */
+  /** "Your code LASTONE is free to use again." A promo's code only, never a store credit's. */
   codeReleased: string | null;
+  /** F10 S5.5: "Your $17.60 store credit is back in your account." Optional for older fixtures. */
+  creditReleasedCents?: number | null;
   /** S5.10: still refunding after 15 minutes: "This is taking longer than usual." */
   refundSlow: boolean;
   at: string;

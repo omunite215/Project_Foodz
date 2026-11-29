@@ -5,11 +5,10 @@ import {
   answerOrderHelpAction,
   askCustomerAction,
   creditInsteadAction,
-  removeCreditAction,
   retryAutoRefundAction,
   retryRefundAction,
 } from '@/server/modules/support/staff-actions';
-import { CANT_CANCEL_REASONS, REMOVE_CREDIT_REASONS } from '@/server/modules/support/schema';
+import { CANT_CANCEL_REASONS } from '@/server/modules/support/schema';
 import { ActionDialog } from '@/components/board/dialogs/action-dialog';
 import { CancelDialog } from '@/components/board/dialogs/cancel-dialog';
 import {
@@ -21,24 +20,19 @@ import {
 } from '@/components/board/dialogs/dialog-fields';
 import { detailAsCard, useStaffOrderDetail } from '@/components/board/detail/staff-order-detail';
 import { useStaffShell } from '@/components/admin/staff-shell-context';
-import { FormAlert } from '@/components/forms/form-alert';
-import { type ActionFailure, callAction } from '@/lib/action-result';
-import {
-  CANT_CANCEL_LABELS,
-  limitWords,
-  REMOVE_LABELS,
-  textProblem,
-} from '@/lib/admin/dialog-text';
+import { callAction } from '@/lib/action-result';
+import { CANT_CANCEL_LABELS, textProblem } from '@/lib/admin/dialog-text';
 import { firstName, shortPerson } from '@/lib/admin/support-text';
 import { formatPrice } from '@/lib/format';
 import { useOnline } from '@/lib/use-online';
 import type { FullCaseView } from '../case-types';
+import { useFailure } from './failure';
 import { MONEY_HINT, useStepUp } from './use-step-up';
 
 /*
  * The case page's smaller dialogs (F10 design 3.16 to 3.18, 3.22): ask the customer, try a
- * failed refund again, credit instead, the order-help answers, cancelling through F5's dialog,
- * and removing a credit. Each sends once, words its races from the server and hands back the
+ * failed refund again, credit instead, the order-help answers and cancelling through F5's dialog
+ * (removing a credit has its own file, which the order detail opens too). Each sends once, words its races from the server and hands back the
  * server's board notice.
  */
 
@@ -46,39 +40,6 @@ interface DialogBase {
   view: FullCaseView;
   onClose: () => void;
   onDone: (boardNotice: string | null) => void;
-}
-
-/** Shared failure handling: the code step, a race (close only), or the server's words. */
-function useFailure() {
-  const [alert, setAlert] = useState<{
-    text: string;
-    closeOnly: boolean;
-    variant: 'info' | 'error';
-  } | null>(null);
-  const ref = useRef<HTMLDivElement>(null);
-  return {
-    alert,
-    show(failure: ActionFailure) {
-      const words =
-        typeof failure.details?.words === 'string' ? failure.details.words : failure.message;
-      const race = failure.code === 'CASE_CHANGED' || failure.code === 'CASE_HELD';
-      setAlert({
-        text: limitWords(failure.code, words),
-        closeOnly: race && failure.details?.closeOnly !== false,
-        variant: race ? 'info' : 'error',
-      });
-      requestAnimationFrame(() => ref.current?.focus());
-    },
-    node: (
-      <div ref={ref} tabIndex={-1} className="focus:outline-none">
-        {alert ? (
-          <FormAlert variant={alert.variant} className="mb-4">
-            {alert.text}
-          </FormAlert>
-        ) : null}
-      </div>
-    ),
-  };
 }
 
 // ------------------------------------------------------------------ ask (3.16)
@@ -527,124 +488,3 @@ export function CancelOrderDialog({ view, onClose, onDone }: DialogBase) {
 }
 
 // ------------------------------------------------------------------ remove credit (3.22)
-
-export function RemoveCreditDialog({
-  view,
-  couponId,
-  onClose,
-  onDone,
-}: DialogBase & { couponId: string }) {
-  const credit = view.customer.credits.find((row) => row.couponId === couponId);
-  const first = firstName(view.customer.name);
-  const formRef = useRef<HTMLFormElement>(null);
-  const [reason, setReason] = useState('');
-  const [message, setMessage] = useState('');
-  const [note, setNote] = useState('');
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [pending, setPending] = useState(false);
-  const stepUp = useStepUp(false);
-  const failure = useFailure();
-  const chosen = REMOVE_CREDIT_REASONS.find((value) => value === reason);
-  if (!credit) return null;
-  return (
-    <ActionDialog
-      open
-      title={`Remove ${shortPerson(view.customer.name)}'s ${formatPrice(credit.cents)} credit?`}
-      pending={pending}
-      irreversible
-      danger
-      safeLabel="Keep credit"
-      actionLabel="Remove credit"
-      pendingLabel="Removing…"
-      closeOnly={failure.alert?.closeOnly}
-      formRef={formRef}
-      onClose={onClose}
-      onSubmit={() => {
-        const found: Record<string, string> = {};
-        if (!chosen) found.reason = 'Choose a reason.';
-        const problem = textProblem(
-          message,
-          { required: chosen === 'other', max: 200 },
-          { empty: `Write the reason ${first} will see.` },
-        );
-        if (problem) found.message = problem;
-        setErrors(found);
-        if (Object.keys(found).length > 0 || !chosen) {
-          focusFirstProblem(formRef.current);
-          return;
-        }
-        setPending(true);
-        void callAction(() =>
-          removeCreditAction({
-            couponId,
-            reason: chosen,
-            ...(message.trim() ? { message } : {}),
-            ...stepUp.payload(),
-          }),
-        ).then((outcome) => {
-          setPending(false);
-          if (outcome.ok)
-            onDone(
-              `Removed ${shortPerson(view.customer.name)}'s ${formatPrice(credit.cents)} credit.`,
-            );
-          else if (!stepUp.handle(outcome.error)) failure.show(outcome.error);
-          return outcome.ok;
-        });
-      }}
-    >
-      {failure.node}
-      <p className="rounded-xl bg-neutral-7 p-4 text-body-5 text-neutral-1 tabular-nums">
-        {formatPrice(credit.cents)} · {credit.last4}
-        {credit.sourceOrderNumber ? ` · from order ${credit.sourceOrderNumber}` : ''}
-        {credit.expiresOnWords ? ` · expires ${credit.expiresOnWords}` : ''}
-      </p>
-      <div className="mt-4">
-        <ReasonFieldset
-          name="remove"
-          legend={`Reason ${first} sees`}
-          reasons={REMOVE_CREDIT_REASONS}
-          labels={REMOVE_LABELS}
-          value={reason}
-          error={errors.reason ?? null}
-          onChange={setReason}
-        />
-      </div>
-      {chosen === 'other' ? (
-        <label className="mt-3 block text-body-4 font-medium text-neutral-1">
-          Reason {first} sees
-          <textarea
-            id="remove-message"
-            value={message}
-            rows={2}
-            maxLength={200}
-            aria-invalid={errors.message ? true : undefined}
-            onChange={(event) => setMessage(event.target.value)}
-            className="mt-1 block w-full rounded-lg border border-neutral-4 bg-white px-3 py-2 text-body-4 font-normal"
-          />
-        </label>
-      ) : null}
-      {errors.message ? (
-        <p className="mt-1 text-body-5 font-medium text-destructive">{errors.message}</p>
-      ) : null}
-      <div className="mt-4">
-        <StaffNoteField
-          required={false}
-          value={note}
-          error={null}
-          onChange={setNote}
-          onBlur={() => undefined}
-        />
-      </div>
-      <div className="mt-4">
-        <OutcomeBox
-          lines={[
-            'It stops working at once.',
-            `${first} sees it removed by Foodz${chosen ? `: ${chosen === 'other' ? message.trim() || '…' : REMOVE_LABELS[chosen]}` : ''}, and gets one notice.`,
-            "It can't be undone.",
-          ]}
-        />
-      </div>
-      <div className="mt-4">{stepUp.field(MONEY_HINT)}</div>
-    </ActionDialog>
-  );
-}

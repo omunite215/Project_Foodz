@@ -1,6 +1,7 @@
 'use client';
 
 import { useQueryClient } from '@tanstack/react-query';
+import { Ellipsis } from 'lucide-react';
 import Link from 'next/link';
 import { type ReactNode, useId, useRef, useState } from 'react';
 import { retryAutoRefundAction } from '@/server/modules/support/staff-actions';
@@ -11,15 +12,23 @@ import { ActionDialog } from '@/components/board/dialogs/action-dialog';
 import { OutcomeBox } from '@/components/board/dialogs/dialog-fields';
 import { FormAlert } from '@/components/forms/form-alert';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { callAction } from '@/lib/action-result';
 import { firstName, KIND_CHIPS, STATUS_CHIPS } from '@/lib/admin/support-text';
 import { formatPrice } from '@/lib/format';
 import { isSitePath } from '@/lib/navigation';
+import { RemoveCreditDialog } from './dialogs/remove-credit-dialog';
 import { MONEY_HINT, useStepUp } from './dialogs/use-step-up';
 
 /*
  * The order detail's Support section (F10 design 3.21): the order's cases and the credit issued
- * on it, and "Retry refund" when an automatic card refund hasn't gone through. SUPPORT and ADMIN
+ * on it (ADMIN removes one from its row menu, A78.2), and "Retry refund" when an automatic card refund hasn't gone through. SUPPORT and ADMIN
  * only; never on the kitchen's shape. "Refund part of this order" waits for the server's order
  * mode of the refund dialog's opening, which answers cases only.
  */
@@ -44,7 +53,8 @@ export function OrderSupportSection({
 }) {
   const id = useId();
   const Heading = level;
-  if (support.cases.length === 0 && support.creditedCents === 0) return null;
+  if (support.cases.length === 0 && support.creditedCents === 0 && support.credits.length === 0)
+    return null;
   return (
     <section aria-labelledby={id}>
       <Heading id={id} className="text-body-3 font-semibold text-neutral-1">
@@ -68,6 +78,7 @@ export function OrderSupportSection({
             Credit issued on this order: {formatPrice(support.creditedCents)}
           </p>
         ) : null}
+        <OrderCredits support={support} detailId={detail.id} />
         {support.actions.openCaseId ? (
           <p className="text-body-5 text-neutral-1">
             {firstName(detail.customer.name)} has a request open.{' '}
@@ -81,6 +92,84 @@ export function OrderSupportSection({
         ) : null}
       </div>
     </section>
+  );
+}
+
+const CREDIT_STATES: Record<string, string> = {
+  available: 'Available',
+  held: 'On hold',
+  used: 'Used',
+  expired: 'Expired',
+  removed: 'Removed',
+};
+
+/** A78.2: the credits issued on this order; ADMIN removes an available one from its row menu. */
+function OrderCredits({ support, detailId }: { support: Support; detailId: string }) {
+  const shell = useStaffShell();
+  const queryClient = useQueryClient();
+  const [removing, setRemoving] = useState<string | null>(null);
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const canRemove = shell.user.role === 'admin' && !shell.readOnly;
+  if (support.credits.length === 0) return null;
+  const chosen = support.credits.find((credit) => credit.couponId === removing) ?? null;
+  return (
+    <>
+      <ul className="divide-y divide-neutral-6">
+        {support.credits.map((credit) => (
+          <li key={credit.couponId} className="flex items-start justify-between gap-3 py-2">
+            <div className="min-w-0">
+              <p className="text-body-4 font-medium text-neutral-1 tabular-nums">
+                {formatPrice(credit.cents)} · {credit.last4}
+              </p>
+              {credit.expiresOnWords ? (
+                <p className="text-body-5 text-neutral-3">expires {credit.expiresOnWords}</p>
+              ) : null}
+            </div>
+            <div className="flex shrink-0 items-center gap-1 text-body-5 text-neutral-1">
+              {CREDIT_STATES[credit.state]}
+              {canRemove && credit.state === 'available' ? (
+                <DropdownMenu modal={false}>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-touch"
+                      aria-label={`More actions for credit ${credit.last4}`}
+                      onClick={(event) => {
+                        opener.current = event.currentTarget;
+                      }}
+                    >
+                      <Ellipsis className="size-4" aria-hidden />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuLabel className="sr-only">Credit {credit.last4}</DropdownMenuLabel>
+                    <DropdownMenuItem onSelect={() => setRemoving(credit.couponId)}>
+                      Remove credit
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : null}
+            </div>
+          </li>
+        ))}
+      </ul>
+      {chosen ? (
+        <RemoveCreditDialog
+          customerName={support.customerName}
+          credit={chosen}
+          onClose={() => {
+            setRemoving(null);
+            requestAnimationFrame(() => opener.current?.focus());
+          }}
+          onDone={(notice) => {
+            setRemoving(null);
+            if (notice) showBoardNotice(notice);
+            void queryClient.invalidateQueries({ queryKey: ['board', 'detail', detailId] });
+          }}
+        />
+      ) : null}
+    </>
   );
 }
 

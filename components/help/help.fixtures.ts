@@ -195,6 +195,7 @@ export const uploadsOf = (
   remove: noop,
   clear: noop,
   refresh: noop,
+  keep: noop,
 });
 
 export const TILE_STATES: PhotoUploads['tiles'] = [

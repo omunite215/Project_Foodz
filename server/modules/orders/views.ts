@@ -67,6 +67,15 @@ export function progressFacts(row: OrderViewRow): ProgressFacts {
     arrivalToMinutes: row.arrivalToMinutes,
     items: row.items.map((item) => ({ id: item.id, title: item.title })),
     events: row.events,
+    storeCredit:
+      row.coupon?.isStoreCredit || row.redemption?.coupon.isStoreCredit
+        ? {
+            releasedCents:
+              row.redemption?.status === 'RELEASED' && row.redemption.coupon.isStoreCredit
+                ? row.redemption.coupon.value
+                : null,
+          }
+        : null,
   };
 }
 

@@ -6,8 +6,20 @@ import type { IncidentKind, PartnerReportRow } from '@/server/modules/support/sc
  * history, reports and notices; staff are always "Foodz support".
  */
 
+/** Riley's practice reports name no real delivery; the server refuses them as the demo (P72.1). */
+export const PRACTICE_DELIVERY_ID = '00000000-0000-7000-8000-000000000000';
+
 export const REPORT_WORDS = {
+  /** P68: his own photos open from Your reports. */
+  seePhotos: (count: number) => (count === 1 ? 'See your photo' : `See your ${count} photos`),
+  photosChecking: 'Your photos are still being checked. Try again in a minute.',
+  photosFailed: "We couldn't open your photos. Try again.",
   told: 'Foodz support has been told and will call you.',
+  /** P67.2: an urgent report that can't be sent says so; never "sent" without the server. */
+  urgentFailed: "We couldn't send this. Call 911 if anyone is hurt, then call Foodz Kitchen on",
+  /** P67.3: the screen's line while a held urgent report waits for signal. */
+  waitingToSend:
+    "Stay safe. Your report is waiting to send. We'll send it as soon as you have signal.",
   savedOffline: "Saved. We'll send it as soon as you're back online.",
   sentLine: 'Sent. Foodz support will look at it.',
   noteRequired: 'Tell Foodz what happened.',
@@ -94,3 +106,10 @@ export function replyLine(at: string, timeZone: string): string {
     .replace(' PM', ' pm');
   return `Foodz support · ${when}`;
 }
+
+/**
+ * Support's notices in one line while he holds an order (acceptance U5), so the counter card and
+ * the code keep their place: "An update from Foodz support." / "3 updates from Foodz support."
+ */
+export const supportNoticesLine = (count: number) =>
+  count === 1 ? 'An update from Foodz support.' : `${count} updates from Foodz support.`;

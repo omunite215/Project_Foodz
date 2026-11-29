@@ -442,7 +442,23 @@ export async function staffOrderTimeline(actor: UserActor, orderId: string, now 
   const feedback = await runAs(actor, (ctx) =>
     staffOrderFeedbackIn(ctx, viewer, found.order.id, now),
   );
-  return { timeline, feedback };
+  // F10 (design 3.10): the case's money block shows F5's payment rows.
+  const detail = toDetail(
+    viewer,
+    found.order,
+    found.lines,
+    found.events,
+    found.soldOut,
+    null,
+    now,
+    names,
+    cases,
+  );
+  const payment =
+    detail.view === 'full'
+      ? { lines: detail.lines, money: detail.money, distanceKm: detail.customer.distanceKm }
+      : null;
+  return { timeline, feedback, payment };
 }
 
 /** The detail (A10); null for an unknown id, which the page answers with 404. */
@@ -973,7 +989,8 @@ async function cancelFlow(
       cancelLineIds: input.lineIds,
       ...(kind === 'card' && { autoRefundReason: 'staff-cancel' as const }),
     });
-    const codeReleased = await releaseOrderCode(ctx, orderId);
+    const released = await releaseOrderCode(ctx, orderId);
+    const codeReleased = released.code;
     const ticked = lines.filter((line) => input.lineIds.includes(line.id));
     const dishes = [...new Set(ticked.map((line) => line.title))];
     const event = await insertEvent(ctx, {
@@ -993,6 +1010,7 @@ async function cancelFlow(
         refundAnnounced: kind === 'card',
         sample: kind === 'sample',
         codeReleased,
+        creditReleasedCents: released.creditCents,
       }),
       at: now,
     });

@@ -47,24 +47,26 @@ import {
   type CaseStatus,
 } from './schema';
 import {
-  CASH_CREDIT_WORDS,
   CATEGORY_WORDS,
   DISPUTE_WORDS,
   KITCHEN_CLOSED_WORDS,
   LATE_LINE,
   NEVER_ARRIVED_LINE,
+  NEVER_ARRIVED_SMALL_WORDS,
   QUOTE_SMALL_WORDS,
   REJECT_WORDS,
   REMOVED_REASON_WORDS,
   REPORT_REVIEWED_WORDS,
   REPORT_SENT_WORDS,
   changedWords,
+  customerChangedWords,
   dishLineWords,
   expiresOnWords,
   lateWords,
   onTimeWords,
   orderHelpWords,
   quoteTotalWords,
+  quoteWhereWords,
   requestCardWords,
   whereWords,
   windowWords,
@@ -226,9 +228,10 @@ function quoteOf(lines: QuotedLine[], figures: Figures, input: ParsedQuote): Hel
   const totalCents = Math.min(asked, figures.refundableCents);
   const paidCourier = input.kind === 'never-arrived' ? input.paidCourier : undefined;
   return {
+    // 1.9: the label without the figure, which sits beside it.
     lines: lines.map((line) => ({
       orderItemId: line.orderItemId,
-      words: `${line.words} · ${formatPrice(line.figureCents)}`,
+      words: line.words,
       cents: line.figureCents,
     })),
     totalCents,
@@ -239,11 +242,11 @@ function quoteOf(lines: QuotedLine[], figures: Figures, input: ParsedQuote): Hel
       figures.cardWords,
       paidCourier,
     ),
-    whereWords:
-      figures.route === 'credit' || figures.route === 'demo'
-        ? `${whereWords(figures.route, null)}. ${CASH_CREDIT_WORDS}`
-        : whereWords(figures.route, figures.cardWords),
-    smallWords: QUOTE_SMALL_WORDS,
+    whereWords: quoteWhereWords(input.kind, figures.route, figures.cardWords),
+    smallWords:
+      input.kind === 'never-arrived' && !(figures.route === 'credit' && paidCourier === false)
+        ? NEVER_ARRIVED_SMALL_WORDS
+        : QUOTE_SMALL_WORDS,
   };
 }
 
@@ -651,7 +654,7 @@ export async function addHelpMessage(
   );
   const { result, owned } = done;
   if (result.outcome === 'changed') {
-    throw caseChanged(result, clock, null);
+    throw caseChanged(result, clock, 'customer');
   }
   if (!['filed', 'replayed'].includes(result.outcome)) throw refusal(result, clock, 'refund');
   if (result.outcome === 'filed') {
@@ -673,22 +676,36 @@ export async function addHelpMessage(
   return view.request;
 }
 
+/**
+ * A stale-version refusal. Staff read who acted ("Morgan Diaz took this case…"); a customer only
+ * ever reads Foodz support's words, and the name is never read for her (frontend gate S1).
+ */
 export function caseChanged(
   outcome: repo.Outcome,
   clock: StoreClock,
-  customerFirst: string | null,
+  audience: 'staff' | 'customer',
 ): AppError {
   const raw = typeof outcome.latest === 'object' && outcome.latest !== null ? outcome.latest : null;
-  const name = raw ? Reflect.get(raw, 'actorName') : null;
-  const latest = raw
-    ? {
-        type: String(Reflect.get(raw, 'type') ?? ''),
-        actorKind: String(Reflect.get(raw, 'actorKind') ?? ''),
-        actorName: typeof name === 'string' ? name : null,
-        at: `${String(Reflect.get(raw, 'at') ?? '')}Z`,
-      }
-    : null;
-  const words = changedWords(latest, customerFirst, clock.timeZone);
+  const type = raw ? String(Reflect.get(raw, 'type') ?? '') : '';
+  const at = raw ? `${String(Reflect.get(raw, 'at') ?? '')}Z` : '';
+  let words: string;
+  if (audience === 'customer') {
+    words = customerChangedWords(raw ? { type, at } : null, clock.timeZone);
+  } else {
+    const name = raw ? Reflect.get(raw, 'actorName') : null;
+    words = changedWords(
+      raw
+        ? {
+            type,
+            actorKind: String(Reflect.get(raw, 'actorKind') ?? ''),
+            actorName: typeof name === 'string' ? name : null,
+            at,
+          }
+        : null,
+      null,
+      clock.timeZone,
+    );
+  }
   const status = outcomeText(outcome.status, '');
   return new AppError('CASE_CHANGED', words, 409, {
     details: {
@@ -716,7 +733,7 @@ export async function withdrawHelp(
     if (!owned || owned.customerId !== actor.userId) throw notFound('That request');
     return { owned, result: await repo.withdrawCase(ctx, parsed.caseId, parsed.expectedVersion) };
   });
-  if (done.result.outcome === 'changed') throw caseChanged(done.result, clock, null);
+  if (done.result.outcome === 'changed') throw caseChanged(done.result, clock, 'customer');
   if (done.result.outcome !== 'done') throw notFound('That request');
   await runSupportEffects([
     {
@@ -1209,7 +1226,7 @@ export async function listMyCredits(actor: UserActor, now = new Date()): Promise
       });
     }
   }
-  available.sort((a, b) => b.cents - a.cents);
+  // Newest first, as read (S5.1); the cart lists its own, biggest first.
   return {
     availableCents: available
       .filter((credit) => !credit.hold)

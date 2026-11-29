@@ -58,7 +58,16 @@ export const UrgentTold: Story = {
 export const UrgentSavedOffline: Story = {
   render: () => (
     <Both>
-      <UrgentStep status="offline" kitchenPhone="(617) 555-0142" onDetails={noop} onBack={noop} />
+      <UrgentStep status="held" kitchenPhone="+16175550142" onDetails={noop} onBack={noop} />
+    </Both>
+  ),
+};
+
+/** P67.2: a refused or failed urgent report says so plainly, with the kitchen's number. */
+export const UrgentFailed: Story = {
+  render: () => (
+    <Both>
+      <UrgentStep status="failed" kitchenPhone="+16175550142" onDetails={noop} onBack={noop} />
     </Both>
   ),
 };

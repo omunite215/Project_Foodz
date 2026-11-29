@@ -47,6 +47,7 @@ import {
   cancellationOpener,
   cancellationReason,
   codeReleasedText,
+  creditReleasedText,
   progressTimelineLabel,
   REFUND_SLOW_TEXT,
   stepSpoken,
@@ -516,7 +517,12 @@ export function CancellationCard({
           />
           {cancellationMoney(notice, tz)}
         </li>
-        {notice.codeReleased ? (
+        {notice.creditReleasedCents ? (
+          <li className="flex gap-3 text-body-4 text-neutral-1">
+            <TicketPercent className="mt-0.5 size-5 shrink-0 text-neutral-3" aria-hidden />
+            {creditReleasedText(notice.creditReleasedCents)}
+          </li>
+        ) : notice.codeReleased ? (
           <li className="flex gap-3 text-body-4 text-neutral-1">
             <TicketPercent className="mt-0.5 size-5 shrink-0 text-neutral-3" aria-hidden />
             {codeReleasedText(notice.codeReleased)}

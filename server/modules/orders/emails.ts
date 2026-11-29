@@ -7,6 +7,7 @@ import {
   cancellationOpener,
   clockAt,
   codeReleasedSentence,
+  creditReleasedSentence,
   customerCancelSentence,
   REFUND_TAKES_DAYS,
   refundingSentence,
@@ -204,7 +205,11 @@ export function storeCancellationLines(
   return {
     reason,
     money,
-    code: cancellation.codeReleased ? codeReleasedSentence(cancellation.codeReleased) : null,
+    code: cancellation.creditReleasedCents
+      ? creditReleasedSentence(cancellation.creditReleasedCents)
+      : cancellation.codeReleased
+        ? codeReleasedSentence(cancellation.codeReleased)
+        : null,
   };
 }
 

@@ -23,13 +23,25 @@ import {
 } from './rules';
 import { decideRefundInput, requestHelpInput } from './schema';
 import {
+  NOTICES,
+  WARNING_KIND_WORDS,
+  WARNING_PREFILL,
+  closeMessageWords,
+  customerChangedWords,
   requestCardWords,
   caseOutcomeWords,
   deletionWarningWords,
   dishLineWords,
   dueWords,
   expiresOnWords,
+  flagLeadWords,
+  decidedByWords,
+  flagOutcomeWords,
+  kitchenTimesWords,
   quoteTotalWords,
+  quoteWhereWords,
+  requestLineWords,
+  upheldActionWords,
   reasonsWords,
   windowWords,
 } from './text';
@@ -320,6 +332,17 @@ describe('due times (Q2)', () => {
       words: 'Overdue 12 min',
       spokenWords: 'Overdue by 12 minutes',
     });
+    // The due moment itself: red "Due now", never "Due soon · 0 min" (B11).
+    const now30s = dueState(
+      { status: 'SENT', dueAt: at('2026-11-21T01:20:30Z'), amberMinutes: 10, closedAt: null },
+      now,
+      ranges,
+      true,
+    );
+    expect(now30s).toEqual({ tone: 'late', minutes: 0 });
+    expect(
+      dueWords(now30s, { opensWords: null, askedAt: null, closedAt: null, now, timeZone: NY }),
+    ).toEqual({ words: 'Due now', spokenWords: 'Due now' });
     expect(
       dueState(
         { status: 'NEEDS_INFO', dueAt: null, amberMinutes: 10, closedAt: null },
@@ -485,6 +508,15 @@ describe('words', () => {
     expect(quoteTotalWords('never-arrived', 0, 'credit', null, false)).toMatch(
       /You don't owe anything/,
     );
+    // The route once, in the total; the line under it never repeats it (1.9, F10 P1).
+    expect(quoteWhereWords('food', 'credit', null)).toBe(
+      'Cash orders are refunded as Foodz credit.',
+    );
+    expect(quoteWhereWords('food', 'card', 'Visa •••• 4242')).toBe('');
+    expect(quoteWhereWords('never-arrived', 'card', 'Visa •••• 4242')).toBe(
+      'It would go back to Visa •••• 4242.',
+    );
+    expect(quoteWhereWords('late', 'credit', null)).toBe('It would come back as Foodz credit.');
   });
   it('words the window (S1.2, S1.4)', () => {
     const delivered = at('2026-11-21T00:46:00Z');
@@ -537,7 +569,7 @@ describe('words', () => {
   it('words queue reasons', () => {
     expect(reasonsWords('REFUND', ['missing', 'cold'], null)).toBe('Refund · Missing, Cold');
     expect(reasonsWords('ABOUT_COURIER', ['EXTRA_MONEY'], 'Diego Alvarez')).toBe(
-      'About Diego A. · Asked me for extra money',
+      'About Diego A. · Asked for extra money',
     );
     expect(reasonsWords('FROM_COURIER', ['food-not-ready'], 'Luis Moreno')).toBe(
       'From Luis M. · Waited too long for the food',
@@ -568,5 +600,175 @@ describe('the delete dialog and the case page words (S8.8, U11)', () => {
     );
     expect(caseOutcomeWords('REJECTED', { totalCents: 0, route: 'none' })).toBe('Rejected');
     expect(caseOutcomeWords('WITHDRAWN', null)).toBe('Withdrawn');
+  });
+});
+
+describe('staff words, never codes (F10 S5)', () => {
+  it('words request lines', () => {
+    expect(requestLineWords({ title: null, problem: 'never-arrived', gotInstead: null })).toBe(
+      'Never arrived',
+    );
+    expect(requestLineWords({ title: null, problem: 'late', gotInstead: null })).toBe(
+      'Late delivery',
+    );
+    expect(requestLineWords({ title: 'Kimchi', problem: 'missing', gotInstead: null })).toBe(
+      'Kimchi · missing',
+    );
+    expect(requestLineWords({ title: 'Gimbap', problem: 'wrong', gotInstead: 'Bibimbap' })).toBe(
+      'Gimbap · wrong dish (got Bibimbap)',
+    );
+  });
+  it('words a flag as a sentence lead with its requests outcomes', () => {
+    expect(flagLeadWords('frequent-requests', { count: 3, backCents: 0, paidCents: 0 })).toBe(
+      '3 requests in 30 days',
+    );
+    expect(flagLeadWords('never-arrived-repeat', { count: 2, backCents: 0, paidCents: 0 })).toBe(
+      '2 "never arrived" requests in 90 days',
+    );
+    expect(flagLeadWords('high-refunds', { count: 0, backCents: 4500, paidCents: 12000 })).toBe(
+      'Got back $45.00 of $120.00 paid in 90 days',
+    );
+    expect(flagOutcomeWords('APPROVED', { totalCents: 1390, route: 'credit' })).toBe(
+      'approved, $13.90 credit',
+    );
+    expect(flagOutcomeWords('PART_APPROVED', { totalCents: 500, route: 'card' })).toBe(
+      'partly approved, $5.00 to the card',
+    );
+    expect(flagOutcomeWords('REJECTED', null)).toBe('not approved');
+    expect(flagOutcomeWords('SENT', null)).toBe('sent');
+    expect(flagOutcomeWords('WITHDRAWN', null)).toBe('withdrawn');
+  });
+  it('says what an upheld report led to, and the statuses as the spec words them', () => {
+    expect(upheldActionWords('warned')).toBe('warned');
+    expect(upheldActionWords('suspended')).toBe('suspended');
+    expect(upheldActionWords('none')).toBe('upheld');
+    expect(caseOutcomeWords('SENT', null)).toBe('Sent');
+  });
+});
+
+describe("the courier's report closes with the words previewed (A80.3, design 2.9)", () => {
+  it('says the amount added, then any words of staff', () => {
+    expect(
+      closeMessageWords({
+        preset: 'pay-added',
+        text: undefined,
+        payCents: 300,
+        courierName: 'Luis Moreno',
+      }),
+    ).toBe("Thanks, Luis. We've added $3.00 for the wait.");
+    expect(
+      closeMessageWords({
+        preset: 'noted',
+        text: 'See you soon.',
+        payCents: null,
+        courierName: null,
+      }),
+    ).toBe("Thanks for telling us. We've noted it. See you soon.");
+    expect(
+      closeMessageWords({ preset: undefined, text: 'Thanks.', payCents: null, courierName: null }),
+    ).toBe('Thanks.');
+  });
+  it('leads the notice with the order sentence', () => {
+    expect(
+      NOTICES.reportClosed('S3007', "Thanks, Luis. We've added $3.00 for the wait.").body,
+    ).toBe(
+      "Foodz support closed your report about order S3007: Thanks, Luis. We've added $3.00 for the wait.",
+    );
+  });
+});
+
+describe("a courier's report shows the kitchen times (A72.4)", () => {
+  it('says when he arrived, picked up and how long he waited', () => {
+    expect(
+      kitchenTimesWords(
+        {
+          arrivedAt: at('2026-11-21T00:52:00Z'),
+          pickedUpAt: at('2026-11-21T01:17:00Z'),
+          reportedAt: at('2026-11-21T01:05:00Z'),
+        },
+        NY,
+      ),
+    ).toBe('Arrived at the kitchen 7:52 pm · picked up 8:17 pm · waited 25 min');
+    expect(
+      kitchenTimesWords(
+        {
+          arrivedAt: at('2026-11-21T00:52:00Z'),
+          pickedUpAt: null,
+          reportedAt: at('2026-11-21T01:10:00Z'),
+        },
+        NY,
+      ),
+    ).toBe('Arrived at the kitchen 7:52 pm · waited 18 min');
+    expect(
+      kitchenTimesWords(
+        { arrivedAt: null, pickedUpAt: null, reportedAt: at('2026-11-21T01:10:00Z') },
+        NY,
+      ),
+    ).toBeNull();
+  });
+});
+
+describe('a decision says who and when (3.8)', () => {
+  it('names the staff member and role, or Foodz support', () => {
+    expect(
+      decidedByWords(
+        { staffName: 'Morgan Diaz', staffRole: 'support' },
+        at('2026-11-21T11:52:00Z'),
+        NY,
+      ),
+    ).toBe('Morgan Diaz (Support) · 6:52 am');
+    expect(decidedByWords(null, at('2026-11-21T11:52:00Z'), NY)).toBe('Foodz support · 6:52 am');
+  });
+});
+
+describe('a stale answer to the customer never names staff (frontend gate S1)', () => {
+  it("words what happened in Foodz support's name", () => {
+    const when = '2026-11-21T23:52:00Z';
+    const words = [
+      'taken',
+      'taken-over',
+      'assigned',
+      'decided',
+      'withdrawn',
+      'on-hold',
+      'other',
+    ].map((type) => customerChangedWords({ type, at: when }, NY));
+    expect(words[0]).toBe('Foodz support is looking at your request now.');
+    expect(words[3]).toBe('Foodz support answered your request at 6:52 pm.');
+    expect(words[4]).toBe('You withdrew this request at 6:52 pm.');
+    expect(customerChangedWords(null, NY)).toBe(
+      'Your request changed a moment ago. Check it again.',
+    );
+    for (const text of words) expect(text).not.toMatch(/Someone|took this case|decided this case/);
+  });
+});
+
+describe('an urgent case never pauses with the kitchen (acceptance U2)', () => {
+  const closedRanges: readonly [number, number][] = [];
+  it('counts wall minutes while the kitchen is closed', () => {
+    const now = at('2026-11-29T07:00:00Z'); // 2 am in Boston, kitchen closed
+    const facts = {
+      status: 'SENT' as const,
+      dueAt: at('2026-11-29T07:03:00Z'),
+      amberMinutes: 5,
+      closedAt: null,
+      urgent: true,
+    };
+    expect(dueState(facts, now, closedRanges, false)).toEqual({ tone: 'soon', minutes: 3 });
+    expect(dueState(facts, at('2026-11-29T07:10:00Z'), closedRanges, false)).toEqual({
+      tone: 'late',
+      minutes: 7,
+    });
+    expect(dueState({ ...facts, urgent: false }, now, closedRanges, false).tone).toBe('paused');
+  });
+});
+
+describe("a courier's warning says its kind once (design 2.8, acceptance U4)", () => {
+  it('words the kind as the design does, and the prefill never repeats it', () => {
+    expect(WARNING_KIND_WORDS.LATE).toBe('A customer reported that you were very late.');
+    expect(WARNING_KIND_WORDS.RUDE).toBe('A customer reported that you were rude or threatening.');
+    for (const prefill of Object.values(WARNING_PREFILL)) {
+      expect(prefill).not.toMatch(/A customer reported/);
+    }
   });
 });

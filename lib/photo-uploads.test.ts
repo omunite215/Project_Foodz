@@ -158,4 +158,20 @@ describe('the photo queue (F10 design 1.8)', () => {
     expect(queue.getSnapshot().tiles).toHaveLength(0);
     expect(queue.getSnapshot().message).toContain('has gone');
   });
+
+  it("adopts a draft's uploads read after the page drew, and redraws the ready ones", async () => {
+    const { deps: d } = deps();
+    const queue = createPhotoQueue({ purpose: 'REFUND_PHOTO' }, d);
+    queue.start();
+    queue.keep([{ uploadId: 'kept-1' }, { uploadId: 'kept-2' }]);
+    expect(queue.getSnapshot().tiles.map((tile) => tile.state.kind)).toEqual([
+      'checking',
+      'checking',
+    ]);
+    await flush();
+    expect(queue.getSnapshot().readyIds).toEqual(['kept-1', 'kept-2']);
+    // The same draft read again adds nothing twice.
+    queue.keep([{ uploadId: 'kept-1' }]);
+    expect(queue.getSnapshot().tiles).toHaveLength(2);
+  });
 });

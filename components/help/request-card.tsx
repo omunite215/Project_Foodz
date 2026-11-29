@@ -26,7 +26,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { callAction } from '@/lib/action-result';
 import { announce } from '@/lib/announce';
-import { clockOf, PHOTO_WORDS, SEND_WORDS, orderPath } from '@/lib/help-text';
+import { clockOf, messageFailureWords, PHOTO_WORDS, SEND_WORDS, orderPath } from '@/lib/help-text';
 import { useOnline } from '@/lib/use-online';
 import { cn } from '@/lib/utils';
 import { Disc, discOf, HelpTextarea, LINK_CLASS, ORDER_HELP_ICONS } from './help-parts';
@@ -360,12 +360,9 @@ function Composer({
       onDone();
       return;
     }
-    const message =
-      outcome.error.code === 'RATE_LIMITED'
-        ? outcome.error.message
-        : outcome.error.code === 'OFFLINE' || outcome.error.code === 'TIMEOUT'
-          ? "Couldn't send your message. Check your connection and try again."
-          : (outcome.error.fieldErrors?.text?.[0] ?? outcome.error.message);
+    const message = messageFailureWords(outcome.error);
+    // The request moved on (answered, withdrawn): the card shows where it stands now.
+    if (outcome.error.code === 'CASE_CHANGED') await context.refetch();
     setFailure(message);
     announce(message, { assertive: true });
   }
@@ -490,9 +487,13 @@ export function RequestCard({
           >
             {card.headingWords}
           </h2>
-          <p className="mt-1 text-body-4 whitespace-pre-wrap text-neutral-2 [overflow-wrap:anywhere]">
-            {card.lineWords}
-          </p>
+          {/* A question is read in the thread below, once (P4). */}
+          {card.state === 'needsInfo' &&
+          card.messages.some((message) => message.isQuestion) ? null : (
+            <p className="mt-1 text-body-4 whitespace-pre-wrap text-neutral-2 [overflow-wrap:anywhere]">
+              {card.lineWords}
+            </p>
+          )}
         </div>
       </div>
       <Outcome card={card} context={context} />
@@ -615,9 +616,12 @@ export function RequestSummaryCard({ card, orderId }: { card: RequestCardDTO; or
           <h2 id="req-sum-title" className="text-body-2 font-semibold text-neutral-1">
             {card.headingWords}
           </h2>
-          <p className="mt-1 text-body-4 text-neutral-2 [overflow-wrap:anywhere]">
-            {card.lineWords}
-          </p>
+          {/* A question shows once, as the quote below (P4). */}
+          {question?.text ? null : (
+            <p className="mt-1 text-body-4 text-neutral-2 [overflow-wrap:anywhere]">
+              {card.lineWords}
+            </p>
+          )}
         </div>
       </div>
       {what ? (

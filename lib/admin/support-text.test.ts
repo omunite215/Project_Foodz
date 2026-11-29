@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   activeChips,
+  caseTimesRows,
+  dueParts,
+  urgentBannerRows,
+  reportActionWords,
+  reportDecisionWords,
   caseCountWords,
   caseTitle,
   clearFilters,
@@ -121,5 +126,90 @@ describe('case words (design 3.7)', () => {
     expect(holderWords({ name: 'Noor Rahman', since: 'x', idle: true, mine: false }, clock)).toBe(
       'Noor Rahman has this · since 8:24 pm · idle 1 h',
     );
+  });
+});
+
+describe('due timer words (F10 S8)', () => {
+  it('splits before the figure so it stays with its unit', () => {
+    expect(dueParts('Due soon · 4 min')).toEqual({ lead: 'Due soon · ', figure: '4 min' });
+    expect(dueParts('Overdue 12 min')).toEqual({ lead: 'Overdue ', figure: '12 min' });
+    expect(dueParts('Due in 1 h 39 min')).toEqual({ lead: 'Due in ', figure: '1 h 39 min' });
+    expect(dueParts('Due now')).toEqual({ lead: 'Due now', figure: '' });
+    expect(dueParts('Paused · opens 11:00 am')).toEqual({
+      lead: 'Paused · opens ',
+      figure: '11:00 am',
+    });
+  });
+});
+
+describe("the Reports tab's words (F10 S5)", () => {
+  it('capitalises the stored decision and action', () => {
+    expect(reportDecisionWords('upheld')).toBe('Upheld');
+    expect(reportDecisionWords('dismissed')).toBe('Dismissed');
+    expect(reportDecisionWords(null)).toBe('Open');
+    expect(reportActionWords('warned')).toBe('Warned');
+    expect(reportActionWords('suspended')).toBe('Suspended');
+    expect(reportActionWords('none')).toBe('No further action');
+    expect(reportActionWords(null)).toBe('—');
+  });
+});
+
+const nyClock = (iso: string) =>
+  new Intl.DateTimeFormat('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone: 'America/New_York',
+  })
+    .format(new Date(iso))
+    .replace(' PM', ' pm')
+    .replace(' AM', ' am');
+
+describe("the case's times (A72.1, design 3.11)", () => {
+  const promised = { from: '2026-11-21T00:35:00Z', to: '2026-11-21T00:50:00Z' };
+
+  it('says the window, when and how it was handed over, and how late', () => {
+    expect(
+      caseTimesRows(
+        { promised, deliveredAt: '2026-11-21T00:46:00Z', handover: 'code' },
+        null,
+        nyClock,
+      ),
+    ).toEqual([
+      { label: 'Promised', value: '7:35 pm–7:50 pm' },
+      { label: 'Delivered', value: '7:46 pm · with the code' },
+    ]);
+    expect(
+      caseTimesRows(
+        { promised, deliveredAt: '2026-11-21T01:28:00Z', handover: 'staff-confirmed' },
+        { reason: null, staff: { name: 'Morgan Diaz', role: 'support' } },
+        nyClock,
+      ),
+    ).toEqual([
+      { label: 'Promised', value: '7:35 pm–7:50 pm' },
+      { label: 'Delivered', value: '8:28 pm · confirmed by Morgan Diaz (Support)' },
+      { label: 'Late by', value: '38 min' },
+    ]);
+    expect(
+      caseTimesRows(
+        { promised: null, deliveredAt: '2026-11-21T00:46:00Z', handover: null },
+        { reason: 'own-driver', staff: { name: 'Alex Kim', role: 'kitchen' } },
+        nyClock,
+      ),
+    ).toEqual([{ label: 'Delivered', value: '7:46 pm · our own driver' }]);
+  });
+});
+
+const minuteOf = (minutes: number) => new Date(Date.UTC(2026, 10, 29, 7, minutes)).toISOString();
+
+describe('the urgent banner names the newest case (A70.6, acceptance U1)', () => {
+  it('lists newest first and folds only the oldest into "and N more"', () => {
+    const rows = urgentBannerRows([
+      { caseId: 'old', at: minuteOf(0) },
+      { caseId: 'b', at: minuteOf(10) },
+      { caseId: 'c', at: minuteOf(20) },
+      { caseId: 'accident-now', at: minuteOf(30) },
+    ]);
+    expect(rows.shown.map((row) => row.caseId)).toEqual(['accident-now', 'c', 'b']);
+    expect(rows.more).toBe(1);
   });
 });
