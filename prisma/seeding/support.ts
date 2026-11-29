@@ -754,7 +754,7 @@ export async function resetSupportFixtures(
       days: 17,
       text: 'The order came very late and cold.',
       warning:
-        'A customer reported a very late delivery. Head to the customer as soon as you pick up.',
+        "Head to the customer as soon as you've picked up, and call Foodz Kitchen if something holds you up.",
     },
     {
       number: 521,
@@ -763,7 +763,7 @@ export async function resetSupportFixtures(
       days: 8,
       text: 'He was rude to me at the door.',
       warning:
-        'A customer reported rude behaviour at the door. Please stay polite, whatever happens.',
+        'Be polite at every hand-over, and call Foodz Kitchen if a customer makes you feel unsafe.',
     },
   ] as const;
   for (const report of upheld) {

@@ -24,6 +24,8 @@ import {
 import { decideRefundInput, requestHelpInput } from './schema';
 import {
   NOTICES,
+  WARNING_KIND_WORDS,
+  WARNING_PREFILL,
   closeMessageWords,
   customerChangedWords,
   requestCardWords,
@@ -758,5 +760,15 @@ describe('an urgent case never pauses with the kitchen (acceptance U2)', () => {
       minutes: 7,
     });
     expect(dueState({ ...facts, urgent: false }, now, closedRanges, false).tone).toBe('paused');
+  });
+});
+
+describe("a courier's warning says its kind once (design 2.8, acceptance U4)", () => {
+  it('words the kind as the design does, and the prefill never repeats it', () => {
+    expect(WARNING_KIND_WORDS.LATE).toBe('A customer reported that you were very late.');
+    expect(WARNING_KIND_WORDS.RUDE).toBe('A customer reported that you were rude or threatening.');
+    for (const prefill of Object.values(WARNING_PREFILL)) {
+      expect(prefill).not.toMatch(/A customer reported/);
+    }
   });
 });

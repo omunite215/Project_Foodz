@@ -443,25 +443,28 @@ export const STAFF_CATEGORY_WORDS: Record<ReportCategory, string> = {
   EXTRA_MONEY: 'Asked for extra money',
 };
 
-/** What a warned courier reads (P69.1): "A customer reported unsafe driving." */
+/** What a warned courier reads (P69.1, design 2.8): "A customer reported unsafe driving." */
 export const WARNING_KIND_WORDS: Record<ReportCategory, string> = {
-  LATE: 'A customer reported a very late delivery.',
-  RUDE: 'A customer reported rude or threatening behaviour.',
+  LATE: 'A customer reported that you were very late.',
+  RUDE: 'A customer reported that you were rude or threatening.',
   UNSAFE_DRIVING: 'A customer reported unsafe driving.',
   FOOD_TAMPERED: 'A customer reported that the food looked tampered with.',
   EXTRA_MONEY: 'A customer reported that you asked for extra money.',
   OTHER: 'A customer reported a problem with a delivery.',
 };
 
+/**
+ * Staff's prefilled message (design 3.19): the advice only. The notice already leads with the
+ * kind sentence above, so the message never repeats it (acceptance U4). "Something else" is
+ * staff's to write.
+ */
 export const WARNING_PREFILL: Record<ReportCategory, string> = {
-  LATE: 'A customer reported a very late delivery. Head to the customer as soon as you pick up.',
-  RUDE: 'A customer reported rude or threatening behaviour. Please stay polite, whatever happens.',
-  UNSAFE_DRIVING: 'A customer reported unsafe driving. Keep to the road and the traffic rules.',
-  FOOD_TAMPERED:
-    'A customer reported that the food looked tampered with. Keep bags sealed until hand-over.',
-  EXTRA_MONEY:
-    'A customer reported that you asked for extra money. Collect only the amount shown in the app.',
-  OTHER: 'A customer reported a problem with a delivery. Please follow the courier guidelines.',
+  LATE: "Head to the customer as soon as you've picked up, and call Foodz Kitchen if something holds you up.",
+  RUDE: 'Be polite at every hand-over, and call Foodz Kitchen if a customer makes you feel unsafe.',
+  UNSAFE_DRIVING: 'Ride on the road, never on the sidewalk, and follow traffic rules.',
+  FOOD_TAMPERED: 'Keep bags closed and sealed from pickup to the door.',
+  EXTRA_MONEY: 'Collect only the amount shown in the app.',
+  OTHER: '',
 };
 
 export const REPORT_SENT_WORDS = 'Report sent. Thanks for telling us.';
