@@ -15,7 +15,7 @@ import {
 import { clearSupportRows } from '../../prisma/seeding/support-clear';
 import { asBrowser, nextHeaders } from './support/browser';
 import { openAllDay, restoreHours } from './support/checkout';
-import { approvedPartner } from './support/dispatch';
+import { approvedPartner, customerAccount, readyOrder } from './support/dispatch';
 import { staffMember } from './support/staff';
 
 /*
@@ -170,6 +170,45 @@ describe('seed:support (Q10.1)', () => {
     expect(await migrator.partnerWarning.count({ where: { partnerId: people.diego } })).toBe(0);
     expect(await reset()).toBe(11);
     expect(await migrator.partnerWarning.count({ where: { partnerId: people.diego } })).toBe(2);
+  }, 120_000);
+
+  it('runs again while a fixture courier still holds another order, and leaves that order alone', async () => {
+    // A partner e2e run that stopped mid-delivery: Luis still holds a board order.
+    const customer = await customerAccount(migrator, 'Riya Patel');
+    const order = await readyOrder(migrator, customer.userId);
+    const held = await migrator.delivery.create({
+      data: {
+        orderId: order.id,
+        status: 'PICKED_UP',
+        partnerId: people.luis,
+        assignedAt: new Date(at.getTime() - 20 * MINUTE),
+        pickedUpAt: new Date(at.getTime() - 5 * MINUTE),
+      },
+      select: { id: true },
+    });
+    try {
+      expect(await reset()).toBe(11);
+      // That order belongs to the board or the partner suite, which put it back themselves.
+      expect(
+        await migrator.delivery.findUniqueOrThrow({
+          where: { id: held.id },
+          select: { status: true, partnerId: true, endedAt: true },
+        }),
+      ).toEqual({ status: 'PICKED_UP', partnerId: people.luis, endedAt: null });
+      // The fixture deliveries are written as ended by their courier, with his entries.
+      const rows = await migrator.$queryRaw<{ status: string; byHolder: boolean; fees: number }[]>`
+        SELECT d.status::text AS status, d.ended_partner_id = d.partner_id AS "byHolder",
+          (SELECT count(*)::int FROM partner_earnings e
+            WHERE e.delivery_id = d.id AND e.type = 'DELIVERY_FEE') AS fees
+        FROM deliveries d JOIN orders o ON o.id = d.order_id WHERE o.number LIKE 'S30%'`;
+      expect(rows.length).toBeGreaterThan(0);
+      expect(
+        rows.every((row) => row.status === 'DELIVERED' && row.byHolder && row.fees === 1),
+      ).toBe(true);
+    } finally {
+      await migrator.delivery.delete({ where: { id: held.id } });
+      await migrator.order.delete({ where: { id: order.id } });
+    }
   }, 120_000);
 
   it("shows the case page with her 90 days, her flags and the courier's month (U11, A81)", async () => {
