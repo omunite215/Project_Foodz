@@ -420,6 +420,25 @@ describe('ending and changing (A93, K4, K5)', () => {
 });
 
 describe('the list and the account page (A86, A87)', () => {
+  it('answers SUPPORT on a staff account with a real 404, before anything streams (A94.2)', async () => {
+    const page = await import('@/app/admin/users/[id]/page');
+    const props = {
+      params: Promise.resolve({ id: alex.userId }),
+      searchParams: Promise.resolve({}),
+    };
+    // `notFound()` throws Next's 404 signal; the status is set because nothing has streamed yet.
+    const notFound = { digest: expect.stringMatching(/404/) };
+    switchBrowser(morgan.browser);
+    await expect(page.generateMetadata(props)).rejects.toMatchObject(notFound);
+    switchBrowser(morgan.browser);
+    await expect(page.default(props)).rejects.toMatchObject(notFound);
+    // ADMIN reads the same account.
+    switchBrowser(daniel.browser);
+    await expect(page.generateMetadata(props)).resolves.toMatchObject({
+      title: expect.any(String),
+    });
+  });
+
   it('finds an account by email and shows its ban panel', async () => {
     const mila = await customer();
     expect((await ban(morgan, mila.userId))?.serverError).toBeUndefined();

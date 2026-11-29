@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { notFound } from 'next/navigation';
 import { cache } from 'react';
 import type { UserActor } from '@/server/auth/session';
 import { AppError } from '@/server/errors';
@@ -34,7 +35,8 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const access = await usersAccess();
   if (access.kind !== 'allowed') return usersPageMetadata('Users');
   const account = await loadAccount(access.actor, (await params).id);
-  if (!account) return { title: 'Account not found' };
+  // A94.2: a real 404, decided with the title, before any of the page streams.
+  if (!account) notFound();
   // A87.1: never a name in the tab.
   const history = viewOf(firstParam((await searchParams).view)) === 'history';
   return { title: history ? `${account.titleWords} history` : account.titleWords };
@@ -53,13 +55,7 @@ export default async function UserAccountPage({ params, searchParams }: Props) {
   }
   const id = (await params).id;
   const account = await loadAccount(access.actor, id);
-  if (!account) {
-    return (
-      <AdminPage title="Users">
-        <StaffGate kind="accountNotFound" />
-      </AdminPage>
-    );
-  }
+  if (!account) notFound();
   const view = viewOf(firstParam((await searchParams).view));
   const history =
     view === 'history'

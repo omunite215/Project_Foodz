@@ -1338,7 +1338,7 @@ export async function cancelOrderForBan(
       cancelLineIds: [],
       ...(kind === 'card' && { autoRefundReason: 'account-banned' as const }),
     });
-    const codeReleased = await releaseOrderCode(ctx, orderId);
+    const released = await releaseOrderCode(ctx, orderId);
     await insertEvent(ctx, {
       orderId,
       type: 'cancelled',
@@ -1353,7 +1353,8 @@ export async function cancelOrderForBan(
         refundCents,
         refundAnnounced: kind === 'card',
         sample: kind === 'sample',
-        codeReleased,
+        codeReleased: released.code,
+        creditReleasedCents: released.creditCents,
       }),
       at: now,
     });

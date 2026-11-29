@@ -529,7 +529,7 @@ export async function lastBanChange(
     WITH latest AS (
       SELECT kind FROM user_account_events
       WHERE ban_id = ${banId}::uuid AND kind IN ('ban-ends-changed', 'ban-reason-changed')
-        AND created_at = (SELECT max(created_at) FROM user_account_events
+        AND at = (SELECT max(at) FROM user_account_events
           WHERE ban_id = ${banId}::uuid AND kind IN ('ban-ends-changed', 'ban-reason-changed')))
     SELECT EXISTS (SELECT 1 FROM latest WHERE kind = 'ban-ends-changed') AS "endsChanged",
       EXISTS (SELECT 1 FROM latest WHERE kind = 'ban-reason-changed') AS "reasonChanged"`;

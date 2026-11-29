@@ -992,7 +992,10 @@ export const banCancelEventData = z
     refundCents: z.int().min(0),
     refundAnnounced: z.boolean(),
     sample: z.boolean(),
+    /** A promo's code given back; never a store credit's (F10 S5.5). */
     codeReleased: z.string().max(40).nullable(),
+    /** F10 S5.5: the store credit that came back, by amount. */
+    creditReleasedCents: z.int().min(0).nullable().optional(),
   })
   .strict();
 
