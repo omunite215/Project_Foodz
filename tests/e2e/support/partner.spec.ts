@@ -105,6 +105,11 @@ test('Riley can open the problem sheets to practise, and nothing is sent (P72.1)
   await page.getByRole('button', { name: /^I had an accident/ }).click();
   await expect(page.getByText("Reports aren't sent in the demo.")).toBeVisible();
   await expect(page.getByRole('link', { name: 'Call 911' })).toHaveAttribute('href', 'tel:911');
+  // Both call links still dial in practice (design 2.10).
+  await expect(page.getByRole('link', { name: 'Call Foodz Kitchen' })).toHaveAttribute(
+    'href',
+    /^tel:\+1\d{10}$/,
+  );
   await page.getByRole('button', { name: 'Back to the delivery' }).click();
 
   // A practice Earnings row offers the report link; sending is refused as the demo.

@@ -97,12 +97,15 @@ export function ProblemSheet({
   onOpenChange,
   returnFocus,
   practice = false,
+  practiceKitchenPhone = null,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   returnFocus: () => void;
   /** Riley's practice (P72.1): the same sheets with no delivery; nothing is sent. */
   practice?: boolean;
+  /** Practice still dials Foodz Kitchen (design 2.10). */
+  practiceKitchenPhone?: string | null;
 }) {
   const delivery = useSelector(dispatchStore, (state) => state.delivery);
   const offerOpen = useSelector(dispatchStore, (state) => state.card !== null);
@@ -120,7 +123,7 @@ export function ProblemSheet({
   const first = delivery?.dropoff?.firstName ?? 'The customer';
   const stage = practice || delivery?.status === 'PICKED_UP' ? 'deliver' : 'pickup';
   const groups = problemGroups(stage, delivery?.payment.kind === 'cash');
-  const kitchenPhone = delivery?.kitchen.phone ?? '';
+  const kitchenPhone = delivery?.kitchen.phone ?? practiceKitchenPhone ?? '';
 
   // Steps crossfade inside the sheet (150 ms; a swap under reduced motion), and focus their heading.
   const shownStep = useRef(step.kind);

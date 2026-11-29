@@ -375,6 +375,7 @@ export function PartnerHome({
   userId = null,
   asOf,
   delivery = null,
+  practiceKitchenPhone = null,
 }: {
   state: Home;
   /** For the staff money notices on his own channel (F9 design 1.10). */
@@ -382,6 +383,8 @@ export function PartnerHome({
   asOf: string;
   /** The order he holds, read on the server so the pick-up screen is in the first HTML. */
   delivery?: PartnerDeliveryF8 | null;
+  /** Riley's practice sheets still dial Foodz Kitchen (design 2.10). */
+  practiceKitchenPhone?: string | null;
 }) {
   const { sharing, online, holding: heldNow } = usePartnerSession(state, asOf, delivery);
   // Until the engine adopts the server's state, the server's copy draws the first paint.
@@ -888,6 +891,7 @@ export function PartnerHome({
       {sharing.isDemo ? (
         <ProblemSheet
           practice
+          practiceKitchenPhone={practiceKitchenPhone}
           open={practiceProblems}
           onOpenChange={setPracticeProblems}
           returnFocus={() => practiceProblemRef.current?.focus({ preventScroll: true })}
