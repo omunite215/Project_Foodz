@@ -37,6 +37,8 @@ import {
   dispatchStore,
   reportProblem,
   reportUrgent,
+  SENT_NOTICE_MS,
+  showNotice,
   type UrgentOutcome,
 } from '@/lib/partner/dispatch';
 import {
@@ -310,7 +312,11 @@ export function ProblemSheet({
               label={problemLabel(step.problem, first)}
               confirmed={step.confirmed}
               onSent={() => {
-                announce(REPORT_WORDS.sentLine);
+                // P65.4: on screen for 8 s in the notice slot, and read once from there.
+                showNotice(
+                  { text: REPORT_WORDS.sentLine, tone: 'success', icon: 'check' },
+                  { durationMs: SENT_NOTICE_MS },
+                );
                 sent.current = true;
                 close();
               }}

@@ -23,6 +23,8 @@ import {
   reportProblem,
   reportUrgent,
   resetDispatchForTests,
+  SENT_NOTICE_MS,
+  showNotice,
   URGENT_RETRY_MS,
   tellNobodyAnswered,
 } from './dispatch';
@@ -282,6 +284,17 @@ describe('declining and endings', () => {
     expect(dispatchStore.state.notice?.words.text).toBe('Offer missed. The time ran out.');
     expect(dispatchStore.state.missedInRow).toBe(1);
     vi.advanceTimersByTime(NOTICE_MS);
+    expect(dispatchStore.state.notice).toBeNull();
+  });
+
+  it("keeps a sent report's notice on screen for 8 s, not the usual 6 (F10 P65.4)", () => {
+    showNotice(
+      { text: 'Sent. Foodz support will look at it.', tone: 'success', icon: 'check' },
+      { durationMs: SENT_NOTICE_MS },
+    );
+    vi.advanceTimersByTime(NOTICE_MS + 1_000);
+    expect(dispatchStore.state.notice?.words.text).toBe('Sent. Foodz support will look at it.');
+    vi.advanceTimersByTime(SENT_NOTICE_MS - NOTICE_MS - 1_000);
     expect(dispatchStore.state.notice).toBeNull();
   });
 

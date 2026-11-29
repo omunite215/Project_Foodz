@@ -165,6 +165,8 @@ export const GRACE_MS = DISPATCH_DEFAULTS.graceSeconds * 1000;
 export const DETAIL_TIMEOUT_MS = 5_000;
 export const RETRY_MS = 2_000;
 export const NOTICE_MS = 6_000;
+/** F10 P65.4: "Sent. Foodz support will look at it." stays 8 s (design 2.4). */
+export const SENT_NOTICE_MS = 8_000;
 /** The pick-up screen replaces "Order 1042 is yours" after this (design 1.5). */
 export const ACCEPTED_HOLD_MS = 1_200;
 
@@ -311,7 +313,11 @@ function wasDismissed(key: string): boolean {
 /** Shows a notice in the page's notice slot and reads it once (design 1.7, 1.15). */
 export function showNotice(
   words: OfferNoticeWords,
-  { persistent = false, key = null }: { persistent?: boolean; key?: string | null } = {},
+  {
+    persistent = false,
+    key = null,
+    durationMs = NOTICE_MS,
+  }: { persistent?: boolean; key?: string | null; durationMs?: number } = {},
 ) {
   if (noticeTimer) clearTimeout(noticeTimer);
   noticeTimer = null;
@@ -321,7 +327,7 @@ export function showNotice(
     noticeTimer = setTimeout(() => {
       noticeTimer = null;
       set({ notice: null });
-    }, NOTICE_MS);
+    }, durationMs);
   }
 }
 
