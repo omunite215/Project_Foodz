@@ -169,8 +169,9 @@ export function ProblemSheet({
       setStep({ kind: 'urgent', problem: kind, status: 'sending' });
       const outcome = await reportUrgent(kind);
       setSending(null);
-      // The step's status line is a live region: it reads the outcome once (N1).
-      if (outcome === 'told') sent.current = true;
+      // The step's status line is a live region: it reads the outcome once (N1). Told or held,
+      // the screen's line says so, and closing the sheet brings it into view (R2-2).
+      if (outcome === 'told' || outcome === 'held') sent.current = true;
       setStep({ kind: 'urgent', problem: kind, status: outcome });
       return;
     }
