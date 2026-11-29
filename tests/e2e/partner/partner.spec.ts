@@ -1,5 +1,6 @@
 import path from 'node:path';
-import type { Page } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
+import { Client } from 'pg';
 import {
   expect,
   expectNoAxeViolations,
@@ -193,6 +194,61 @@ test('Diego goes online with his location, sees the idle screen, and goes offlin
   context,
 }, testInfo) => {
   test.skip(projectOf(testInfo) !== 'partner-360', "One project changes Diego's online state.");
+  // This test is about the idle screen. On a stack with the board seed loaded, orders searching
+  // for a courier (one taken off in offers.spec, say) would be offered to him the moment he's
+  // online at the kitchen, over that screen. Dispatch skips him for them while it runs, as it
+  // skips a courier who gave an order back.
+  unskip = await skipForSearchingOrders(PARTNERS.diego);
+  await diegoGoesOnlineAndOffline(page, context);
+});
+
+/** Put back after the test, passed or not (a timeout included). */
+let unskip: (() => Promise<void>) | null = null;
+test.afterEach(async () => {
+  await unskip?.();
+  unskip = null;
+});
+
+const withDatabase = async <T>(work: (client: Client) => Promise<T>) => {
+  const client = new Client({
+    connectionString: process.env.DATABASE_MIGRATOR_URL ?? process.env.DATABASE_URL,
+  });
+  await client.connect();
+  try {
+    return await work(client);
+  } finally {
+    await client.end();
+  }
+};
+
+/**
+ * Adds the partner to every searching order's excluded couriers; the function it returns takes
+ * him off those orders' lists again, and only those.
+ */
+async function skipForSearchingOrders(email: string) {
+  const added = await withDatabase(async (client) => {
+    const result = await client.query<{ id: string; partner: string }>(
+      `UPDATE deliveries d SET excluded_partner_ids = array_append(d.excluded_partner_ids, p.id)
+         FROM delivery_partners p JOIN users u ON u.id = p.user_id
+        WHERE u.email = $1 AND d.status = 'SEARCHING' AND NOT (p.id = ANY (d.excluded_partner_ids))
+        RETURNING d.id::text AS id, p.id::text AS partner`,
+      [email],
+    );
+    return result.rows;
+  });
+  return async () => {
+    if (added.length === 0) return;
+    await withDatabase((client) =>
+      client.query(
+        `UPDATE deliveries SET excluded_partner_ids = array_remove(excluded_partner_ids, $2::uuid)
+          WHERE id = ANY ($1::uuid[])`,
+        [added.map((row) => row.id), added[0]!.partner],
+      ),
+    );
+  };
+}
+
+async function diegoGoesOnlineAndOffline(page: Page, context: BrowserContext) {
   await context.grantPermissions(['geolocation']);
   await context.setGeolocation({ ...ROUTE.R0, accuracy: 15 });
   await signInTo(page, PARTNERS.diego);
@@ -209,7 +265,7 @@ test('Diego goes online with his location, sees the idle screen, and goes offlin
     timeout: 20_000,
   });
   await expect(page.getByRole('banner').getByText('Online', { exact: true })).toBeVisible();
-  await expect(page.getByText('At the kitchen')).toBeVisible();
+  await expect(page.getByText('At the kitchen', { exact: true })).toBeVisible();
   // He rides two steps along route R: the distance follows each fix (P10.2).
   await context.setGeolocation({ ...ROUTE.R2, accuracy: 15 });
   await expect(page.getByText('0.5 km')).toBeVisible({ timeout: 15_000 });
@@ -231,7 +287,7 @@ test('Diego goes online with his location, sees the idle screen, and goes offlin
   await expect(banner("No connection. You're still online.")).toBeVisible({ timeout: 5_000 });
   await expect(page.getByRole('banner').getByText('Online', { exact: true })).toBeVisible();
   await context.setGeolocation({ ...ROUTE.R0, accuracy: 15 });
-  await expect(page.getByText('At the kitchen')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('At the kitchen', { exact: true })).toBeVisible({ timeout: 15_000 });
   await context.setOffline(false);
   await expect(banner('Back online. Location sent.')).toBeVisible({ timeout: 15_000 });
   await expect(banner("No connection. You're still online.")).toHaveCount(0);
@@ -252,7 +308,7 @@ test('Diego goes online with his location, sees the idle screen, and goes offlin
   await page.getByRole('button', { name: 'Go offline' }).click();
   await expect(page.getByRole('heading', { name: "You're offline" })).toBeVisible();
   await expect(page.getByRole('banner').getByText('Offline', { exact: true })).toBeVisible();
-});
+}
 
 test('the location explainer comes before the browser asks', async ({ page }, testInfo) => {
   test.skip(projectOf(testInfo) !== 'partner-360', "One project changes Grace's online state.");

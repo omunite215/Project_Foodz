@@ -170,24 +170,29 @@ async function fixtureOrder(tx: Tx, dishId: string, facts: OrderFacts): Promise<
     },
     select: { id: true, items: { select: { id: true, title: true } } },
   });
+  // Written already delivered: it never counts as his order in hand, so a courier who still holds
+  // another seed's order (an e2e run cut short mid-delivery) doesn't block the reseed, and that
+  // order is left for its own seed to put back.
   const delivery = await tx.delivery.create({
     data: {
       orderId: order.id,
-      status: 'PICKED_UP',
+      status: 'DELIVERED',
       partnerId: facts.courier,
+      endedPartnerId: facts.courier,
       partnerFeeCents: DELIVERY_FEE + tip,
       tipCents: tip,
       assignedAt: new Date(placedAt.getTime() + 5 * MINUTE),
+      atRestaurantAt: atKitchenAt,
       pickedUpAt,
+      deliveredAt: facts.deliveredAt,
+      endedAt: facts.deliveredAt,
+      handoverHow: 'code',
     },
     select: { id: true },
   });
-  // The ledger trigger writes the courier's entries at the delivered time (F9).
-  await tx.$executeRaw`
-    UPDATE deliveries SET status = 'DELIVERED', delivered_at = ${facts.deliveredAt}::timestamp(3),
-      ended_at = ${facts.deliveredAt}::timestamp(3), handover_how = 'code',
-      at_restaurant_at = ${atKitchenAt}::timestamp(3)
-    WHERE id = ${delivery.id}::uuid`;
+  // The courier's entries at the delivered time, as the ledger trigger writes them when a delivery
+  // ends (F9).
+  await tx.$executeRaw`SELECT app_write_delivery_entries(${delivery.id}::uuid)`;
   // F5's timeline for the order (A72.1): placed, the kitchen's steps, and the courier's pickup and
   // hand-over with the code.
   const method = facts.card ? 'card' : 'cash';

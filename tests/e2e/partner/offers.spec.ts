@@ -296,10 +296,12 @@ test('a courier takes an offer from support, picks up, and is taken off', async 
   await signIn(priya, ACCOUNTS.second, SAMPLE_PASSWORD);
   await open(priya, `/orders/${href?.split('/').at(-1) ?? ''}`);
   // F8 (S1): within 100 m of the kitchen, he's "at the kitchen picking up your order".
+  // On the page itself: the live region repeats the line for screen readers.
+  const shown = priya.locator('#main');
   await expect(
-    priya
+    shown
       .getByText(`It's packed. ${courier.first} is on the way to pick it up.`)
-      .or(priya.getByText(`${courier.first} is at the kitchen picking up your order.`)),
+      .or(shown.getByText(`${courier.first} is at the kitchen picking up your order.`)),
   ).toBeVisible();
   const block = priya.getByRole('region', { name: 'Your courier' });
   await expect(block.getByText(courier.first, { exact: true })).toBeVisible();
