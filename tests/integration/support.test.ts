@@ -974,7 +974,7 @@ describe('disputes, order help and couriers (M8, A75, A79)', () => {
     expect(decided?.serverError).toBeUndefined();
     expect(decided?.data).toMatchObject({
       status: 'UPHELD',
-      boardNotice: 'Report upheld. The courier is banned.',
+      boardNotice: 'Report upheld. Lena Fischer is banned.',
       ban: { state: 'ACTIVE' },
     });
     const row = await migrator.userBan.findUniqueOrThrow({

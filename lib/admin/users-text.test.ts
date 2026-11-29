@@ -14,6 +14,7 @@ import {
   instantToStoreTime,
   isCloseOnly,
   ordersCell,
+  plannedOrder,
   refusalText,
   roleOutcomeLines,
   storeTimeToInstant,
@@ -255,5 +256,32 @@ describe('history days (design 2.9)', () => {
       ['d2', ['a', 'b']],
       ['d1', ['c']],
     ]);
+  });
+});
+
+describe('what the ban did, in the planned order (review P2)', () => {
+  const line = (
+    id: string,
+    kind: Parameters<typeof plannedOrder>[0][number]['kind'],
+    words: string,
+  ) => ({
+    id,
+    kind,
+    state: 'done' as const,
+    words,
+    at: null,
+    link: null,
+  });
+  it('lists sessions, orders by number, courier lines, cases, ratings, then the email', () => {
+    const sorted = plannedOrder([
+      line('a', 'order-cancel', 'Order S1105 cancelled'),
+      line('b', 'email', 'Email sent'),
+      line('c', 'sessions', 'Signed out of 2 devices'),
+      line('d', 'order-finish', 'Order S1101 is finishing'),
+      line('e', 'ratings', '2 ratings set aside'),
+      line('f', 'courier-offline', 'Taken offline'),
+      line('g', 'order-finish', 'Order S1107 is finishing'),
+    ]);
+    expect(sorted.map((item) => item.id)).toEqual(['c', 'd', 'a', 'g', 'f', 'e', 'b']);
   });
 });

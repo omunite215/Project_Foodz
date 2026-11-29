@@ -19,7 +19,13 @@ import type { BanEffectLine, BanPanel as BanPanelData } from '@/server/modules/u
 import { BLOCKED_BUTTON_CLASS } from '@/components/forms/submit-button';
 import { Button } from '@/components/ui/button';
 import { announce } from '@/lib/announce';
-import { READ_ONLY_DEMO, UNDO_OVER, undoLeft, undoStripText } from '@/lib/admin/users-text';
+import {
+  plannedOrder,
+  READ_ONLY_DEMO,
+  UNDO_OVER,
+  undoLeft,
+  undoStripText,
+} from '@/lib/admin/users-text';
 import { caseHref, orderHref } from '@/lib/admin/users-url';
 import { useMotion } from '@/lib/motion';
 import { cn } from '@/lib/utils';
@@ -93,7 +99,7 @@ export function BanEffectsList({
                 <span className="flex-1 [overflow-wrap:anywhere]">{line}</span>
               </li>
             ))
-          : effects.map((effect) => (
+          : plannedOrder(effects).map((effect) => (
               <li
                 key={effect.id}
                 className="flex items-start gap-3 py-2.5 text-body-5 text-neutral-1"
@@ -335,7 +341,7 @@ export function BanPanel({
             </p>
           ))}
         </div>
-        {ban.backfilled ? null : (
+        {ban.backfilled || (!waiting && ban.effects.length === 0) ? null : (
           <BanEffectsList
             effects={ban.effects}
             waiting={waiting ? (ban.pending?.lines ?? []) : null}

@@ -387,8 +387,9 @@ const STATUS_WORDS: Record<string, string> = {
   READY: 'Ready',
 };
 
+/** "card $53.97", "cash $53.97", and a seeded card order "card $56.12 (sample)" (review P3). */
 const paidWords = (o: repo.OpenOrderRow) =>
-  `${o.isSample ? 'sample' : o.paymentMethod === 'CARD' ? 'card' : 'cash'} ${formatPrice(o.totalCents)}`;
+  `${o.paymentMethod === 'CARD' ? 'card' : 'cash'} ${formatPrice(o.totalCents)}${o.isSample ? ' (sample)' : ''}`;
 
 const refundableCents = (o: repo.OpenOrderRow) =>
   o.paymentMethod === 'CARD' && ['PAID', 'PARTIALLY_REFUNDED'].includes(o.paymentStatus)
@@ -463,9 +464,12 @@ export async function previewBan(
       choices: ['cancel', 'finish'],
       cancelWords: pickedUp
         ? `${courier ?? 'The courier'} will be asked to bring the food back to Foodz Kitchen. ${courier ?? 'The courier'} is paid as for any delivery cancelled after pickup.`
-        : refund > 0
-          ? `We'll cancel it and refund ${formatPrice(refund)} to ${label} in full.`
-          : "We'll cancel it. Nothing was charged.",
+        : order.isSample && order.paymentMethod === 'CARD'
+          ? // F5's line: a seeded card order has no card payment behind it.
+            "We'll cancel it. Sample order: there's no card payment to refund."
+          : refund > 0
+            ? `We'll cancel it and refund ${formatPrice(refund)} to ${label} in full.`
+            : "We'll cancel it. Nothing was charged.",
       finishWords: courier
         ? `The kitchen and ${courier} carry on. ${first} can't see the delivery code, so ${courier} will call Foodz Kitchen at the door and staff confirm the hand-over.`
         : `The kitchen carries on. ${first} can't see the delivery code, so the courier will call Foodz Kitchen at the door and staff confirm the hand-over.`,

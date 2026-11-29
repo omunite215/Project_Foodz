@@ -303,10 +303,12 @@ function StaffSection({ view, at }: { view: UserAccountView; at: string }) {
           <dt className="text-body-5 text-neutral-3">Role</dt>
           <dd className="mt-1 font-medium text-neutral-1">{staff.roleWords}</dd>
         </div>
-        <div>
-          <dt className="text-body-5 text-neutral-3">Two-factor</dt>
-          <dd className="mt-1 font-medium text-neutral-1">{staff.twoFactorWords}</dd>
-        </div>
+        {staff.twoFactorWords ? (
+          <div>
+            <dt className="text-body-5 text-neutral-3">Two-factor</dt>
+            <dd className="mt-1 font-medium text-neutral-1">{staff.twoFactorWords}</dd>
+          </div>
+        ) : null}
         <div>
           <dt className="text-body-5 text-neutral-3">Cases held</dt>
           <dd className="mt-1 font-medium text-neutral-1 tabular-nums">{staff.cases.length}</dd>

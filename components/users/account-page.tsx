@@ -152,9 +152,9 @@ function HeaderActions({
   const blockedReason = a.readOnly ? READ_ONLY_DEMO : offline ? "You're offline." : null;
   if (buttons.length === 0 && a.lines.length === 0) return null;
   return (
-    <div className="mt-4 xl:mt-0 xl:ml-auto xl:max-w-sm xl:shrink-0">
+    <div className="mt-4 xl:mt-0 xl:ml-auto xl:shrink-0">
       {buttons.length > 0 ? (
-        <div className="flex flex-col gap-2 md:flex-row md:flex-wrap xl:justify-end">
+        <div className="flex flex-col gap-2 md:flex-row md:flex-wrap xl:flex-nowrap xl:justify-end">
           {buttons.map((button) => (
             <Button
               key={button.kind}
@@ -247,12 +247,12 @@ function Header({
               <Mail className="size-3.5 shrink-0" aria-hidden />
               {h.email}
               {data.masked ? null : h.emailConfirmed ? (
-                <span className="inline-flex items-center gap-1">
+                <span className="inline-flex items-center gap-1 whitespace-nowrap">
                   <CircleCheck className="size-3.5 text-brand-strong" aria-hidden />
                   Confirmed
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1">
+                <span className="inline-flex items-center gap-1 whitespace-nowrap">
                   <MailQuestionMark className="size-3.5" aria-hidden />
                   Not confirmed
                 </span>
@@ -415,7 +415,8 @@ export function AccountPage({
 
   return (
     <AdminPage title="Users" titleAs="p">
-      <div className="mx-auto w-full max-w-[1200px] px-4 pb-12 lg:px-6">
+      {/* Review P6: below xl the header, panel, nav and Overview share one 760 px column. */}
+      <div className="mx-auto w-full max-w-[792px] px-4 pb-12 lg:px-6 xl:max-w-[1200px]">
         <div className="pt-6">
           <Button asChild variant="outline" size="touch" className="bg-white">
             <Link href={backHref}>

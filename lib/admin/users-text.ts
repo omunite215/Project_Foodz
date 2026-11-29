@@ -1,5 +1,6 @@
 import { plural } from '@/lib/format';
 import type {
+  BanEffectLine,
   HistoryEntry,
   RoleChoice,
   UserFlag,
@@ -402,3 +403,30 @@ export const isCloseOnly = (failure: { code: string; details?: Record<string, un
 
 /** A first name from a full name ("Mila Novak" → "Mila"). */
 export const firstNameOf = (name: string) => name.trim().split(/\s+/)[0] ?? name;
+
+// ------------------------------------------------------------------ what the ban did (2.4)
+
+/** The planned order (review P2): sessions, orders by number, courier, cases, ratings, email. */
+const EFFECT_RANK: Partial<Record<BanEffectLine['kind'], number>> = {
+  sessions: 0,
+  'order-cancel': 1,
+  'order-bring-back': 1,
+  'order-unpaid': 1,
+  'order-finish': 1,
+  'courier-offline': 2,
+  'offer-withdrawn': 3,
+  'delivery-released': 4,
+  'carried-now': 5,
+  'cases-released': 6,
+  ratings: 7,
+  email: 9,
+};
+
+export function plannedOrder(effects: readonly BanEffectLine[]): BanEffectLine[] {
+  const numberOf = (effect: BanEffectLine) => /Order (\S+)/.exec(effect.words)?.[1] ?? '';
+  return effects.toSorted(
+    (a, b) =>
+      (EFFECT_RANK[a.kind] ?? 8) - (EFFECT_RANK[b.kind] ?? 8) ||
+      numberOf(a).localeCompare(numberOf(b), 'en-US', { numeric: true }),
+  );
+}

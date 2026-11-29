@@ -1270,6 +1270,7 @@ export async function decideCourierReport(
     }
   };
   let banned: CaseActionResult['ban'];
+  let banNotice: string | null = null;
   if (banning && parsed.ban) {
     // F11's ban with its preview check and effects; upheld and banned together, or neither.
     const started = await banUser(
@@ -1295,6 +1296,8 @@ export async function decideCourierReport(
       version: started.version,
       undoUntil: started.undoUntil,
     };
+    // F11 3.3 (review P4): "Report upheld. Diego Alvarez is banned."
+    banNotice = `Report upheld. ${started.noticeWords}`;
     if (started.replayed) box.decided = { outcome: 'replayed' };
   } else if (parsed.decision === 'uphold' && parsed.action === 'suspend' && parsed.suspend) {
     const partnerId = row.report.partnerId;
@@ -1344,7 +1347,7 @@ export async function decideCourierReport(
     status: asStatus(latest?.status),
     replayed: false,
     boardNotice: banning
-      ? 'Report upheld. The courier is banned.'
+      ? (banNotice ?? 'Report upheld. The courier is banned.')
       : parsed.decision === 'uphold'
         ? 'Report upheld.'
         : 'Report dismissed.',

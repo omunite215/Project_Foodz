@@ -183,7 +183,10 @@ function rowOf(
     flags: row.masked
       ? null
       : (flags.get(row.id) ?? [])
-          .concat(staff && !row.twoFactorEnabled ? (['no-two-factor'] as UserFlag[]) : [])
+          // Review P9: the demo admin signs in without a code by design; never "No two-factor".
+          .concat(
+            staff && !row.twoFactorEnabled && !row.isDemo ? (['no-two-factor'] as UserFlag[]) : [],
+          )
           .map((kind) => ({ kind, words: FLAG_WORDS[kind] })),
     match: matchLine,
     demo: row.isDemo,
@@ -581,7 +584,7 @@ export async function getUserAccount(
           sentence: `${FLAG_WORDS[hit.kind]}.`,
           links: [],
         })),
-        ...(staff && !row.twoFactorEnabled
+        ...(staff && !row.twoFactorEnabled && !row.isDemo
           ? [
               {
                 kind: 'no-two-factor' as const,
@@ -709,7 +712,7 @@ export async function getUserAccount(
       devicesToday: devices,
       devicesWords:
         devices === 0 ? 'Not signed in anywhere' : `${plural(devices, 'device')} active today`,
-      twoFactor: staff ? row.twoFactorEnabled : null,
+      twoFactor: staff && !row.isDemo ? row.twoFactorEnabled : null,
     },
     ban: await banPanel(actor, target, now, timeZone),
     overview: {
@@ -742,9 +745,11 @@ export async function getUserAccount(
         ? {
             roleWords: banned ? `${ROLE_NAME[role]} (kept during the ban)` : ROLE_NAME[role],
             roleKept: banned,
-            twoFactorWords: row.twoFactorEnabled
-              ? 'On'
-              : "Off: staff tools stay closed until it's set up",
+            twoFactorWords: row.isDemo
+              ? ''
+              : row.twoFactorEnabled
+                ? 'On'
+                : "Off: staff tools stay closed until it's set up",
             cases: loaded.counts.casesHeld,
           }
         : null,
