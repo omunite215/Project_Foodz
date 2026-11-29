@@ -396,10 +396,10 @@ function CodesStep({
           {error}
         </p>
       ) : null}
+      {/* Acceptance N2: never a greyed-out button with no reason; pressing it early says why. */}
       <Button
         type="button"
         size="touch"
-        aria-disabled={!saved || undefined}
         onClick={() => {
           if (!saved) {
             setError("Tick the box once you've saved your codes.");

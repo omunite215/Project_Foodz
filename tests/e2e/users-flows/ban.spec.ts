@@ -226,9 +226,12 @@ test('Priya turns two-factor sign-in on, saves her codes, and turns it off', asy
   await expect(card.getByRole('button', { name: 'Copy backup codes' })).toBeVisible();
   await expect(card.getByRole('button', { name: 'Download backup codes' })).toBeVisible();
   await expectAccessibleBothThemes(page);
-  // Blocked until ticked: it stays focusable and says why when pressed (aria-disabled).
-  await card.getByRole('button', { name: 'Done' }).click({ force: true });
+  // Acceptance N2: "Done" isn't greyed out with no reason; pressed early, it says why.
+  const done = card.getByRole('button', { name: 'Done' });
+  await expect(done).not.toHaveAttribute('aria-disabled');
+  await done.click();
   await expect(card.getByText("Tick the box once you've saved your codes.")).toBeVisible();
+  await expect(card.getByLabel("I've saved my backup codes")).toBeFocused();
   await card.getByLabel("I've saved my backup codes").check();
   await card.getByRole('button', { name: 'Done' }).click();
   await expect(

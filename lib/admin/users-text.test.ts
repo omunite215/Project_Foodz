@@ -13,6 +13,7 @@ import {
   historyDays,
   instantToStoreTime,
   isCloseOnly,
+  keepNumberWithUnit,
   ordersCell,
   plannedOrder,
   refusalText,
@@ -285,5 +286,18 @@ describe('what the ban did, in the planned order (review P2)', () => {
       line('g', 'order-finish', 'Order S1107 is finishing'),
     ]);
     expect(sorted.map((item) => item.id)).toEqual(['c', 'd', 'a', 'g', 'f', 'e', 'b']);
+  });
+});
+
+describe('a status keeps its number with its unit (acceptance N1)', () => {
+  it('joins "1 h", "12 min" and "3 days" with a non-breaking space', () => {
+    expect(keepNumberWithUnit('Banned · ends in 1 h')).toBe('Banned · ends in 1 h');
+    expect(keepNumberWithUnit('Banned · ends in 12 min')).toBe('Banned · ends in 12 min');
+    expect(keepNumberWithUnit('Banned · ends in 3 days')).toBe('Banned · ends in 3 days');
+  });
+
+  it('leaves other spaces alone', () => {
+    expect(keepNumberWithUnit('Ban starts after order 1073')).toBe('Ban starts after order 1073');
+    expect(keepNumberWithUnit('Email not confirmed')).toBe('Email not confirmed');
   });
 });

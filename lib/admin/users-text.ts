@@ -431,3 +431,9 @@ export function plannedOrder(effects: readonly BanEffectLine[]): BanEffectLine[]
       orderNumberOf(a).localeCompare(orderNumberOf(b), 'en-US', { numeric: true }),
   );
 }
+
+const NUMBER_THEN_UNIT = /(\d) (?=(?:min|h|days?)\b)/g;
+
+/** "Banned · ends in 1 h": the number and its unit never break apart (acceptance N1). */
+export const keepNumberWithUnit = (text: string): string =>
+  text.replaceAll(NUMBER_THEN_UNIT, '$1\u00A0');

@@ -17,7 +17,7 @@ import {
   UserRound,
 } from 'lucide-react';
 import type { RoleKind, StatusKind, UserFlag } from '@/server/modules/users/schema';
-import { flagsCountText, flagsSrText } from '@/lib/admin/users-text';
+import { flagsCountText, flagsSrText, keepNumberWithUnit } from '@/lib/admin/users-text';
 import { cn } from '@/lib/utils';
 
 /*
@@ -90,11 +90,11 @@ export function AccountStatusChip({
       <Icon className={cn('size-3.5 shrink-0', status.mark)} aria-hidden />
       {spoken && spoken !== words ? (
         <>
-          <span aria-hidden>{words}</span>
+          <span aria-hidden>{keepNumberWithUnit(words)}</span>
           <span className="sr-only">{spoken}</span>
         </>
       ) : (
-        words
+        keepNumberWithUnit(words)
       )}
     </span>
   );
