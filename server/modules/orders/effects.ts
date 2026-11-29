@@ -6,7 +6,7 @@ import {
   orderPaymentStarted,
   orderRefundRequested,
 } from '@/server/jobs/client';
-import { orderDelivered } from '@/server/jobs/earnings-events';
+import { orderDelivered, orderDeliveredId } from '@/server/jobs/earnings-events';
 import { logger } from '@/server/logger';
 import { notify } from '@/server/modules/notifications/service';
 import { keepSavedCard } from '@/server/modules/payments/service';
@@ -18,7 +18,7 @@ import type { OrderStatus } from '@/server/db/enums';
 import { type OrderEmailKind, orderNotice, renderOrderEmail } from './emails';
 import { publishOrderChange } from './live';
 import { claimOrderNotice, orderNoticeMeta, sendOrderNotice } from './notices';
-import { findOrderEmailRecipient } from './repo';
+import { findOrderDeliveredAt, findOrderEmailRecipient } from './repo';
 import { loadOrderViewAsSystem } from './views';
 
 /*
@@ -141,11 +141,17 @@ async function runEffect(effect: OrderEffect) {
       await sendOrderNotice(effect.orderId, effect.step);
       // F9 (V6): every delivered path passes here once; the rating reminder starts its wait.
       if (effect.step === 'delivered') {
-        const at = new Date().toISOString();
+        // Keyed by the delivery, not the order alone (V6.1): see `orderDelivered`.
+        const now = new Date();
+        const deliveredAt = (await deliveredAtOf(effect.orderId)) ?? now;
         await inngest.send(
           orderDelivered.create(
-            { orderId: effect.orderId, deliveredAt: at, at },
-            { id: `order-delivered-${effect.orderId}` },
+            {
+              orderId: effect.orderId,
+              deliveredAt: deliveredAt.toISOString(),
+              at: now.toISOString(),
+            },
+            { id: orderDeliveredId(effect.orderId, deliveredAt) },
           ),
         );
       }
@@ -153,6 +159,11 @@ async function runEffect(effect: OrderEffect) {
     default:
       return;
   }
+}
+
+/** The order's own delivered time, for the reminder's key and its 60 minutes. */
+async function deliveredAtOf(orderId: string): Promise<Date | null> {
+  return runAsSystem('delivered at', (ctx) => findOrderDeliveredAt(ctx, orderId));
 }
 
 /** One after another, in the order given. */

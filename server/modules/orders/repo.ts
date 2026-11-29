@@ -629,6 +629,15 @@ export async function isDemoRunOrder(ctx: DbContext, orderId: string): Promise<b
   return rows[0]?.hit === true;
 }
 
+/** F9 (V6.1): when the order was delivered, which keys its rating reminder. */
+export async function findOrderDeliveredAt(ctx: DbContext, orderId: string): Promise<Date | null> {
+  const row = await db(ctx).order.findUnique({
+    where: { id: orderId },
+    select: { deliveredAt: true },
+  });
+  return row?.deliveredAt ?? null;
+}
+
 export function findOrderChange(ctx: DbContext, orderId: string) {
   return db(ctx).order.findUnique({
     where: { id: orderId },
