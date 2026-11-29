@@ -20,6 +20,9 @@ import { ACCOUNTS } from '../account/support';
  */
 
 const LIMITS = ['help.request', 'help.message', 'report.courier', 'upload.support-photo'];
+/** Luis's report limits too: earlier rounds on the same day would use them up (10 a day). */
+const COURIER = 'luis.partner@foodz.example';
+const COURIER_LIMITS = ['partner.report', 'partner.problem', 'upload.support-photo'];
 /** The seed's own cases (prisma/seeding/support.ts `CASE_NUMBERS`). */
 const CASE_NUMBERS = [501, 502, 503, 504, 505, 506, 507, 510, 511, 520, 521];
 
@@ -31,12 +34,18 @@ test('the support fixtures are in place', async () => {
   });
   await client.connect();
   let userId: string | undefined;
+  let courierId: string | undefined;
   try {
     const found = await client.query<{ id: string }>(
       'SELECT id::text AS id FROM users WHERE email = $1',
       [ACCOUNTS.second],
     );
     userId = found.rows[0]?.id;
+    const courier = await client.query<{ id: string }>(
+      'SELECT id::text AS id FROM users WHERE email = $1',
+      [COURIER],
+    );
+    courierId = courier.rows[0]?.id;
     await client.query(
       `UPDATE support_cases SET urgent = false
         WHERE urgent AND status IN ('SENT', 'IN_REVIEW') AND number <> ALL($1::bigint[])`,
@@ -51,6 +60,9 @@ test('the support fixtures are in place', async () => {
   try {
     await redis.connect();
     await redis.del(...LIMITS.map((policy) => `rl:${policy}:user:${userId}`));
+    if (courierId) {
+      await redis.del(...COURIER_LIMITS.map((policy) => `rl:${policy}:user:${courierId}`));
+    }
   } finally {
     redis.disconnect();
   }

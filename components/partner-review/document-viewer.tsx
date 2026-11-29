@@ -233,17 +233,18 @@ function ViewerContent({
         titleRef.current?.focus();
       }}
       className={cn(
-        'flex flex-col gap-0 overflow-hidden bg-white p-0 ring-0',
+        // Semantic tokens: the chrome follows dark mode with its buttons (acceptance F4).
+        'flex flex-col gap-0 overflow-hidden bg-card p-0 text-foreground ring-0',
         'max-md:inset-0 max-md:top-0 max-md:left-0 max-md:h-dvh max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none',
         'md:h-[calc(100dvh-2rem)] md:w-[calc(100%-2rem)] md:max-w-6xl md:rounded-2xl',
         'duration-200 motion-reduce:duration-120 motion-reduce:data-open:zoom-in-100 motion-reduce:data-closed:zoom-out-100',
       )}
     >
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-neutral-6 bg-white px-4">
+      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border bg-card px-4">
         <DialogTitle
           ref={titleRef}
           tabIndex={-1}
-          className="min-w-0 flex-1 truncate text-body-3 font-semibold text-neutral-1 outline-none"
+          className="min-w-0 flex-1 truncate text-body-3 font-semibold text-strong outline-none"
         >
           {title}
         </DialogTitle>
@@ -353,7 +354,7 @@ function ViewerContent({
           </div>
         ) : null}
       </div>
-      <div className="flex shrink-0 flex-wrap items-center justify-center gap-2 border-t border-neutral-6 bg-white px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <div className="flex shrink-0 flex-wrap items-center justify-center gap-2 border-t border-border bg-card px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         {gallery ? (
           <Button
             type="button"
@@ -381,7 +382,7 @@ function ViewerContent({
         >
           <Minus className="size-5" aria-hidden />
         </Button>
-        <span className="w-16 text-center text-body-4 font-medium text-neutral-1 tabular-nums">
+        <span className="w-16 text-center text-body-4 font-medium text-strong tabular-nums">
           {zoomText(zoom)}
         </span>
         <Button
@@ -397,7 +398,7 @@ function ViewerContent({
         >
           <Plus className="size-5" aria-hidden />
         </Button>
-        <span aria-hidden className="mx-1 h-8 w-px bg-neutral-6" />
+        <span aria-hidden className="mx-1 h-8 w-px bg-border" />
         <Button type="button" variant="outline" size="kitchen" onClick={rotate}>
           <RotateCw className="size-5" aria-hidden />
           Rotate

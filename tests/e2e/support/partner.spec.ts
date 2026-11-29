@@ -1,4 +1,5 @@
-import { expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { expect, type Page } from '@playwright/test';
 import { PARTNERS, signInTo, test } from '../partner/support';
 import { expectNoSidewaysScroll } from '../account/support';
 import { expectAccessibleBothThemes } from './support';
@@ -10,6 +11,8 @@ import { expectAccessibleBothThemes } from './support';
  */
 
 const LUIS = 'luis.partner@foodz.example';
+/** A real image from the app's own files, for the photo check to accept and re-encode. */
+const PNG = readFileSync('public/partner/icons/icon-192.png');
 
 test('Luis finds his report from Profile, with its status in words', async ({ page }) => {
   await signInTo(page, LUIS, '/partner/profile');
@@ -45,4 +48,49 @@ test("Riley's reports are practice rows, marked as such", async ({ page }) => {
   await expectAccessibleBothThemes(page);
   await page.goto('/partner/profile/notices');
   await expect(page.getByText("Practice data. This isn't a real notice.")).toBeVisible();
+});
+
+/** Opens "See your photo", waiting while the photo check finishes. */
+async function openPhoto(page: Page) {
+  const see = page.getByRole('button', { name: 'See your photo' }).first();
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    await see.click();
+    const opened = await page
+      .getByRole('dialog')
+      .waitFor({ timeout: 3_000 })
+      .then(() => true)
+      .catch(() => false);
+    if (opened) return see;
+  }
+  throw new Error('The photo never opened.');
+}
+
+test('his report photo opens in a viewer that follows dark mode, and focus comes back (P71.2, P71.3)', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'support-375', 'Files a report with a photo: once, at 375.');
+  await signInTo(page, LUIS, '/partner/earnings');
+  // Delivered by Luis half an hour ago, so in Today's list.
+  await page
+    .getByRole('button', { name: /Order S3001/ })
+    .first()
+    .click();
+  await page.getByRole('button', { name: 'Report a problem with this delivery' }).click();
+  await page.getByRole('button', { name: 'Food or packaging was damaged' }).click();
+  await page
+    .getByLabel(/^Add photos, /)
+    .setInputFiles({ name: 'bag.png', mimeType: 'image/png', buffer: PNG });
+  await expect(page.getByRole('img', { name: 'Your photo 1' })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(
+    page.getByRole('button', { name: 'Report a problem with this delivery' }),
+  ).toBeVisible({ timeout: 15_000 });
+
+  await page.goto('/partner/profile/reports');
+  const see = await openPhoto(page);
+  // The viewer's chrome follows the theme: clean in light and in dark (F4).
+  await expectAccessibleBothThemes(page);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(see).toBeFocused();
 });

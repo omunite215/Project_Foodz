@@ -15,7 +15,7 @@ import {
   Megaphone,
 } from 'lucide-react';
 import Link from 'next/link';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { PartnerState } from '@/server/modules/partners/schema';
 import type {
   PartnerNoticeRow,
@@ -147,6 +147,7 @@ function ReportPhotos({ reportId, count }: { reportId: string; count: number }) 
   const [index, setIndex] = useState<number | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const open = async () => {
     if (opening) return;
     setOpening(true);
@@ -169,6 +170,7 @@ function ReportPhotos({ reportId, count }: { reportId: string; count: number }) 
   return (
     <div className="mt-2">
       <Button
+        ref={trigger}
         type="button"
         variant="outline"
         size="kitchen"
@@ -193,7 +195,11 @@ function ReportPhotos({ reportId, count }: { reportId: string; count: number }) 
             const fresh = detail?.photos.find((photo) => photo.uploadId === current.uploadId);
             return fresh?.url ? { url: fresh.url, expiresAt: fresh.expiresAt } : null;
           }}
-          onClose={() => setIndex(null)}
+          onClose={() => {
+            setIndex(null);
+            // The viewer leaves the page with its state, so focus goes back by hand (F5).
+            requestAnimationFrame(() => trigger.current?.focus());
+          }}
           gallery={
             ready.length > 1
               ? {
