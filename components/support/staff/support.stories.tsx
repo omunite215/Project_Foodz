@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
+import { expect, within } from 'storybook/test';
 import type { RefundDialogOpening } from '@/server/modules/support/schema';
 import { AdminShell } from '@/components/admin/admin-shell';
 import type { StaffShellValue } from '@/components/admin/staff-shell-context';
@@ -198,6 +199,64 @@ export const CourierUrgentCase: Story = {
       <CasePage initial={COURIER_CASE} />
     </Frame>
   ),
+};
+
+/** F11 (A95.1): case 501 went back to the queue when Noor lost staff access. */
+export const CaseReleasedWhenHolderLostAccess: Story = {
+  render: () => (
+    <Frame>
+      <CasePage
+        initial={{
+          ...REFUND_CASE,
+          history: [
+            ...REFUND_CASE.history,
+            {
+              at: '2026-11-21T01:05:00.000Z',
+              type: 'released',
+              byName: null,
+              by: 'system',
+              words: 'Released: Noor Rahman can no longer use staff tools',
+            },
+          ],
+        }}
+      />
+    </Frame>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByText('Released: Noor Rahman can no longer use staff tools'),
+    ).toBeInTheDocument();
+  },
+};
+
+/** F11 (A92.1): a report upheld with a ban reads "Upheld · banned" in the header. */
+export const ReportUpheldAndBanned: Story = {
+  render: () => (
+    <Frame>
+      <CasePage
+        initial={{
+          ...COURIER_CASE,
+          status: 'UPHELD',
+          actions: { ...COURIER_CASE.actions, closeReport: false, addPay: false },
+          history: [
+            ...COURIER_CASE.history,
+            {
+              at: '2026-11-21T01:10:00.000Z',
+              type: 'banned',
+              byName: 'Morgan Diaz',
+              by: 'staff',
+              words: 'Upheld · banned',
+            },
+          ],
+        }}
+      />
+    </Frame>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getAllByText('Upheld · banned').length).toBeGreaterThan(0);
+  },
 };
 
 export const MaskedCase: Story = {

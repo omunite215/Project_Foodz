@@ -38,6 +38,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { callAction } from '@/lib/action-result';
+import { caseStatusChipText } from '@/lib/admin/case-history';
 import {
   caseTitle,
   firstName,
@@ -55,6 +56,7 @@ import { useOnline } from '@/lib/use-online';
 import { cn } from '@/lib/utils';
 import { type CasePageView, type FullCaseView, isFullCase } from '../case-types';
 import { type CaseDialogKind, CaseDialogs } from '../dialogs/case-dialogs';
+import { CaseHistory } from './case-history';
 import { DueBlock } from '../queue/due-block';
 import {
   CARD,
@@ -364,6 +366,8 @@ function FullCase({ view, refetch }: { view: FullCaseView; refetch: () => Promis
             <p className="mt-2 text-body-5 text-neutral-3">Nothing recorded on this order yet.</p>
           </>
         )}
+        {/* F11 (A95.1): the case's own lines, such as a release when its holder lost access. */}
+        <CaseHistory history={view.history} now={now} timeZone={timeZone} />
       </div>
       {view.feedback ? (
         <section className={CARD} aria-label="Customer feedback">
@@ -411,7 +415,8 @@ function FullCase({ view, refetch }: { view: FullCaseView; refetch: () => Promis
               'bg-neutral-7 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
             )}
           >
-            {STATUS_CHIPS[view.status]}
+            {/* F11 A92.1: a report upheld with a ban reads "Upheld · banned". */}
+            {caseStatusChipText(view.status, view.history)}
           </span>
           {refund && view.money.paidWith === 'card' ? (
             <span className={cn(CHIP, refund.state === 'failed' ? 'bg-tag-4-bg' : 'bg-neutral-7')}>
