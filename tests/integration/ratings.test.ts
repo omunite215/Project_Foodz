@@ -10,6 +10,7 @@ import {
   approvedPartner,
   customerAccount,
   quietDispatch,
+  readyOrder,
   type TestPartner,
 } from './support/dispatch';
 import { type StaffMember, staffMember } from './support/staff';
@@ -698,5 +699,54 @@ describe('the earnings fixtures (E11, story fixtures)', () => {
         FROM partner_ledger_days WHERE partner_id = ${people.luis}::uuid AND day BETWEEN '2026-11-16' AND '2026-11-22'`,
     );
     expect(week[0]).toEqual({ deliveries: 17, pay: 8_388, tips: 3_450 });
+  }, 120_000);
+
+  it('run again while one of the couriers still holds another order, and leave that order alone', async () => {
+    const people = {
+      luis: (await approvedPartner(migrator, 'Luis Holding')).partnerId,
+      diego: (await approvedPartner(migrator, 'Diego Holding')).partnerId,
+      grace: (await approvedPartner(migrator, 'Grace Holding')).partnerId,
+      morgan: morgan.userId,
+      admin: demoAdmin.userId,
+    };
+    const at = new Date('2026-11-21T00:46:00Z');
+    // A partner e2e run that stopped mid-delivery: Luis still holds a board order.
+    const customer = await customerAccount(migrator, 'Owen Price');
+    const order = await readyOrder(migrator, customer.userId);
+    const held = await migrator.delivery.create({
+      data: {
+        orderId: order.id,
+        status: 'PICKED_UP',
+        partnerId: people.luis,
+        assignedAt: new Date(Date.now() - 20 * 60_000),
+        pickedUpAt: new Date(Date.now() - 5 * 60_000),
+      },
+      select: { id: true },
+    });
+    try {
+      await migrator.$transaction((tx) => resetEarningsFixtures(tx, people, at), {
+        timeout: 120_000,
+      });
+      // That order belongs to the board or the partner suite, which put it back themselves.
+      expect(
+        await migrator.delivery.findUniqueOrThrow({
+          where: { id: held.id },
+          select: { status: true, partnerId: true, endedAt: true },
+        }),
+      ).toEqual({ status: 'PICKED_UP', partnerId: people.luis, endedAt: null });
+      // His figures are the story's, as when he holds nothing.
+      const ledger = await migrator.partnerLedger.findUniqueOrThrow({
+        where: { partnerId: people.luis },
+      });
+      expect(Number(ledger.balanceCents)).toBe(11_838);
+      const ended = await migrator.$queryRaw<{ notByHolder: number }[]>`
+        SELECT count(*)::int AS "notByHolder" FROM deliveries d JOIN orders o ON o.id = d.order_id
+        WHERE o.number LIKE 'S2%' AND d.partner_id = ANY (${[people.luis, people.diego, people.grace]}::uuid[])
+          AND (d.status <> 'DELIVERED' OR d.ended_partner_id IS DISTINCT FROM d.partner_id)`;
+      expect(ended[0]!.notByHolder).toBe(0);
+    } finally {
+      await migrator.delivery.delete({ where: { id: held.id } });
+      await migrator.order.delete({ where: { id: order.id } });
+    }
   }, 120_000);
 });

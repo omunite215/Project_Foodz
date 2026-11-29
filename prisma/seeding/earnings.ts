@@ -291,23 +291,27 @@ export async function resetEarningsFixtures(
           },
         },
       });
+      // Written already delivered: it never counts as his order in hand, so a courier who still
+      // holds another seed's order (an e2e run cut short mid-delivery) doesn't block the reseed,
+      // and that order is left for its own seed to put back.
       const delivery = await tx.delivery.create({
         data: {
           orderId,
-          status: 'PICKED_UP',
+          status: 'DELIVERED',
           partnerId: partners[plan.partner],
+          endedPartnerId: partners[plan.partner],
           partnerFeeCents: piece.feeCents + piece.tipCents,
           tipCents: piece.tipCents,
           assignedAt: new Date(deliveredAt.getTime() - 16 * MINUTE_MS),
           pickedUpAt: new Date(deliveredAt.getTime() - 10 * MINUTE_MS),
+          deliveredAt,
+          endedAt: deliveredAt,
+          handoverHow: 'code',
         },
         select: { id: true },
       });
-      // The ledger trigger writes the entries at the delivered time.
-      await tx.$executeRaw`
-        UPDATE deliveries SET status = 'DELIVERED', delivered_at = ${deliveredAt}::timestamp(3),
-          ended_at = ${deliveredAt}::timestamp(3), handover_how = 'code'
-        WHERE id = ${delivery.id}::uuid`;
+      // The entries at the delivered time, as the ledger trigger writes them when a delivery ends.
+      await tx.$executeRaw`SELECT app_write_delivery_entries(${delivery.id}::uuid)`;
       written += 1;
     }
   }
