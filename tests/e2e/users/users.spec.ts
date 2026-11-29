@@ -1,4 +1,4 @@
-import type { TestInfo } from '@playwright/test';
+import type { Page, TestInfo } from '@playwright/test';
 import {
   ACCOUNTS,
   ADMIN_EMAIL,
@@ -21,6 +21,31 @@ import { expectAccessibleBothThemes } from '../support/support';
 
 const phone = (testInfo: TestInfo) => testInfo.project.name === 'users-375';
 
+/** Review S1: role and status chips stay inside their cells (a long status wraps). */
+async function expectChipsInCells(page: Page) {
+  const spilled = await page
+    .locator('table')
+    .first()
+    .evaluate((table) => {
+      const heads = [...table.querySelectorAll('thead th')].map((th) => th.textContent?.trim());
+      const bad: string[] = [];
+      for (const column of ['Role', 'Status'].map((name) => heads.indexOf(name))) {
+        for (const row of table.querySelectorAll('tbody tr')) {
+          const cell = row.children[column];
+          const chip = cell?.querySelector('span');
+          if (!cell || !chip) continue;
+          const box = chip.getBoundingClientRect();
+          const room = cell.getBoundingClientRect();
+          if (box.right > room.right + 0.5 || chip.scrollWidth > chip.clientWidth + 1) {
+            bad.push(chip.textContent ?? '');
+          }
+        }
+      }
+      return bad;
+    });
+  expect(spilled).toEqual([]);
+}
+
 test('Morgan finds an account by phone, reads the flags and the tabs, all in the address', async ({
   page,
 }, testInfo) => {
@@ -36,6 +61,7 @@ test('Morgan finds an account by phone, reads the flags and the tabs, all in the
     await expect(page.getByRole('link', { name: /^Staff, / })).toHaveCount(0);
   }
   await expectNoSidewaysScroll(page);
+  if (!phone(testInfo)) await expectChipsInCells(page);
   await expectAccessibleBothThemes(page);
 
   // A86.4: a phone number finds Ezra, and the row says what matched.
@@ -87,9 +113,10 @@ test('Morgan finds an account by phone, reads the flags and the tabs, all in the
   await expect(page.getByRole('heading', { name: 'Account history' })).toBeVisible();
 });
 
-test('the banned tab, a backfilled ban and the ban panel', async ({ page }) => {
+test('the banned tab, a backfilled ban and the ban panel', async ({ page }, testInfo) => {
   await signInStaff(page, STAFF.support, '/admin/users?tab=banned');
   await expect(page.getByText('Sam Rivera').filter({ visible: true }).first()).toBeVisible();
+  if (!phone(testInfo)) await expectChipsInCells(page);
   await page.getByRole('link', { name: 'Sam Rivera' }).filter({ visible: true }).first().click();
   await expect(page).toHaveTitle('Customer account | Foodz Admin');
   await expect(page.getByRole('heading', { level: 2, name: 'Banned' })).toBeVisible();
@@ -97,6 +124,20 @@ test('the banned tab, a backfilled ban and the ban panel', async ({ page }) => {
   // SUPPORT can't lift (A93.3); the panel says so.
   await expect(page.getByRole('button', { name: 'Lift ban' })).toHaveCount(0);
   await expect(page.getByText('Only an admin can lift a ban.')).toBeVisible();
+  await expectAccessibleBothThemes(page);
+  if (testInfo.project.name !== 'users-1440') return;
+
+  // Review S8: a partner's overview has the Rating tile and the reports about and from him.
+  await open(page, '/admin/users?q=approved.partner');
+  await page.getByRole('link', { name: 'Diego Alvarez' }).filter({ visible: true }).first().click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Diego Alvarez' })).toBeVisible();
+  const shown = (text: string | RegExp) => page.getByText(text).filter({ visible: true }).first();
+  await expect(shown(/^Rating$/)).toBeVisible();
+  await expect(shown(/^About Diego: \d+ upheld reports? in 30 days$/)).toBeVisible();
+  await expect(shown(/^From Diego: \d+$/)).toBeVisible();
+  await expect(
+    page.getByRole('link', { name: 'See all reports' }).filter({ visible: true }).first(),
+  ).toHaveAttribute('href', /^\/admin\/partners\/[0-9a-f-]{36}\?view=reports$/);
   await expectAccessibleBothThemes(page);
 });
 
@@ -183,6 +224,30 @@ test('Sam signs in and reads the ban screen, never the word "ban"', async ({ pag
   await page.getByRole('button', { name: 'Sign in with another account' }).click();
   await expect(page.getByLabel('Email')).toHaveValue('');
   await expect(page.getByLabel('Email')).toBeFocused();
+});
+
+test("Nora's partner ban screen keeps Tab inside it, never on the page behind", async ({
+  page,
+}, testInfo) => {
+  // Review S5: one sign-in, on the phone the partner app is built for.
+  test.skip(!phone(testInfo), 'The partner app: 375.');
+  await open(page, `/sign-in?callbackUrl=${encodeURIComponent('/partner')}`);
+  await page.getByLabel('Email').fill('banned.partner@foodz.example');
+  await page.getByLabel('Password', { exact: true }).fill(SAMPLE_PASSWORD);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.locator('[data-partner-ban-screen]')).toBeVisible();
+  await expect(page).toHaveTitle('Your account is suspended | Foodz Partner');
+  for (let press = 0; press < 10; press += 1) {
+    await page.keyboard.press('Tab');
+    const inside = await page.evaluate(() => {
+      const active = document.activeElement;
+      return (
+        !active || active === document.body || Boolean(active.closest('[data-partner-ban-screen]'))
+      );
+    });
+    expect(inside, `Tab ${press + 1} stays on the ban screen`).toBe(true);
+  }
+  await expectAccessibleBothThemes(page);
 });
 
 test('a wrong password on a suspended account reads like any wrong password', async ({
