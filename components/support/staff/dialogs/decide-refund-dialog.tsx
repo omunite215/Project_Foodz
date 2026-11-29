@@ -36,9 +36,11 @@ import {
   halfCentsOf,
   type LineChoice,
   limitWords,
+  overCapWords,
   parseAmount,
   previewTotal,
   textProblem,
+  withCapLine,
 } from '@/lib/admin/dialog-text';
 import { firstName, shortPerson } from '@/lib/admin/support-text';
 import { formatPrice } from '@/lib/format';
@@ -403,7 +405,7 @@ function DecideForm({
     } else if (failure.code === 'LIMIT_SUPPORT_REFUND') {
       setAlert({
         variant: 'info',
-        text: 'Approvals over $100.00 need an admin.',
+        text: overCapWords(opening.capCents ?? 10_000),
         closeOnly: false,
       });
     } else if (failure.code === 'INVALID_INPUT') {
@@ -468,7 +470,7 @@ function DecideForm({
             opening.route === 'demo' ? 'credit' : opening.route,
             creditInstead,
           );
-  const outcomeLines = nothingOwed
+  const baseLines = nothingOwed
     ? [`${first} will see: We looked into it · You don't owe anything for this order.`]
     : rejecting
       ? [
@@ -488,6 +490,8 @@ function DecideForm({
             'A decision can’t be changed. A further refund is a new refund from the order.',
           ]
         : ['Choose an amount for each dish to see the outcome.'];
+  // A73.6: over SUPPORT's cap the dialog says so first; the button asks an admin.
+  const outcomeLines = withCapLine(baseLines, opening.capCents, overCap);
 
   return (
     <ActionDialog
@@ -500,7 +504,7 @@ function DecideForm({
       pendingLabel={rejecting ? 'Rejecting…' : nothingOwed ? 'Closing…' : 'Approving…'}
       danger={rejecting}
       blocked={Boolean(blockedReason) && !overCap}
-      blockedReason={overCap ? 'Approvals over $100.00 need an admin.' : blockedReason}
+      blockedReason={overCap ? null : blockedReason}
       closeOnly={alert?.closeOnly}
       formRef={formRef}
       onClose={onClose}
@@ -857,7 +861,10 @@ function DecideForm({
       <div className="mt-4">
         <OutcomeBox lines={outcomeLines} />
       </div>
-      {!rejecting && !nothingOwed ? <div className="mt-4">{stepUp.field(MONEY_HINT)}</div> : null}
+      {/* No code step for an approval SUPPORT can't make (A73.6). */}
+      {!rejecting && !nothingOwed && !overCap ? (
+        <div className="mt-4">{stepUp.field(MONEY_HINT)}</div>
+      ) : null}
     </ActionDialog>
   );
 }

@@ -60,6 +60,17 @@ export function decideActionLabel(
   return `Approve ${formatPrice(total)} as credit`;
 }
 
+/** A73.6: SUPPORT's cap, said in the dialog as soon as the total passes it. */
+export const overCapWords = (capCents: number) =>
+  `Approvals over ${formatPrice(capCents)} need an admin.`;
+
+/**
+ * The decide dialog's outcome lines over SUPPORT's cap (A73.6): why the button asks an admin,
+ * first, then what the admin's approval would do.
+ */
+export const withCapLine = (lines: readonly string[], capCents: number | null, overCap: boolean) =>
+  overCap && capCents !== null ? [overCapWords(capCents), ...lines] : [...lines];
+
 /** "Partly approved · $25.67 of $37.43" or "Approved · $37.43" (what the customer will see). */
 export function customerSeesWords(total: number, asked: number, message: string): string {
   const head =

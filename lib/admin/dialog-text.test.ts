@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   choiceCents,
   customerSeesWords,
+  overCapWords,
+  withCapLine,
   decideActionLabel,
   halfCentsOf,
   limitWords,
@@ -61,5 +63,19 @@ describe('the decide dialog arithmetic (design 3.15, F9 D27)', () => {
     expect(limitWords('LIMIT_REACHED', 'x')).toBe(
       "You've approved 60 refunds this hour. Ask an admin to take over.",
     );
+  });
+});
+
+describe("SUPPORT's cap in the decide dialog (A73.6)", () => {
+  it('says why the button asks an admin, first, only over the cap', () => {
+    expect(overCapWords(10_000)).toBe('Approvals over $100.00 need an admin.');
+    expect(withCapLine(['Priya gets $118.12 Foodz credit.'], 10_000, true)).toEqual([
+      'Approvals over $100.00 need an admin.',
+      'Priya gets $118.12 Foodz credit.',
+    ]);
+    expect(withCapLine(['Priya gets $7.48 Foodz credit.'], 10_000, false)).toEqual([
+      'Priya gets $7.48 Foodz credit.',
+    ]);
+    expect(withCapLine(['x'], null, true)).toEqual(['x']);
   });
 });
