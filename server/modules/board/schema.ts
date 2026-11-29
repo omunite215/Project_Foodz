@@ -367,6 +367,8 @@ export type BoardStaffRole = 'kitchen' | 'support' | 'admin';
  */
 export type TimelineActor =
   | { kind: 'staff'; name: string | null; role: BoardStaffRole }
+  /** F11 A90.3: a ban's cancellation as the kitchen reads it, "Foodz support", never a name. */
+  | { kind: 'support' }
   | { kind: 'customer' }
   | { kind: 'stripe' }
   | { kind: 'system' };

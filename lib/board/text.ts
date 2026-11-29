@@ -304,6 +304,8 @@ export function actorText(actor: TimelineActor, withRole = true): string {
       const name = actor.name ?? 'A staff member';
       return withRole ? `${name} (${ROLE_LABELS[actor.role]})` : name;
     }
+    case 'support':
+      return 'Foodz support';
     case 'customer':
       return 'the customer';
     case 'stripe':

@@ -226,6 +226,15 @@ export function actorOf(event: Pick<EventFacts, 'type' | 'data'>): TimelineActor
   return { kind: 'system' };
 }
 
+/**
+ * The actor as this viewer reads it: a ban's cancellation reaches the kitchen as "Foodz support",
+ * with no staff name, so neither the name nor the ban does (F11 A90.3).
+ */
+function actorFor(event: Pick<EventFacts, 'type' | 'data'>, kitchen: boolean): TimelineActor {
+  if (kitchen && asRecord(event.data).reason === 'account-banned') return { kind: 'support' };
+  return actorOf(event);
+}
+
 /** How the last status change came about, for the conflict sentences (design 2.8). */
 export function lastChangeOf(events: readonly EventFacts[]): OrderChangedDetails['lastChange'] {
   const last = events.findLast((event) => event.toStatus !== null);
@@ -408,7 +417,7 @@ export function goneOf(
     status: order.status,
     version: order.version,
     left,
-    by: event ? actorOf(event) : null,
+    by: event ? actorFor(event, isKitchenView(viewer.role)) : null,
     at: (
       event?.createdAt ??
       order.cancelledAt ??
@@ -450,7 +459,7 @@ export function timelineOf(
     const base = {
       id: event.id,
       at: event.createdAt.toISOString(),
-      by: actorOf(event),
+      by: actorFor(event, kitchen),
       fromStatus: event.fromStatus,
       toStatus: event.toStatus,
     };
@@ -725,9 +734,10 @@ function cancellationOf(
   order: OrderFacts,
   lines: readonly LineFacts[],
   events: readonly EventFacts[],
+  kitchen: boolean,
 ) {
   if (order.status !== 'CANCELLED' || !order.cancelledAt) return null;
-  const reason = oneOf(
+  const recorded = oneOf(
     [
       'customer',
       'payment-expired',
@@ -738,7 +748,9 @@ function cancellationOf(
     ] as const,
     order.cancelReason,
   );
-  if (!reason) return null;
+  if (!recorded) return null;
+  // F11 A90.3: the kitchen reads a ban's cancellation as an ordinary staff one.
+  const reason = kitchen && recorded === 'account-banned' ? 'staff' : recorded;
   const event = events.findLast((entry) =>
     ['cancelled', 'refused', 'expired'].includes(entry.type),
   );
@@ -746,7 +758,7 @@ function cancellationOf(
     reason,
     code: oneOf(RECORDED_CANCEL_CODES, order.cancelCode),
     dishes: dishTitles(lines, order.cancelLineIds),
-    by: event ? actorOf(event) : ({ kind: 'system' } as const),
+    by: event ? actorFor(event, kitchen) : ({ kind: 'system' } as const),
     at: order.cancelledAt.toISOString(),
   };
 }
@@ -795,7 +807,7 @@ export function toDetail(
       readyLateMinutes: readyLateMinutes(order),
     },
     kitchenNote: order.note,
-    cancellation: cancellationOf(order, lines, events),
+    cancellation: cancellationOf(order, lines, events, isKitchenView(viewer.role)),
     timeline: timelineOf(viewer, order, lines, events, courierNames, supportCases),
     actions: detailActionsOf(viewer, order, events, stepUpFreshUntil, now),
     masked: { customer: order.masked, kitchenNote: order.masked && order.note !== null },

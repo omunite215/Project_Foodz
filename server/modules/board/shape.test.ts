@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { type EventFacts, type OrderFacts, timelineOf, type Viewer } from './shape';
+import {
+  type EventFacts,
+  goneOf,
+  type OrderFacts,
+  timelineOf,
+  toDetail,
+  type Viewer,
+} from './shape';
 
 /*
  * The staff timeline's role shaping (F5 A10.3, F8 A47 and A53.2): what the kitchen sees of a
@@ -175,5 +182,57 @@ describe('support entries on the staff timeline (F10 Q7.2)', () => {
       by: { kind: 'staff', name: 'Morgan Diaz', role: 'support' },
     });
     expect(timelineOf(viewer('kitchen'), order, [], [decided], new Map(), cases)).toEqual([]);
+  });
+});
+
+describe("a ban's cancellation on the kitchen's screens (F11 A90.3, QA N6)", () => {
+  const cancelled: OrderFacts = {
+    ...order,
+    status: 'CANCELLED',
+    pickedUpAt: null,
+    deliveredAt: null,
+    cancelledAt: AT,
+    cancelReason: 'account-banned',
+  };
+  const banCancel: EventFacts = {
+    id: '0193a000-0000-7000-8000-000000000301',
+    type: 'cancelled',
+    fromStatus: 'PREPARING',
+    toStatus: 'CANCELLED',
+    actorId: '0193a000-0000-7000-8000-000000000401',
+    data: {
+      actor: 'staff',
+      by: { name: 'Morgan Diaz', role: 'support' },
+      reason: 'account-banned',
+      banId: '0193a000-0000-7000-8000-000000000501',
+      refundCents: 0,
+      refundAnnounced: false,
+      sample: false,
+      codeReleased: null,
+    },
+    createdAt: AT,
+  };
+  const detailFor = (role: Viewer['role']) =>
+    toDetail(viewer(role), cancelled, [], [banCancel], new Set(), null, AT);
+
+  it('reads "Foodz support" for the kitchen, with no staff name and no ban', () => {
+    expect(rowOf('kitchen', banCancel)).toMatchObject({
+      type: 'cancelled',
+      reason: 'staff',
+      by: { kind: 'support' },
+    });
+    expect(goneOf(viewer('kitchen'), cancelled, [banCancel])?.by).toEqual({ kind: 'support' });
+    const kitchenDetail = JSON.stringify(detailFor('kitchen'));
+    expect(kitchenDetail).not.toMatch(/Morgan|\bban|account-banned/i);
+  });
+
+  it('keeps the ban and who set it for support and admin', () => {
+    expect(rowOf('support', banCancel)).toMatchObject({
+      reason: 'account-banned',
+      by: { kind: 'staff', name: 'Morgan Diaz', role: 'support' },
+    });
+    expect(goneOf(viewer('admin'), cancelled, [banCancel])?.by).toMatchObject({
+      name: 'Morgan Diaz',
+    });
   });
 });
