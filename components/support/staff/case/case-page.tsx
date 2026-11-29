@@ -528,14 +528,13 @@ function FullCase({ view, refetch }: { view: FullCaseView; refetch: () => Promis
           requestAnimationFrame(() => opener.current?.focus());
         }}
         onDone={(done) => {
-          // Focus stays on the pressed button, which can't be pressed again, until the case
-          // reads back; then it moves to the outcome (design 3.15). The notice waits for the read
-          // too, so "Report upheld" never sits over a case still "In review" (F11 review S3).
+          // The case reads its new state before the dialog closes, so "Account banned" or "Report
+          // upheld" never sits over a case still "In review" (F11 review S3). The page stays
+          // inert meanwhile, and focus then moves to the outcome (design 3.15).
           setSettling(true);
-          setDialog(null);
-          requestAnimationFrame(() => opener.current?.focus());
           const undo = done.undoBan;
           void refetch().finally(() => {
+            setDialog(null);
             focusOutcome.current = true;
             setSettling(false);
             if (done.boardNotice) {
