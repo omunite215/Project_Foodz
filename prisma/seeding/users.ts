@@ -160,23 +160,28 @@ async function deliveredOrder(tx: Tx, dishId: string, facts: OrderFacts) {
     },
     select: { id: true, totalCents: true },
   });
+  // Written already delivered: it never counts as his order in hand, so a courier who still holds
+  // another seed's order (an e2e run cut short mid-delivery) doesn't block the reseed, and that
+  // order is left for its own seed to put back.
   const delivery = await tx.delivery.create({
     data: {
       orderId: order.id,
-      status: 'PICKED_UP',
+      status: 'DELIVERED',
       partnerId: facts.courier,
+      endedPartnerId: facts.courier,
       partnerFeeCents: DELIVERY_FEE + facts.tipCents,
       tipCents: facts.tipCents,
       assignedAt: new Date(placedAt.getTime() + 5 * MINUTE),
       pickedUpAt,
+      deliveredAt: facts.deliveredAt,
+      endedAt: facts.deliveredAt,
+      handoverHow: 'code',
     },
     select: { id: true },
   });
-  // The ledger trigger writes the courier's entries at the delivered time (F9).
-  await tx.$executeRaw`
-    UPDATE deliveries SET status = 'DELIVERED', delivered_at = ${facts.deliveredAt}::timestamp(3),
-      ended_at = ${facts.deliveredAt}::timestamp(3), handover_how = 'code'
-    WHERE id = ${delivery.id}::uuid`;
+  // The courier's entries at the delivered time, as the ledger trigger writes them when a delivery
+  // ends (F9).
+  await tx.$executeRaw`SELECT app_write_delivery_entries(${delivery.id}::uuid)`;
   return order;
 }
 
@@ -242,17 +247,20 @@ export async function resetUserFixtures(tx: Tx, people: UserFixturePeople, at: D
       await setSamplePassword(tx, userId, people.samplePasswordHash);
     }
   }
-  if (!(await tx.twoFactor.findFirst({ where: { userId: robin }, select: { id: true } }))) {
-    await tx.twoFactor.create({
-      data: {
-        id: seedId(`two-factor-${robin}`),
-        userId: robin,
-        secret: people.robinTwoFactor.secret,
-        backupCodes: people.robinTwoFactor.backupCodes,
-        verified: true,
-      },
-    });
-  }
+  // Two-factor as the fixtures say on every run: none for the customers and couriers (a key someone
+  // set up in an earlier run is unknown to everyone), and Robin's seeded authenticator.
+  const plain = [mila, theo, ezra, people.sam, people.nora.userId];
+  await tx.twoFactor.deleteMany({ where: { userId: { in: [...plain, robin] } } });
+  await tx.user.updateMany({ where: { id: { in: plain } }, data: { twoFactorEnabled: false } });
+  await tx.twoFactor.create({
+    data: {
+      id: seedId(`two-factor-${robin}`),
+      userId: robin,
+      secret: people.robinTwoFactor.secret,
+      backupCodes: people.robinTwoFactor.backupCodes,
+      verified: true,
+    },
+  });
   await tx.user.update({ where: { id: robin }, data: { twoFactorEnabled: true } });
   await clearUserFixtures(tx, [mila, theo, ezra, people.sam, people.nora.userId]);
 

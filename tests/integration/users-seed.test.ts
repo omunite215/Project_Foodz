@@ -11,7 +11,7 @@ import {
   USER_FIXTURES,
 } from '../../prisma/seeding/users';
 import { nextHeaders } from './support/browser';
-import { approvedPartner } from './support/dispatch';
+import { approvedPartner, readyOrder } from './support/dispatch';
 
 /*
  * `npm run seed:users` (contract §22): the fixtures relative to T, rerunnable, with Sam's and
@@ -145,5 +145,96 @@ describe('seed:users (§22)', () => {
     });
     expect(credentials).toHaveLength(3);
     expect(credentials.every((row) => row.password === 'sample-password-hash')).toBe(true);
+  });
+
+  it("resets the fixture accounts' two-factor on every run (Round 2)", async () => {
+    await reset();
+    const ezra = await migrator.user.findUniqueOrThrow({
+      where: { email: USER_FIXTURES.ezra.email },
+      select: { id: true },
+    });
+    const robin = await migrator.user.findUniqueOrThrow({
+      where: { email: USER_FIXTURES.robin.email },
+      select: { id: true },
+    });
+    // Someone set up two-factor on Ezra with a key nobody keeps, and changed Robin's.
+    await migrator.twoFactor.create({
+      data: {
+        id: uuid(),
+        userId: ezra.id,
+        secret: 'unknown',
+        backupCodes: 'unknown',
+        verified: true,
+      },
+    });
+    await migrator.user.update({ where: { id: ezra.id }, data: { twoFactorEnabled: true } });
+    await migrator.twoFactor.updateMany({
+      where: { userId: robin.id },
+      data: { secret: 'changed', backupCodes: 'changed' },
+    });
+
+    await reset();
+    expect(
+      await migrator.user.findUniqueOrThrow({
+        where: { id: ezra.id },
+        select: { twoFactorEnabled: true },
+      }),
+    ).toEqual({ twoFactorEnabled: false });
+    expect(await migrator.twoFactor.count({ where: { userId: ezra.id } })).toBe(0);
+    expect(
+      await migrator.twoFactor.findMany({
+        where: { userId: robin.id },
+        select: { secret: true, backupCodes: true },
+      }),
+    ).toEqual([{ secret: 'sealed-secret', backupCodes: 'sealed-codes' }]);
+  });
+
+  it('reseeds while a fixture courier still holds an order, and leaves that order alone (Round 2)', async () => {
+    const priya = await migrator.user.create({
+      data: {
+        id: uuid(),
+        name: 'Priya Shah',
+        email: `priya-${uuid()}@foodz.test`,
+        emailVerified: true,
+      },
+      select: { id: true },
+    });
+    const held = await readyOrder(migrator, priya.id);
+    await migrator.order.update({ where: { id: held.id }, data: { status: 'PICKED_UP' } });
+    const delivery = await migrator.delivery.create({
+      data: {
+        orderId: held.id,
+        partnerId: people.luis,
+        status: 'PICKED_UP',
+        partnerFeeCents: 764,
+        assignedAt: new Date(),
+        pickedUpAt: new Date(),
+      },
+      select: { id: true },
+    });
+
+    await reset();
+    expect(
+      await migrator.delivery.findUniqueOrThrow({
+        where: { id: delivery.id },
+        select: { status: true, partnerId: true },
+      }),
+    ).toEqual({ status: 'PICKED_UP', partnerId: people.luis });
+    // His fixture deliveries were written ended, by him, with his entries.
+    const fixture = await migrator.delivery.findFirstOrThrow({
+      where: { order: { number: 'S4001' } },
+      select: { status: true, partnerId: true, endedPartnerId: true },
+    });
+    expect(fixture).toEqual({
+      status: 'DELIVERED',
+      partnerId: people.luis,
+      endedPartnerId: people.luis,
+    });
+    expect(
+      await migrator.partnerEarning.count({
+        where: { delivery: { order: { number: 'S4001' } } },
+      }),
+    ).toBeGreaterThan(0);
+    await migrator.delivery.update({ where: { id: delivery.id }, data: { status: 'DELIVERED' } });
   });
 });
