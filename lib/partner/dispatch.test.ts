@@ -579,12 +579,14 @@ describe('an accepted offer on a screen without the map (QA U1)', () => {
   });
 });
 
+/** The problem step's answer when the server has the urgent case. */
+const told = () => ({
+  status: 200,
+  body: { since: new Date(NOW).toISOString(), incident: { id: 'c1', urgent: true, told: true } },
+});
+
 describe('urgent reports (F10 P67.2, P67.3)', () => {
   const problemPath = `POST /api/v1/partner/deliveries/${delivery.deliveryId}/problem`;
-  const told = () => ({
-    status: 200,
-    body: { since: new Date(NOW).toISOString(), incident: { id: 'c1', urgent: true, told: true } },
-  });
   beforeEach(() => {
     dispatchStore.setState((state) => ({ ...state, delivery }));
     routes['GET /api/v1/partner/deliveries/current'] = () => ({ status: 200, body: delivery });
