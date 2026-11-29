@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { getSession, sessionIsLive } = vi.hoisted(() => ({
+const { getSession, sessionIsLive, browser } = vi.hoisted(() => ({
   getSession: vi.fn<() => Promise<unknown>>(),
   sessionIsLive: vi.fn<(token: string) => Promise<boolean>>(async () => true),
+  // A browser with a session cookie (the token, then its signature).
+  browser: { cookie: 'foodz.session_token=tok123.sig' },
 }));
-// A browser with a session cookie (the token, then its signature).
 vi.mock('next/headers', () => ({
-  headers: async () => new Headers({ cookie: 'foodz.session_token=tok123.sig' }),
+  headers: async () => new Headers({ cookie: browser.cookie }),
 }));
 vi.mock('./index', () => ({ auth: { api: { getSession } } }));
 vi.mock('@/server/modules/users/presence', () => ({
@@ -129,5 +130,18 @@ describe('getSession (F11 QA N4)', () => {
     await expect(read()).resolves.toBeNull();
     expect(sessionIsLive).toHaveBeenCalledWith('tok123');
     expect(getSession).not.toHaveBeenCalled();
+  });
+
+  it('reads a cookie that is not valid percent-encoding as signed out, never a 500', async () => {
+    vi.resetModules();
+    const { getSession: read } = await import('./session');
+    browser.cookie = 'foodz.session_token=%E0%A4%A';
+    try {
+      await expect(read()).resolves.toBeNull();
+      expect(sessionIsLive).not.toHaveBeenCalled();
+      expect(getSession).not.toHaveBeenCalled();
+    } finally {
+      browser.cookie = 'foodz.session_token=tok123.sig';
+    }
   });
 });

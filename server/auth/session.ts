@@ -21,10 +21,19 @@ export const getSession = cache(async () => {
   const requestHeaders = await headers();
   const cookie = getSessionCookie(requestHeaders, { cookiePrefix: 'foodz' });
   if (!cookie) return null;
-  const token = decodeURIComponent(cookie).split('.')[0] ?? '';
+  const token = tokenOf(cookie);
   if (!token || !(await sessionIsLive(token))) return null;
   return auth.api.getSession({ headers: requestHeaders });
 });
+
+/** The token part of a session cookie; a cookie that isn't valid percent-encoding is no session. */
+function tokenOf(cookie: string): string {
+  try {
+    return decodeURIComponent(cookie).split('.')[0] ?? '';
+  } catch {
+    return '';
+  }
+}
 
 export type UserActor = Extract<Actor, { kind: 'user' }>;
 
