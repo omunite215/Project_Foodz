@@ -45,7 +45,7 @@ import {
   problemLabel,
   URGENT_PROBLEMS,
 } from '@/lib/partner/delivery-text';
-import { REPORT_WORDS } from '@/lib/partner/report-text';
+import { PRACTICE_DELIVERY_ID, REPORT_WORDS } from '@/lib/partner/report-text';
 import { sendReport } from '@/lib/partner/reports';
 import { revealDeliveryOutcome } from '@/lib/partner/reveal';
 import { telHref } from '@/lib/partner/offer-text';
@@ -94,10 +94,13 @@ export function ProblemSheet({
   open,
   onOpenChange,
   returnFocus,
+  practice = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   returnFocus: () => void;
+  /** Riley's practice (P72.1): the same sheets with no delivery; nothing is sent. */
+  practice?: boolean;
 }) {
   const delivery = useSelector(dispatchStore, (state) => state.delivery);
   const offerOpen = useSelector(dispatchStore, (state) => state.card !== null);
@@ -113,7 +116,7 @@ export function ProblemSheet({
   const sent = useRef(false);
   const slow = useSlowPending(sending !== null);
   const first = delivery?.dropoff?.firstName ?? 'The customer';
-  const stage = delivery?.status === 'PICKED_UP' ? 'deliver' : 'pickup';
+  const stage = practice || delivery?.status === 'PICKED_UP' ? 'deliver' : 'pickup';
   const groups = problemGroups(stage, delivery?.payment.kind === 'cash');
   const kitchenPhone = delivery?.kitchen.phone ?? '';
 
@@ -148,6 +151,16 @@ export function ProblemSheet({
   const send = async (kind: ProblemKind) => {
     if (sending) return;
     const urgent = URGENT_PROBLEMS.includes(kind);
+    if (practice) {
+      // Nothing goes to support from the practice account; the details step's Send is refused
+      // by the server with the demo's words.
+      setStep(
+        urgent
+          ? { kind: 'urgent', problem: kind, status: 'demo' }
+          : { kind: 'details', problem: kind, confirmed: false },
+      );
+      return;
+    }
     setSending(kind);
     setAlert(null);
     if (urgent) {
@@ -188,7 +201,7 @@ export function ProblemSheet({
 
   return (
     <Sheet
-      open={open && !offerOpen && delivery !== null}
+      open={open && !offerOpen && (practice || delivery !== null)}
       onOpenChange={(next) => {
         if (!next && sending) return;
         if (!next) setAlert(null);
@@ -290,9 +303,9 @@ export function ProblemSheet({
               }
               onBack={close}
             />
-          ) : delivery ? (
+          ) : delivery || practice ? (
             <DetailsStep
-              deliveryId={delivery.deliveryId}
+              deliveryId={delivery?.deliveryId ?? PRACTICE_DELIVERY_ID}
               kind={step.problem}
               label={problemLabel(step.problem, first)}
               confirmed={step.confirmed}
@@ -396,12 +409,14 @@ export function UrgentStep({
           Call 911
         </a>
       </Button>
-      <Button asChild variant="outline" size="dock" className="mt-2 w-full bg-card text-strong">
-        <a href={telHref(kitchenPhone)}>
-          <Phone className="size-5" aria-hidden />
-          Call Foodz Kitchen
-        </a>
-      </Button>
+      {kitchenPhone ? (
+        <Button asChild variant="outline" size="dock" className="mt-2 w-full bg-card text-strong">
+          <a href={telHref(kitchenPhone)}>
+            <Phone className="size-5" aria-hidden />
+            Call Foodz Kitchen
+          </a>
+        </Button>
+      ) : null}
       <output className="mt-4 flex min-h-12 items-center gap-2 text-body-4 text-strong">
         {status === 'sending' ? (
           <>

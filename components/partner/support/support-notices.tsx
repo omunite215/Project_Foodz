@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { announce } from '@/lib/announce';
+import { supportNoticesLine } from '@/lib/partner/report-text';
 import { channels } from '@/lib/realtime/channels';
 import { useChannelEvent } from '@/lib/realtime/client';
 import { PartnerNotice } from '../shell';
@@ -21,7 +22,14 @@ interface SupportNotice {
   text: string;
 }
 
-export function SupportNoticeSlot({ userId }: { userId: string | null }) {
+export function SupportNoticeSlot({
+  userId,
+  compact = false,
+}: {
+  userId: string | null;
+  /** He holds an order: one line, so the delivery's own cards keep their place (U5). */
+  compact?: boolean;
+}) {
   const [items, setItems] = useState<SupportNotice[]>([]);
   useChannelEvent(userId ? channels.user(userId) : null, 'notification.created', (event) => {
     if (event.kind !== 'partner') return;
@@ -40,6 +48,24 @@ export function SupportNoticeSlot({ userId }: { userId: string | null }) {
     announce(notice.text);
   });
   if (items.length === 0) return null;
+  if (compact) {
+    const onlyWarnings = items.every((item) => item.kind === 'warning');
+    return (
+      <PartnerNotice
+        tone={onlyWarnings ? 'warning' : 'success'}
+        icon={onlyWarnings ? TriangleAlert : CircleCheck}
+        onDismiss={() => setItems([])}
+      >
+        {supportNoticesLine(items.length)}{' '}
+        <Link
+          href={onlyWarnings ? '/partner/profile/notices' : '/partner/profile/reports'}
+          className="font-medium underline underline-offset-4"
+        >
+          {onlyWarnings ? 'See notice' : 'See your reports'}
+        </Link>
+      </PartnerNotice>
+    );
+  }
   return (
     <div className="space-y-3">
       {items.map((item) => (

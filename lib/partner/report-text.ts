@@ -6,6 +6,9 @@ import type { IncidentKind, PartnerReportRow } from '@/server/modules/support/sc
  * history, reports and notices; staff are always "Foodz support".
  */
 
+/** Riley's practice reports name no real delivery; the server refuses them as the demo (P72.1). */
+export const PRACTICE_DELIVERY_ID = '00000000-0000-7000-8000-000000000000';
+
 export const REPORT_WORDS = {
   /** P68: his own photos open from Your reports. */
   seePhotos: (count: number) => (count === 1 ? 'See your photo' : `See your ${count} photos`),
@@ -103,3 +106,10 @@ export function replyLine(at: string, timeZone: string): string {
     .replace(' PM', ' pm');
   return `Foodz support · ${when}`;
 }
+
+/**
+ * Support's notices in one line while he holds an order (acceptance U5), so the counter card and
+ * the code keep their place: "An update from Foodz support." / "3 updates from Foodz support."
+ */
+export const supportNoticesLine = (count: number) =>
+  count === 1 ? 'An update from Foodz support.' : `${count} updates from Foodz support.`;

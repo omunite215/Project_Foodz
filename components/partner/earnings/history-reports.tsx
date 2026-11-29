@@ -86,6 +86,7 @@ export function HistoryReports({
   detail,
   cash,
   now,
+  practice = false,
 }: {
   partnerId: string;
   deliveryId: string;
@@ -94,6 +95,8 @@ export function HistoryReports({
   detail: unknown;
   cash: boolean;
   now: number;
+  /** Riley's practice rows (P72.1): the link always shows; Send is refused as the demo. */
+  practice?: boolean;
 }) {
   const queryClient = useQueryClient();
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -104,7 +107,7 @@ export function HistoryReports({
     kind: 'detail',
   });
   const { reports, windowEndsAt } = reportsOf(detail);
-  const open = windowEndsAt !== null && Date.parse(windowEndsAt) > now;
+  const open = practice || (windowEndsAt !== null && Date.parse(windowEndsAt) > now);
   const reported = new Map(reports.map((report) => [report.kind, report]));
   const focusHeading = () => requestAnimationFrame(() => headingRef.current?.focus());
 

@@ -94,3 +94,24 @@ test('his report photo opens in a viewer that follows dark mode, and focus comes
   await expect(page.getByRole('dialog')).toBeHidden();
   await expect(see).toBeFocused();
 });
+
+test('Riley can open the problem sheets to practise, and nothing is sent (P72.1)', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'support-375', 'The demo partner is shared: once.');
+  await signInTo(page, PARTNERS.riley, '/partner');
+  // Offered online or offline: the shared demo account can be either.
+  await page.getByRole('button', { name: 'Practice a problem report' }).click();
+  await page.getByRole('button', { name: /^I had an accident/ }).click();
+  await expect(page.getByText("Reports aren't sent in the demo.")).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Call 911' })).toHaveAttribute('href', 'tel:911');
+  await page.getByRole('button', { name: 'Back to the delivery' }).click();
+
+  // A practice Earnings row offers the report link; sending is refused as the demo.
+  await page.goto('/partner/earnings');
+  await page.getByRole('button', { name: /D-\d+/ }).first().click();
+  await page.getByRole('button', { name: 'Report a problem with this delivery' }).click();
+  await page.getByRole('button', { name: 'Waited too long for the food' }).click();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByText("Reports aren't sent in the demo.").first()).toBeVisible();
+});

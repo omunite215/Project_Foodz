@@ -402,6 +402,8 @@ export function PartnerHome({
   const [problemsOpen, setProblemsOpen] = useState(false);
   const enterCodeRef = useRef<HTMLButtonElement>(null);
   const problemRef = useRef<HTMLButtonElement>(null);
+  const practiceProblemRef = useRef<HTMLButtonElement>(null);
+  const [practiceProblems, setPracticeProblems] = useState(false);
   const delivered = useSelector(dispatchStore, (value) => value.delivered);
   const askedToWaitAt = useSelector(dispatchStore, (value) => value.askedToWaitAt);
   const offset = useSelector(dispatchStore, (value) => value.offset);
@@ -529,9 +531,22 @@ export function PartnerHome({
   const holdingNotices = (
     <>
       <MoneyNoticeSlot userId={userId} />
-      <SupportNoticeSlot userId={userId} />
+      <SupportNoticeSlot userId={userId} compact />
       <DispatchNoticeSlot />
     </>
+  );
+  // P72.1: Riley tries the problem sheets, online or not; nothing is sent from the practice account.
+  const practiceProblemButton = (
+    <Button
+      ref={practiceProblemRef}
+      type="button"
+      variant="outline"
+      size="kitchen"
+      className="w-full bg-card text-strong"
+      onClick={() => setPracticeProblems(true)}
+    >
+      Practice a problem report
+    </Button>
   );
   const todayLink = state.today ? (
     <TodayLink partnerId={state.partner.id} initial={state.today} />
@@ -604,7 +619,10 @@ export function PartnerHome({
           locationOff={sharing.locationOff}
           notices={
             <>
-              <ProblemOutcome delivery={holding} />
+              {/* The sheet scrolls this into view when it closes (design 2.8, acceptance U3). */}
+              <div data-delivery-outcome="" className="scroll-mt-24 empty:hidden">
+                <ProblemOutcome delivery={holding} />
+              </div>
               {holdingNotices}
             </>
           }
@@ -710,7 +728,12 @@ export function PartnerHome({
           </div>
           <HowOffersWorkLink />
         </div>
-        {sharing.isDemo ? <PracticeOfferCard /> : null}
+        {sharing.isDemo ? (
+          <>
+            <PracticeOfferCard />
+            {practiceProblemButton}
+          </>
+        ) : null}
       </div>
     );
   } else {
@@ -740,6 +763,7 @@ export function PartnerHome({
             <KitchenChip open={kitchen.isOpen} line={kitchen.offlineLine} />
           </div>
           <HowOffersWorkLink />
+          {sharing.isDemo ? <div className="mt-4">{practiceProblemButton}</div> : null}
         </div>
         <div className="mt-8">
           <InstallCard />
@@ -859,6 +883,14 @@ export function PartnerHome({
           open={problemsOpen}
           onOpenChange={setProblemsOpen}
           returnFocus={() => problemRef.current?.focus({ preventScroll: true })}
+        />
+      ) : null}
+      {sharing.isDemo ? (
+        <ProblemSheet
+          practice
+          open={practiceProblems}
+          onOpenChange={setPracticeProblems}
+          returnFocus={() => practiceProblemRef.current?.focus({ preventScroll: true })}
         />
       ) : null}
       <OfferLayer />
