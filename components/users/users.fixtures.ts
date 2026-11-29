@@ -191,25 +191,22 @@ export const SUPPORT_PAGE: UsersPage = {
   counts: { ...USERS_PAGE.counts, all: 1275, staff: null },
 };
 
-export const MASKED_PAGE: UsersPage = {
-  ...USERS_PAGE,
-  rows: ROWS.map((row) =>
-    row.sample || row.demo ? { ...row, actions: { ...row.actions, readOnly: true } } : row,
-  ).map((row, index) =>
-    index % 2 === 1
-      ? {
-          ...row,
-          name: `${row.name[0]}•••`,
-          email: `${row.email[0]}•••@•••`,
-          flags: null,
-          match: null,
-          masked: true,
-          sample: false,
-          actions: { ...row.actions, readOnly: true },
-        }
-      : { ...row, actions: { ...row.actions, readOnly: true } },
-  ),
-};
+/** The demo admin's view of a row: read only, and every other real person masked (A100.1). */
+function demoRow(row: UserRow, index: number): UserRow {
+  const shown = structuredClone(row);
+  shown.actions.readOnly = true;
+  if (index % 2 === 1) {
+    shown.name = `${row.name[0]}•••`;
+    shown.email = `${row.email[0]}•••@•••`;
+    shown.flags = null;
+    shown.match = null;
+    shown.masked = true;
+    shown.sample = false;
+  }
+  return shown;
+}
+
+export const MASKED_PAGE: UsersPage = { ...USERS_PAGE, rows: ROWS.map(demoRow) };
 
 export const EMPTY_BANNED: UsersPage = {
   ...USERS_PAGE,
@@ -784,8 +781,8 @@ export const BAN_SCREEN_OPEN: BanScreen = {
 export const STORE_PHONE = { display: '(617) 555-0142', tel: '+16175550142' };
 
 /** A small QR-like grid for the setup story (not a real code). */
-export const QR_GRID: boolean[][] = Array.from({ length: 25 }, (_, y) =>
-  Array.from({ length: 25 }, (_, x) => {
+export const QR_GRID: boolean[][] = Array.from({ length: 25 }, (_row, y) =>
+  Array.from({ length: 25 }, (_cell, x) => {
     const finder = (cx: number, cy: number) =>
       x >= cx &&
       x < cx + 7 &&

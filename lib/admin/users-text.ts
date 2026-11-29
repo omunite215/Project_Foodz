@@ -422,11 +422,12 @@ const EFFECT_RANK: Partial<Record<BanEffectLine['kind'], number>> = {
   email: 9,
 };
 
+const orderNumberOf = (effect: BanEffectLine) => /Order (\S+)/.exec(effect.words)?.[1] ?? '';
+
 export function plannedOrder(effects: readonly BanEffectLine[]): BanEffectLine[] {
-  const numberOf = (effect: BanEffectLine) => /Order (\S+)/.exec(effect.words)?.[1] ?? '';
   return effects.toSorted(
     (a, b) =>
       (EFFECT_RANK[a.kind] ?? 8) - (EFFECT_RANK[b.kind] ?? 8) ||
-      numberOf(a).localeCompare(numberOf(b), 'en-US', { numeric: true }),
+      orderNumberOf(a).localeCompare(orderNumberOf(b), 'en-US', { numeric: true }),
   );
 }

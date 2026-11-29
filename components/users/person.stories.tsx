@@ -152,7 +152,12 @@ const ACCOUNT: AccountDto = {
   orderCount: 6,
   savedCardCount: 1,
   deviceCount: 2,
-} as AccountDto;
+  createdAt: '2026-05-12T14:00:00.000Z',
+  termsAcceptedVersion: 1,
+  canEditProfile: true,
+  canDelete: true,
+  deleteBlockedReason: null,
+};
 
 function Card({ twoFactor, patch }: { twoFactor: TwoFactorState; patch?: Partial<AccountDto> }) {
   return (

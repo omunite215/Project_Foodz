@@ -238,18 +238,19 @@ describe('dialog lines (design 3)', () => {
   });
 });
 
+const entry = (id: string, dayKey: string): HistoryEntry => ({
+  id,
+  at: '2026-11-20T00:00:00.000Z',
+  dayKey,
+  dayWords: dayKey,
+  timeWords: '8:45 pm',
+  kind: 'banned',
+  sentence: 'Banned by Morgan Diaz (Support)',
+  details: [],
+  hidden: false,
+});
+
 describe('history days (design 2.9)', () => {
-  const entry = (id: string, dayKey: string): HistoryEntry => ({
-    id,
-    at: '2026-11-20T00:00:00.000Z',
-    dayKey,
-    dayWords: dayKey,
-    timeWords: '8:45 pm',
-    kind: 'banned',
-    sentence: 'Banned by Morgan Diaz (Support)',
-    details: [],
-    hidden: false,
-  });
   it('groups newest-first entries under their day, in order', () => {
     const days = historyDays([entry('a', 'd2'), entry('b', 'd2'), entry('c', 'd1')]);
     expect(days.map((day) => [day.dayKey, day.entries.map((item) => item.id)])).toEqual([
@@ -259,19 +260,20 @@ describe('history days (design 2.9)', () => {
   });
 });
 
+const line = (
+  id: string,
+  kind: Parameters<typeof plannedOrder>[0][number]['kind'],
+  words: string,
+) => ({
+  id,
+  kind,
+  state: 'done' as const,
+  words,
+  at: null,
+  link: null,
+});
+
 describe('what the ban did, in the planned order (review P2)', () => {
-  const line = (
-    id: string,
-    kind: Parameters<typeof plannedOrder>[0][number]['kind'],
-    words: string,
-  ) => ({
-    id,
-    kind,
-    state: 'done' as const,
-    words,
-    at: null,
-    link: null,
-  });
   it('lists sessions, orders by number, courier lines, cases, ratings, then the email', () => {
     const sorted = plannedOrder([
       line('a', 'order-cancel', 'Order S1105 cancelled'),

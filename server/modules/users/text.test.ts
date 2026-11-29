@@ -408,18 +408,18 @@ describe('emails (design 8, X7.3)', () => {
   });
 });
 
-describe("times from a database function's JSON (review S2)", () => {
-  // The server's own zone must not move them: this machine may run on Boston time.
-  const withZone = (zone: string, run: () => void) => {
-    const before = process.env.TZ;
-    process.env.TZ = zone;
-    try {
-      run();
-    } finally {
-      process.env.TZ = before;
-    }
-  };
+// The server's own zone must not move them: this machine may run on Boston time.
+function withZone(zone: string, run: () => void) {
+  const before = process.env.TZ;
+  process.env.TZ = zone;
+  try {
+    run();
+  } finally {
+    process.env.TZ = before;
+  }
+}
 
+describe("times from a database function's JSON (review S2)", () => {
   it('reads a zone-less timestamp as UTC', () => {
     withZone('America/New_York', () => {
       expect(utcInstant('2026-11-28T21:22:31.123').toISOString()).toBe('2026-11-28T21:22:31.123Z');

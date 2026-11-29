@@ -6,9 +6,11 @@ import {
   subscribeForTests,
 } from './session-ended';
 
+const noop = () => undefined;
+
 describe('the session-ended flag (F11 Y3)', () => {
   let heard = 0;
-  let stop: () => void = () => undefined;
+  let stop: () => void = noop;
 
   const listen = () => {
     heard = 0;
