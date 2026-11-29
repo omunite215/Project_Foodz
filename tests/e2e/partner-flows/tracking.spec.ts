@@ -9,6 +9,7 @@ import {
   ROUTE,
   SAMPLE_PASSWORD,
   signInTo,
+  skipForSearchingOrders,
   test,
 } from '../partner/support';
 
@@ -26,6 +27,13 @@ const ORDER = 'S1105';
 
 test.beforeEach(() => {
   test.skip(!SAMPLE_PASSWORD, 'Needs the sample password (E2E_SEED_OUTPUT).');
+});
+
+/** Put back after the test, passed or not (a timeout included). */
+let unskip: (() => Promise<void>) | null = null;
+test.afterEach(async () => {
+  await unskip?.();
+  unskip = null;
 });
 
 async function staffPage(browser: Browser, email: string, baseURL: string | undefined) {
@@ -74,7 +82,9 @@ test('a courier picks up, finds the door with the map and hands over with the co
   await makeReady(kitchen.page);
   await kitchen.context.close();
 
-  // Omar goes online at the kitchen.
+  // Omar goes online at the kitchen. Orders taken off in offers.spec are still searching; dispatch
+  // skips him for those, so only this one can come to him.
+  unskip = await skipForSearchingOrders(OMAR.email, { keep: [ORDER] });
   await signInTo(page, OMAR.email);
   await context.grantPermissions(['geolocation']);
   await context.setGeolocation({ ...ROUTE.R0, accuracy: 15 });
@@ -85,6 +95,13 @@ test('a courier picks up, finds the door with the map and hands over with the co
   await expect(page.getByRole('heading', { name: 'Waiting for orders' })).toBeVisible({
     timeout: 20_000,
   });
+  // Online from an earlier run, he may still have another order's offer open: it would keep him
+  // out of support's list.
+  const earlier = page.getByRole('dialog', { name: 'New order offer' });
+  if (await earlier.isVisible()) {
+    await earlier.getByRole('button', { name: 'Decline order' }).click();
+    await expect(earlier).toHaveCount(0);
+  }
 
   // Support offers him the order; he accepts with the keyboard.
   const support = await staffPage(browser, STAFF.support, baseURL);
