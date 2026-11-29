@@ -95,6 +95,7 @@ const sync = await import('@/server/modules/orders/payment-sync');
 const orderService = await import('@/server/modules/orders/service');
 const boardService = await import('@/server/modules/board/service');
 const deliveryService = await import('@/server/modules/delivery/service');
+const trackingService = await import('@/server/modules/tracking/service');
 const dispatchService = await import('@/server/modules/delivery/service');
 
 let migrator: PrismaClient;
@@ -693,6 +694,46 @@ describe('a ban that waits for a delivery (K3)', () => {
     ).toBe(false);
   });
 
+  it('keeps a delivery a "Now" ban gave to staff with staff after the lift (lead decision)', async () => {
+    const omar = await carrying('Omar Haddad');
+    const result = await ban(daniel, omar.courier.userId, { startAfterDelivery: false });
+    expect(result.state).toBe('ACTIVE');
+    await effects.runBanEffects(inPlace, result.banId, 'start');
+    switchBrowser(daniel.browser);
+    const lifted = await actions.liftBanAction({
+      banId: result.banId,
+      expectedVersion: (
+        await migrator.user.findUniqueOrThrow({
+          where: { id: omar.courier.userId },
+          select: { accountVersion: true },
+        })
+      ).accountVersion,
+    });
+    expect(lifted?.serverError).toBeUndefined();
+
+    // The board stays the source of truth: the order is still out, with staff.
+    const delivery = await migrator.delivery.findUniqueOrThrow({
+      where: { id: omar.deliveryId },
+      select: { status: true, courierSignedOutAt: true },
+    });
+    expect(delivery.status).toBe('PICKED_UP');
+    expect(delivery.courierSignedOutAt).not.toBeNull();
+    switchBrowser(daniel.browser);
+    const detail = await boardService.getStaffOrderDetail(daniel.actor, omar.orderId);
+    expect(detail && 'ban' in detail ? detail.ban?.courierSignedOut : undefined).toMatchObject({
+      name: 'Omar Haddad',
+    });
+
+    // His app: back to the online/offline home with no delivery, and no code to enter.
+    const actor = omar.courier.actor;
+    expect(await deliveryService.getCurrentDelivery(actor)).toBeNull();
+    expect(await trackingService.getCurrentDeliveryF8(actor)).toBeNull();
+    expect(await deliveryService.activeDeliveryOf(omar.courier.partnerId)).toBeNull();
+    await expect(
+      trackingService.handOver(actor, omar.deliveryId, { code: '1234', cashCollected: true }),
+    ).rejects.toMatchObject({ code: 'NOT_ASSIGNED' });
+  });
+
   it('starts at the cap with the delivery still out, signing him out of it (A91.4, A91.5)', async () => {
     const theo = await carrying('Theo Grant');
     const result = await ban(daniel, theo.courier.userId);
@@ -803,6 +844,40 @@ describe('ending on its own, and what an end gives back (K4, §3.6)', () => {
     const result = await ban(morgan, kai.userId);
     expect(await effects.planEndEffects(result.banId, 'undone', true)).toBe(2);
     expect(await effects.planEndEffects(uuid(), 'cancelled', false)).toBe(0);
+  });
+
+  it('emails the new end date once when an admin changes it (QA F2, S5.5)', async () => {
+    const nina = await customerAccount(migrator, 'Nina Brooks');
+    const result = await ban(morgan, nina.userId);
+    mocks.send.mockClear();
+    switchBrowser(daniel.browser);
+    const changed = await actions.changeBanAction({
+      banId: result.banId,
+      expectedVersion: (
+        await migrator.user.findUniqueOrThrow({
+          where: { id: nina.userId },
+          select: { accountVersion: true },
+        })
+      ).accountVersion,
+      duration: { kind: 'for', hours: 168 },
+    });
+    expect(changed?.serverError).toBeUndefined();
+    const requested = named('user.email-requested').filter((e) => e.data.kind === 'changed');
+    expect(requested).toHaveLength(1);
+    expect(requested[0]!.id).toMatch(new RegExp(`^user-email-${result.banId}-v\\d+-changed$`));
+
+    // The job reads everything from the database and sends one email with the story's words.
+    mocks.sendEmail.mockClear();
+    expect(
+      await sendAccountEmail({ userId: nina.userId, banId: result.banId, kind: 'changed' }),
+    ).toBe('sent');
+    expect(mocks.sendEmail).toHaveBeenCalledTimes(1);
+    const mail = mocks.sendEmail.mock.calls[0]![0];
+    expect(mail.subject).toBe('Your Foodz account suspension has changed');
+    expect(mail.text).toMatch(
+      /Your Foodz account suspension now ends on \w{3}, \w{3} \d{1,2}, \d{4}, \d{1,2}:\d{2} [ap]m\./,
+    );
+    expect(mail.text).not.toMatch(/Morgan|Foodz Admin|note/i);
   });
 
   it('tells a courier his partner suspension still applies when the ban ends (N3)', async () => {

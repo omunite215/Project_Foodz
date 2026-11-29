@@ -756,6 +756,8 @@ export async function findActiveDeliveryOfPartner(
            d.status, d.version
     FROM deliveries d JOIN orders o ON o.id = d.order_id
     WHERE d.partner_id = ${partnerId}::uuid AND d.status = ANY (${ACTIVE}::"DeliveryStatus"[])
+      -- F11 (lead decision): a delivery a ban signed him out of stays with staff, lift or not.
+      AND d.courier_signed_out_at IS NULL
     LIMIT 1`;
   return rows[0] ?? null;
 }

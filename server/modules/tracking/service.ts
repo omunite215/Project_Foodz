@@ -152,6 +152,15 @@ const notAssigned = (deliveryId: string) =>
     details: { deliveryId },
   });
 
+/**
+ * F11 (lead decision): once a ban signed the courier out of a delivery, staff finish it; after a
+ * lift his app never takes it back, so his own steps on it are refused as not his.
+ */
+async function refuseSignedOut(deliveryId: string) {
+  const row = await runAsSystem('signed-out check', (ctx) => repo.findTracked(ctx, deliveryId));
+  if (row?.courierSignedOutAt) throw notAssigned(deliveryId);
+}
+
 const changed = (orderNumber: string, status: string, version: number, orderId: string) =>
   new AppError(
     'DELIVERY_CHANGED',
@@ -628,6 +637,7 @@ export async function checkCode(
   const id = z.uuid().parse(deliveryId);
   const body = handOverInput.parse(input);
   await partnerOf(actor);
+  await refuseSignedOut(id);
   const { result, today } = await runAs(actor, async (ctx) => {
     const outcome = handOverOutcome.parse(
       await repo.handOver(
@@ -713,6 +723,7 @@ export async function reportProblem(
 }> {
   const id = z.uuid().parse(deliveryId);
   const { kind } = problemInput.parse(input);
+  await refuseSignedOut(id);
   // F10 P67.2: an accident or safety report never meets F8's problem limit.
   await enforceRateLimit(
     URGENT_INCIDENT_KINDS.some((value) => value === kind)
@@ -789,6 +800,7 @@ export async function reportNoAnswer(
 ): Promise<{ toldAt: string }> {
   const id = z.uuid().parse(deliveryId);
   await partnerOf(actor);
+  await refuseSignedOut(id);
   const result = noAnswerOutcome.parse(
     await runAs(actor, (ctx) => repo.reportNoAnswer(ctx, id, timings().noAnswerSeconds)),
   );

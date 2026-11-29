@@ -175,7 +175,9 @@ async function tracked(ctx: DbContext, column: 'id' | 'partner' | 'order', value
       AND CASE ${column}
             WHEN 'id' THEN d.id = ${value}::uuid
             WHEN 'order' THEN d.order_id = ${value}::uuid
+            -- F11 (lead decision): a delivery a ban signed him out of is staff's, lift or not.
             ELSE d.partner_id = ${value}::uuid AND d.status IN ('ASSIGNED', 'AT_RESTAURANT', 'PICKED_UP')
+              AND d.courier_signed_out_at IS NULL
           END
     LIMIT 1`;
   return rows[0] ?? null;
