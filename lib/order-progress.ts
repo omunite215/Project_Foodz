@@ -401,6 +401,9 @@ export function cancellationMoney(notice: CancellationNotice, timeZone: string):
 }
 
 export const codeReleasedText = (code: string) => `Your code ${code} is free to use again.`;
+/** F10 S5.5: a store credit given back, by its amount (its code is never shown). */
+export const creditReleasedText = (cents: number) =>
+  `Your ${formatPrice(cents)} store credit is back in your account.`;
 export const REFUND_SLOW_TEXT =
   "This is taking longer than usual. If it hasn't reached your card in 10 business days, call us on {phone}.";
 

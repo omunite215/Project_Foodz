@@ -221,3 +221,6 @@ export function refundingSentence(amount: string, card: string | null, tipInclud
 }
 
 export const codeReleasedSentence = (code: string) => `Your code ${code} is free to use again.`;
+/** F10 S5.5: a store credit given back, by its amount. */
+export const creditReleasedSentence = (cents: number) =>
+  `Your ${formatPrice(cents)} store credit is back in your account.`;

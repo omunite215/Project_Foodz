@@ -754,6 +754,17 @@ export interface FullOrderDetail extends DetailBase {
   support?: {
     cases: { caseId: string; number: number; kind: string; status: string }[];
     creditedCents: number;
+    /** A78.2: the customer's name for "Remove Priya S.'s $25.67 credit?". */
+    customerName: string | null;
+    /** A78.2: credits issued on this order, by last 4 only. */
+    credits: {
+      couponId: string;
+      last4: string;
+      cents: number;
+      sourceOrderNumber: string | null;
+      expiresOnWords: string | null;
+      state: 'available' | 'held' | 'used' | 'expired' | 'removed';
+    }[];
     fromRequestsCents: number;
     actions: {
       refundPart: boolean;
@@ -936,7 +947,10 @@ export const staffCancelEventData = z
     /** The cancellation email already says the money is coming back: no refund email (F4 D45). */
     refundAnnounced: z.boolean(),
     sample: z.boolean(),
+    /** A promo's code given back; never a store credit's (F10 S5.5). */
     codeReleased: z.string().max(40).nullable(),
+    /** F10 S5.5: the store credit that came back, by amount. */
+    creditReleasedCents: z.int().min(0).nullable().optional(),
   })
   .strict();
 

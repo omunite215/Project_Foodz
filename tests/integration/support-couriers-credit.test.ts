@@ -50,6 +50,7 @@ const tracking = await import('@/server/modules/tracking/service');
 const cart = await import('@/server/modules/cart/service');
 const orders = await import('@/server/modules/orders/service');
 const orderViews = await import('@/server/modules/orders/views');
+const boardActions = await import('@/server/modules/board/actions');
 const board = await import('@/server/modules/board/service');
 
 let migrator: PrismaClient;
@@ -532,6 +533,73 @@ describe('store credit spent and left over (M6, S5)', () => {
     expect((await orderViews.loadOrderViewAsSystem(placed.orderId))?.view.creditReleased).toEqual({
       cents: 800,
     });
+  });
+
+  it("tells a cancelled order's store credit by its amount, never its code (S5.5, S3.3)", async () => {
+    const who = await customer(migrator, { tag: 'credit-back' });
+    const actor = { kind: 'user', userId: who.userId, role: 'customer', isDemo: false } as const;
+    const source = await order(who.userId, luis);
+    const credit = await migrator.coupon.create({
+      data: {
+        id: uuid(),
+        code: `CREDIT-BACK-${String(Date.now()).slice(-4).replaceAll(/[01]/g, '7')}-QRST`,
+        description: 'Store credit',
+        type: 'FIXED',
+        value: 1760,
+        usageLimit: 1,
+        perUserLimit: 1,
+        ownerUserId: who.userId,
+        isStoreCredit: true,
+        endsAt: new Date(Date.now() + 300 * 86_400_000),
+        sourceOrderId: source.id,
+      },
+      select: { id: true, code: true },
+    });
+    const dish = await dishIds(migrator);
+    const lines = cartA(dish);
+    const quote = await cart.quoteCart(
+      actor,
+      { lines, creditId: credit.id, tip: { kind: 'none' }, method: 'cash' },
+      { ip: who.browser.ip },
+    );
+    const placed = await orders.placeOrder(
+      actor,
+      press(who, dish, { lines, creditId: credit.id, expectedTotalCents: quote.totalCents }),
+      { ip: who.browser.ip },
+    );
+    if (placed.kind !== 'placed') throw new Error('the cash order was not placed');
+    const { version } = await migrator.order.findUniqueOrThrow({
+      where: { id: placed.orderId },
+      select: { version: true },
+    });
+
+    const cancelled = await call(morgan, () =>
+      boardActions.staffCancelOrderAction({
+        orderId: placed.orderId,
+        expectedVersion: version,
+        reason: 'customer-asked',
+      }),
+    );
+    expect(cancelled?.data?.status).toBe('CANCELLED');
+    expect(JSON.stringify(cancelled)).not.toContain(credit.code);
+    const event = await migrator.orderEvent.findFirstOrThrow({
+      where: { orderId: placed.orderId, type: 'cancelled' },
+      select: { data: true },
+    });
+    expect(event.data).toMatchObject({ codeReleased: null, creditReleasedCents: 1760 });
+
+    // Her order page and the email's notice: the amount, never the code.
+    const loaded = await orderViews.loadOrderViewAsSystem(placed.orderId);
+    expect(loaded?.view.progress.cancellation).toMatchObject({
+      codeReleased: null,
+      creditReleasedCents: 1760,
+    });
+    expect(JSON.stringify(loaded?.view)).not.toContain(credit.code);
+    const notices = await migrator.notification.findMany({
+      where: { userId: who.userId },
+      select: { title: true, body: true },
+    });
+    expect(JSON.stringify(notices)).not.toContain(credit.code);
   });
 
   it('puts the request and its decision on the staff timeline, with the case and who decided (Q7.2)', async () => {

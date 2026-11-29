@@ -940,7 +940,8 @@ async function cancelFlow(
       cancelLineIds: input.lineIds,
       ...(kind === 'card' && { autoRefundReason: 'staff-cancel' as const }),
     });
-    const codeReleased = await releaseOrderCode(ctx, orderId);
+    const released = await releaseOrderCode(ctx, orderId);
+    const codeReleased = released.code;
     const ticked = lines.filter((line) => input.lineIds.includes(line.id));
     const dishes = [...new Set(ticked.map((line) => line.title))];
     const event = await insertEvent(ctx, {
@@ -960,6 +961,7 @@ async function cancelFlow(
         refundAnnounced: kind === 'card',
         sample: kind === 'sample',
         codeReleased,
+        creditReleasedCents: released.creditCents,
       }),
       at: now,
     });
