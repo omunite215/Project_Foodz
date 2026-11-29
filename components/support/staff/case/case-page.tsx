@@ -69,6 +69,7 @@ import {
   ReportBlock,
   RequestBlock,
   route,
+  TimesBlock,
 } from './case-blocks';
 
 /*
@@ -354,14 +355,18 @@ function FullCase({ view, refetch }: { view: FullCaseView; refetch: () => Promis
   const evidence = (
     <>
       <MoneyBlock view={view} />
-      {view.timeline.length > 0 ? (
-        <section aria-labelledby="case-timeline" className={CARD}>
-          <h2 id="case-timeline" className="sr-only">
-            Timeline
-          </h2>
+      <TimesBlock view={view} timeZone={timeZone} />
+      {/* A72.1: F5's timeline for the order, always (its own h2 names it). */}
+      <div className={CARD}>
+        {view.timeline.length > 0 ? (
           <StaffTimeline entries={view.timeline} now={now} timeZone={timeZone} headingLevel="h2" />
-        </section>
-      ) : null}
+        ) : (
+          <>
+            <h2 className="text-body-3 font-semibold text-neutral-1">Timeline</h2>
+            <p className="mt-2 text-body-5 text-neutral-3">Nothing recorded on this order yet.</p>
+          </>
+        )}
+      </div>
       {view.feedback ? (
         <section className={CARD} aria-label="Customer feedback">
           <CustomerFeedbackSection

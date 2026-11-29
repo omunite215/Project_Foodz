@@ -453,6 +453,25 @@ export async function getCase(actor: UserActor, input: unknown, now = new Date()
         }
       : null,
     // A75.1: the order's status now, live with the case.
+    // A72.1: the promised window, when it was delivered and how; who handed it over comes from
+    // the order's timeline on the case page.
+    times: {
+      promised:
+        detail.order.placedAt &&
+        detail.order.arrivalFromMinutes !== null &&
+        detail.order.arrivalToMinutes !== null
+          ? {
+              from: new Date(
+                detail.order.placedAt.getTime() + detail.order.arrivalFromMinutes * 60_000,
+              ).toISOString(),
+              to: new Date(
+                detail.order.placedAt.getTime() + detail.order.arrivalToMinutes * 60_000,
+              ).toISOString(),
+            }
+          : null,
+      deliveredAt: detail.order.deliveredAt?.toISOString() ?? null,
+      handover: detail.order.delivery?.handoverHow ?? null,
+    },
     orderHelp: detail.orderHelp
       ? {
           ...detail.orderHelp,
@@ -518,22 +537,7 @@ export async function getCase(actor: UserActor, input: unknown, now = new Date()
             : null,
         timeZone: clock.timeZone,
       }),
-      credits: loaded.credits.map((credit) => ({
-        couponId: credit.id,
-        last4: codeLast4(credit.code),
-        cents: credit.value,
-        sourceOrderNumber: credit.sourceOrder?.number ?? null,
-        expiresOnWords: credit.endsAt ? expiresOnWords(credit.endsAt, clock.timeZone) : null,
-        state: credit.removedAt
-          ? 'removed'
-          : credit.usedCount > 0
-            ? 'used'
-            : credit.redemptions.some((redemption) => redemption.status === 'RESERVED')
-              ? 'held'
-              : credit.endsAt && credit.endsAt.getTime() <= now.getTime()
-                ? 'expired'
-                : 'available',
-      })),
+      credits: loaded.credits.map((credit) => creditView(credit, now, clock.timeZone)),
     },
     courier: courierPanel(loaded.courier, directory.courier_id),
     otherCases: loaded.others.map((other) => ({
@@ -632,6 +636,26 @@ function moneyLeft(
       oursCents: ours,
       creditedCents: order.creditedCents,
     }),
+  };
+}
+
+/** A store credit as staff see it: last 4 of the code only, its amount, source and state. */
+function creditView(credit: repo.CreditRow, now: Date, timeZone: string) {
+  return {
+    couponId: credit.id,
+    last4: codeLast4(credit.code),
+    cents: credit.value,
+    sourceOrderNumber: credit.sourceOrder?.number ?? null,
+    expiresOnWords: credit.endsAt ? expiresOnWords(credit.endsAt, timeZone) : null,
+    state: credit.removedAt
+      ? ('removed' as const)
+      : credit.usedCount > 0
+        ? ('used' as const)
+        : credit.redemptions.some((redemption) => redemption.status === 'RESERVED')
+          ? ('held' as const)
+          : credit.endsAt && credit.endsAt.getTime() <= now.getTime()
+            ? ('expired' as const)
+            : ('available' as const),
   };
 }
 
@@ -848,9 +872,10 @@ export async function timelineCases(
 }
 
 /** F5's order detail, Support section (A76, A77.2, A78.1): cases, credit and what may be done. */
-export async function getOrderSupport(actor: UserActor, orderId: string) {
+export async function getOrderSupport(actor: UserActor, orderId: string, now = new Date()) {
   const rows = await runAs(actor, (ctx) => repo.findOrderSupport(ctx, orderId));
   if (!rows) return null;
+  const clock = await storeClock(now);
   const open = rows.cases.find(
     (row) =>
       row.kind === 'REFUND' && ['SENT', 'IN_REVIEW', 'NEEDS_INFO', 'ON_HOLD'].includes(row.status),
@@ -866,6 +891,9 @@ export async function getOrderSupport(actor: UserActor, orderId: string) {
       status: row.status,
     })),
     creditedCents: rows.order.creditedCents,
+    // A78.2: the credits issued on this order, for ADMIN's "Remove credit" (last 4 only).
+    customerName: rows.order.user.name,
+    credits: rows.credits.map((credit) => creditView(credit, clock.now, clock.timeZone)),
     fromRequestsCents: rows.refunds
       .filter((row) => row.kind === 'case' && row.status === 'SUCCEEDED')
       .reduce((sum, row) => sum + row.amountCents, 0),

@@ -368,3 +368,70 @@ export const reportActionWords = (action: string | null) =>
         action,
       ) ?? '—')
     : '—';
+
+export interface CaseTimes {
+  promised: { from: string; to: string } | null;
+  deliveredAt: string | null;
+  /** F8's record on the delivery: 'code', 'staff-confirmed', 'admin-override', 'demo'. */
+  handover: string | null;
+}
+
+export interface HandedOverBy {
+  reason: string | null;
+  staff: { name: string | null; role: string } | null;
+}
+
+const ROLE_WORDS: Record<string, string> = {
+  support: 'Support',
+  admin: 'Admin',
+  kitchen: 'Kitchen',
+  content_editor: 'Content',
+};
+
+/**
+ * A72.1, design 3.11: the case's times as rows, "Promised 7:35 pm–7:50 pm", "Delivered 7:46 pm ·
+ * with the code" (or "confirmed by Morgan Diaz (Support)", "marked by …", "our own driver") and,
+ * when it came after the window, "Late by 38 min". `clock` words a time in the store's zone.
+ */
+export function caseTimesRows(
+  times: CaseTimes,
+  by: HandedOverBy | null,
+  clock: (iso: string) => string,
+): { label: string; value: string }[] {
+  const rows: { label: string; value: string }[] = [];
+  if (times.promised) {
+    rows.push({
+      label: 'Promised',
+      value: `${clock(times.promised.from)}–${clock(times.promised.to)}`,
+    });
+  }
+  if (!times.deliveredAt) return rows;
+  const who = by?.staff?.name
+    ? `${by.staff.name} (${ROLE_WORDS[by.staff.role] ?? by.staff.role})`
+    : null;
+  const how =
+    times.handover === 'code'
+      ? 'with the code'
+      : times.handover === 'staff-confirmed'
+        ? `confirmed by ${who ?? 'Foodz staff'}`
+        : times.handover === 'admin-override'
+          ? `marked by ${who ?? 'an admin'}`
+          : by?.reason === 'own-driver'
+            ? 'our own driver'
+            : by?.reason === 'customer-collected'
+              ? 'collected by the customer'
+              : who
+                ? `marked by ${who}`
+                : null;
+  rows.push({
+    label: 'Delivered',
+    value: how ? `${clock(times.deliveredAt)} · ${how}` : clock(times.deliveredAt),
+  });
+  if (times.promised) {
+    const late = Math.floor(
+      (Date.parse(times.deliveredAt) - Date.parse(times.promised.to)) / 60_000,
+    );
+    if (late >= 1) rows.push({ label: 'Late by', value: `${late} min` });
+  }
+  return rows;
+}

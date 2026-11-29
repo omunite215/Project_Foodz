@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   activeChips,
+  caseTimesRows,
   dueParts,
   reportActionWords,
   reportDecisionWords,
@@ -149,5 +150,50 @@ describe("the Reports tab's words (F10 S5)", () => {
     expect(reportActionWords('suspended')).toBe('Suspended');
     expect(reportActionWords('none')).toBe('No further action');
     expect(reportActionWords(null)).toBe('—');
+  });
+});
+
+const nyClock = (iso: string) =>
+  new Intl.DateTimeFormat('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone: 'America/New_York',
+  })
+    .format(new Date(iso))
+    .replace(' PM', ' pm')
+    .replace(' AM', ' am');
+
+describe("the case's times (A72.1, design 3.11)", () => {
+  const promised = { from: '2026-11-21T00:35:00Z', to: '2026-11-21T00:50:00Z' };
+
+  it('says the window, when and how it was handed over, and how late', () => {
+    expect(
+      caseTimesRows(
+        { promised, deliveredAt: '2026-11-21T00:46:00Z', handover: 'code' },
+        null,
+        nyClock,
+      ),
+    ).toEqual([
+      { label: 'Promised', value: '7:35 pm–7:50 pm' },
+      { label: 'Delivered', value: '7:46 pm · with the code' },
+    ]);
+    expect(
+      caseTimesRows(
+        { promised, deliveredAt: '2026-11-21T01:28:00Z', handover: 'staff-confirmed' },
+        { reason: null, staff: { name: 'Morgan Diaz', role: 'support' } },
+        nyClock,
+      ),
+    ).toEqual([
+      { label: 'Promised', value: '7:35 pm–7:50 pm' },
+      { label: 'Delivered', value: '8:28 pm · confirmed by Morgan Diaz (Support)' },
+      { label: 'Late by', value: '38 min' },
+    ]);
+    expect(
+      caseTimesRows(
+        { promised: null, deliveredAt: '2026-11-21T00:46:00Z', handover: null },
+        { reason: 'own-driver', staff: { name: 'Alex Kim', role: 'kitchen' } },
+        nyClock,
+      ),
+    ).toEqual([{ label: 'Delivered', value: '7:46 pm · our own driver' }]);
   });
 });

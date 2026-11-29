@@ -1,6 +1,12 @@
 import type { Page, TestInfo } from '@playwright/test';
 import { Client } from 'pg';
-import { signIn } from '../account/support';
+import {
+  ADMIN_EMAIL,
+  ADMIN_PASSWORD,
+  adminTotpSecret,
+  freshTotp,
+  signIn,
+} from '../account/support';
 import {
   ACCOUNTS,
   codeFor,
@@ -89,6 +95,41 @@ test('Decide on 501: every dish needs a choice, then credit with the code step',
   await expect(
     page.getByRole('heading', { name: /^Approved \$\d+\.\d{2} as credit$/ }),
   ).toBeVisible();
+});
+
+test("ADMIN can remove 501's credit from the order detail and the case (A78.2)", async ({
+  page,
+}) => {
+  const secret = adminTotpSecret();
+  test.skip(
+    !secret || !ADMIN_PASSWORD,
+    'Needs the seeded admin (E2E_SEED_OUTPUT, SEED_ADMIN_PASSWORD).',
+  );
+  const [order] = await sql<{ id: string }>(
+    "SELECT id::text AS id FROM orders WHERE number = 'S3001'",
+  );
+  test.skip(!order, 'S3001 is missing: run seed:support first.');
+  await open(page, `/sign-in?callbackUrl=${encodeURIComponent(`/admin/orders/${order!.id}`)}`);
+  await page.getByLabel('Email').fill(ADMIN_EMAIL);
+  await page.getByLabel('Password', { exact: true }).fill(ADMIN_PASSWORD);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByLabel('6-digit code').fill(await freshTotp(secret!));
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.waitForURL((url) => !url.pathname.startsWith('/sign-in'), { timeout: 30_000 });
+  await page.waitForLoadState('networkidle');
+
+  const support = page.getByRole('region', { name: 'Support' });
+  await support
+    .getByRole('button', { name: /^More actions for credit / })
+    .first()
+    .click();
+  await page.getByRole('menuitem', { name: 'Remove credit' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(
+    dialog.getByRole('heading', { name: /^Remove Hana K\.'s \$\d+\.\d{2} credit\?$/ }),
+  ).toBeVisible();
+  await dialog.getByRole('button', { name: 'Keep credit' }).click();
+  await expect(dialog).toBeHidden();
 });
 
 test('Reject 503: every dish at None asks for the reason the customer sees', async ({

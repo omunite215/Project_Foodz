@@ -257,6 +257,12 @@ export const REFUND_CASE: FullCaseView = {
   timeline: [],
   feedback: null,
   payment: null,
+  handedOverBy: null,
+  times: {
+    promised: { from: at(-95), to: at(-85) },
+    deliveredAt: at(-90),
+    handover: 'code',
+  },
 };
 
 export const COURIER_CASE: FullCaseView = {
@@ -319,4 +325,5 @@ export const MASKED_CASE: MaskedCaseView = {
   timeline: [],
   feedback: null,
   payment: null,
+  handedOverBy: null,
 };

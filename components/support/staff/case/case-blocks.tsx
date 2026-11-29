@@ -33,7 +33,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Spinner } from '@/components/ui/spinner';
 import { callAction } from '@/lib/action-result';
-import { firstName, KIND_CHIPS, shortPerson } from '@/lib/admin/support-text';
+import { caseTimesRows, firstName, KIND_CHIPS, shortPerson } from '@/lib/admin/support-text';
 import { methodLine } from '@/lib/board/text';
 import { formatPrice } from '@/lib/format';
 import { clockOf, counterWords, shortDay } from '@/lib/help-text';
@@ -472,6 +472,29 @@ export function MoneyBlock({ view }: { view: FullCaseView }) {
           Dispute open: no refund or credit can be given on this order.
         </FormAlert>
       ) : null}
+    </Section>
+  );
+}
+
+// ------------------------------------------------------------------ times (3.11)
+
+/** A72.1: the promised window, when it was delivered and how, and how late. */
+export function TimesBlock({ view, timeZone }: { view: FullCaseView; timeZone: string }) {
+  const rows = caseTimesRows(view.times, view.handedOverBy, (iso) => clockOf(iso, timeZone));
+  if (rows.length === 0) return null;
+  return (
+    <Section id="case-times" title="Times">
+      <dl className="space-y-1.5">
+        {rows.map((row) => (
+          <div
+            key={row.label}
+            className="flex items-baseline justify-between gap-4 text-body-4 text-neutral-2 tabular-nums"
+          >
+            <dt>{row.label}</dt>
+            <dd className="text-right text-neutral-1">{row.value}</dd>
+          </div>
+        ))}
+      </dl>
     </Section>
   );
 }

@@ -23,7 +23,7 @@ test.beforeAll(async () => {
   try {
     const result = await client.query<{ id: string; number: string }>(
       'SELECT id::text AS id, number::text AS number FROM support_cases WHERE number = ANY($1::bigint[])',
-      [[501, 502, 503, 504, 505, 506]],
+      [[501, 502, 503, 504, 505, 506, 507]],
     );
     for (const row of result.rows) ids.set(Number(row.number), row.id);
   } finally {
@@ -53,6 +53,13 @@ test('Morgan reads a refund request, takes and releases it, and adds a note', as
   await expect(money.getByText(/^Paid \$\d+\.\d{2} · refunded \$/)).toBeVisible();
   await expect(money.getByText('Subtotal')).toBeVisible();
   await expect(money.getByText('Total', { exact: true })).toBeVisible();
+  // A72.1: the times (502 came 38 minutes after the window) and F5's timeline.
+  const times = page.locator('section[aria-labelledby="case-times"]');
+  await expect(times.getByText('Promised', { exact: true })).toBeVisible();
+  await expect(times.getByText(/ · with the code$/)).toBeVisible();
+  await expect(times.getByText('38 min', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Timeline' })).toBeVisible();
+  expect(await page.locator('ol[aria-label="Order timeline"] > li').count()).toBeGreaterThan(4);
   await expect(page.getByRole('heading', { name: 'Customer', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Decide' }).first()).toBeVisible();
   await expectNoSidewaysScroll(page);
@@ -86,6 +93,12 @@ test('flags, lines and the courier history read as words, never codes (U11, 3.13
       .getByText('Never arrived', { exact: true }),
   ).toBeVisible();
   await expect(page.getByText('never-arrived')).toHaveCount(0);
+
+  // A72.4: a kitchen-wait report from a courier shows F8's times.
+  await page.goto(caseUrl(507));
+  await expect(
+    page.getByText(/^Arrived at the kitchen .+ · picked up .+ · waited 25 min$/),
+  ).toBeVisible();
 
   await page.goto(caseUrl(506));
   const courier = page.locator('section[aria-labelledby="case-courier"]');

@@ -100,7 +100,12 @@ interface OrderFacts {
   lateMinutes?: number;
   courier: string;
   disputed?: boolean;
+  /** How long he stood at the counter before picking up (A72.4); 6 minutes by default. */
+  kitchenWaitMinutes?: number;
 }
+
+/** The kitchen's steps on the fixture orders' timelines (F5), by the seeded kitchen lead. */
+const KITCHEN_LEAD = { name: 'Alex Kim', role: 'kitchen' } as const;
 
 async function fixtureOrder(tx: Tx, dishId: string, facts: OrderFacts): Promise<FixtureOrder> {
   const subtotal = facts.lines.reduce((sum, line) => sum + line.price * line.quantity, 0);
@@ -112,6 +117,14 @@ async function fixtureOrder(tx: Tx, dishId: string, facts: OrderFacts): Promise<
     facts.deliveredAt.getTime() - (arrivalTo + (facts.lateMinutes ?? -10)) * MINUTE,
   );
   const pickedUpAt = new Date(facts.deliveredAt.getTime() - 15 * MINUTE);
+  const wait = facts.kitchenWaitMinutes ?? 6;
+  const atKitchenAt = new Date(pickedUpAt.getTime() - wait * MINUTE);
+  const acceptedAt = new Date(placedAt.getTime() + MINUTE);
+  const preparingAt = new Date(placedAt.getTime() + 2 * MINUTE);
+  // A long wait at the counter means the food was ready only just before he took it.
+  const readyAt = new Date(
+    wait > 10 ? pickedUpAt.getTime() - MINUTE : atKitchenAt.getTime() - 2 * MINUTE,
+  );
   const order = await tx.order.create({
     data: {
       id: seedId(`order-${facts.number}`),
@@ -138,6 +151,9 @@ async function fixtureOrder(tx: Tx, dishId: string, facts: OrderFacts): Promise<
       arrivalFromMinutes: 25,
       arrivalToMinutes: arrivalTo,
       placedAt,
+      acceptedAt,
+      preparingAt,
+      readyAt,
       pickedUpAt,
       deliveredAt: facts.deliveredAt,
       createdAt: new Date(placedAt.getTime() - MINUTE),
@@ -168,8 +184,63 @@ async function fixtureOrder(tx: Tx, dishId: string, facts: OrderFacts): Promise<
   // The ledger trigger writes the courier's entries at the delivered time (F9).
   await tx.$executeRaw`
     UPDATE deliveries SET status = 'DELIVERED', delivered_at = ${facts.deliveredAt}::timestamp(3),
-      ended_at = ${facts.deliveredAt}::timestamp(3), handover_how = 'code'
+      ended_at = ${facts.deliveredAt}::timestamp(3), handover_how = 'code',
+      at_restaurant_at = ${atKitchenAt}::timestamp(3)
     WHERE id = ${delivery.id}::uuid`;
+  // F5's timeline for the order (A72.1): placed, the kitchen's steps, and the courier's pickup and
+  // hand-over with the code.
+  const method = facts.card ? 'card' : 'cash';
+  type Step = 'PLACED' | 'ACCEPTED' | 'PREPARING' | 'READY';
+  const kitchen = (type: string, from: Step, to: Step, at: Date, version: number) => ({
+    orderId: order.id,
+    type,
+    fromStatus: from,
+    toStatus: to,
+    actorId: null,
+    data: { by: KITCHEN_LEAD, versionAfter: version },
+    createdAt: at,
+  });
+  await tx.orderEvent.createMany({
+    data: [
+      {
+        orderId: order.id,
+        type: 'created',
+        toStatus: 'PLACED',
+        actorId: facts.customer.id,
+        data: { actor: 'customer', method },
+        createdAt: placedAt,
+      },
+      {
+        orderId: order.id,
+        type: 'placed',
+        toStatus: 'PLACED',
+        actorId: facts.customer.id,
+        data: { actor: 'customer', method },
+        createdAt: new Date(placedAt.getTime() + 1),
+      },
+      kitchen('accepted', 'PLACED', 'ACCEPTED', acceptedAt, 2),
+      kitchen('preparing', 'ACCEPTED', 'PREPARING', preparingAt, 3),
+      kitchen('ready', 'PREPARING', 'READY', readyAt, 4),
+      {
+        orderId: order.id,
+        type: 'picked-up',
+        fromStatus: 'READY',
+        toStatus: 'PICKED_UP',
+        actorId: null,
+        data: { actor: 'courier', partnerId: facts.courier },
+        createdAt: pickedUpAt,
+      },
+      {
+        orderId: order.id,
+        type: 'delivered',
+        fromStatus: 'PICKED_UP',
+        toStatus: 'DELIVERED',
+        actorId: null,
+        data: { actor: 'courier', partnerId: facts.courier },
+        createdAt: facts.deliveredAt,
+      },
+    ],
+  });
   return { ...order, deliveryId: delivery.id };
 }
 
@@ -389,6 +460,8 @@ export async function resetSupportFixtures(
     number: 'S3007',
     courier: people.luis,
     deliveredAt: ago(240),
+    // 507: Luis waited 25 minutes at the counter.
+    kitchenWaitMinutes: 25,
     lines: [{ ...KIMCHI, quantity: 1 }],
   });
   await order({
