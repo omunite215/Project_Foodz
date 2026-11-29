@@ -127,6 +127,24 @@ afterAll(async () => {
 });
 
 describe('banning a customer (A88, K2)', () => {
+  it("reads an ended session as signed out without touching the tab's cookies (QA N4)", async () => {
+    const noor = await staffMember(migrator, 'support', { name: 'Noor Rahman' });
+    const cookie = [...noor.browser.jar.keys()].find((name) => name.includes('session_token'));
+    expect(cookie).toBeDefined();
+    const banned = await ban(daniel, noor.userId);
+    expect(banned?.serverError).toBeUndefined();
+    // A write here re-renders the page inside a Server Action, and the layout then sends the tab
+    // to sign-in before its "You've been signed out" cover shows; during a render it can land
+    // after the response, where Next refuses it.
+    switchBrowser(noor.browser);
+    const { getSession } = await import('@/server/auth/session');
+    expect(await getSession()).toBeNull();
+    expect(noor.browser.jar.has(cookie!)).toBe(true);
+    switchBrowser(noor.browser);
+    expect((await actions.usersListAction({}))?.serverError?.code).toBe('UNAUTHENTICATED');
+    expect(noor.browser.jar.has(cookie!)).toBe(true);
+  });
+
   it('previews in words, then signs her out everywhere at once and says so', async () => {
     const mila = await customer();
     const opened = await preview(morgan, mila.userId);
@@ -437,7 +455,8 @@ describe('the list and the account page (A86, A87)', () => {
     await expect(page.generateMetadata(props)).resolves.toMatchObject({
       title: expect.any(String),
     });
-  });
+    // Importing the page's component tree takes a while when every suite runs at once.
+  }, 120_000);
 
   it('finds an account by email and shows its ban panel', async () => {
     const mila = await customer();

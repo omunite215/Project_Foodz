@@ -11,6 +11,11 @@ import * as repo from './repo';
 
 const LAST_SEEN_SECONDS = 5 * 60;
 
+/** Y1: whether the session behind a cookie still exists; an indexed lookup by its token. */
+export async function sessionIsLive(token: string): Promise<boolean> {
+  return runAsSystem('live session', (ctx) => repo.sessionIsLive(ctx, token));
+}
+
 /** K3.1: one indexed lookup, for partners only. */
 export async function partnerBanWaits(userId: string): Promise<boolean> {
   return runAsSystem('pending ban', (ctx) => repo.hasPendingBan(ctx, userId));

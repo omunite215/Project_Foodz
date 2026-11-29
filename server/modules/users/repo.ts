@@ -643,6 +643,13 @@ export async function hasActiveBan(ctx: DbContext, userId: string): Promise<bool
   return rows[0]?.banned ?? false;
 }
 
+/** Whether a session token still has a live row (a ban or a sign-out everywhere deletes them). */
+export async function sessionIsLive(ctx: DbContext, token: string): Promise<boolean> {
+  const rows = await db(ctx).$queryRaw<{ live: boolean }[]>`
+    SELECT EXISTS (SELECT 1 FROM sessions WHERE token = ${token} AND expires_at > app_now()) AS live`;
+  return rows[0]?.live ?? false;
+}
+
 export async function hasPendingBan(ctx: DbContext, userId: string): Promise<boolean> {
   const rows = await db(ctx).$queryRaw<{ pending: boolean }[]>`
     SELECT EXISTS (SELECT 1 FROM user_bans WHERE user_id = ${userId}::uuid AND state = 'PENDING') AS pending`;

@@ -1,8 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { getSession } = vi.hoisted(() => ({ getSession: vi.fn<() => Promise<unknown>>() }));
-vi.mock('next/headers', () => ({ headers: async () => new Headers() }));
+const { getSession, sessionIsLive } = vi.hoisted(() => ({
+  getSession: vi.fn<() => Promise<unknown>>(),
+  sessionIsLive: vi.fn<(token: string) => Promise<boolean>>(async () => true),
+}));
+// A browser with a session cookie (the token, then its signature).
+vi.mock('next/headers', () => ({
+  headers: async () => new Headers({ cookie: 'foodz.session_token=tok123.sig' }),
+}));
 vi.mock('./index', () => ({ auth: { api: { getSession } } }));
+vi.mock('@/server/modules/users/presence', () => ({
+  sessionIsLive,
+  noteLastSeen: async () => undefined,
+  partnerBanWaits: async () => false,
+}));
 
 const { requirePermission } = await import('./session');
 
@@ -22,6 +33,7 @@ const readOrders = { order: ['read-any'] } as const;
 
 beforeEach(() => {
   getSession.mockReset();
+  sessionIsLive.mockClear();
 });
 
 describe('requirePermission', () => {
@@ -106,5 +118,16 @@ describe('the 12-hour staff session (F5 U11)', () => {
     await expect(requirePermission({ order: ['create'] })).resolves.toMatchObject({
       role: 'customer',
     });
+  });
+});
+
+describe('getSession (F11 QA N4)', () => {
+  it('reads a cookie whose session is gone as signed out, without asking the library', async () => {
+    const { getSession: read } = await import('./session');
+    sessionIsLive.mockResolvedValueOnce(false);
+    signedIn({ role: 'support', twoFactorEnabled: true });
+    await expect(read()).resolves.toBeNull();
+    expect(sessionIsLive).toHaveBeenCalledWith('tok123');
+    expect(getSession).not.toHaveBeenCalled();
   });
 });

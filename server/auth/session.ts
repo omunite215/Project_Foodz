@@ -1,15 +1,30 @@
 import 'server-only';
+import { getSessionCookie } from 'better-auth/cookies';
 import { headers } from 'next/headers';
 import { after } from 'next/server';
 import { cache } from 'react';
 import type { Actor } from '@/server/db/context';
 import { demoReadOnly, forbidden, twoFactorRequired, unauthenticated } from '@/server/errors';
-import { noteLastSeen, partnerBanWaits } from '@/server/modules/users/presence';
+import { noteLastSeen, partnerBanWaits, sessionIsLive } from '@/server/modules/users/presence';
 import { auth } from './index';
 import { can, isRole, isStaff, type Permission } from './roles';
 import { staffSessionOver } from './staff-session';
 
-export const getSession = cache(async () => auth.api.getSession({ headers: await headers() }));
+/**
+ * The request's session. A cookie whose session is gone (a ban, a role change, staff's sign-out
+ * everywhere) reads as signed out here, before the library sees it: the library would clear the
+ * cookie, which inside a Server Action re-renders the page (the layout then sends an open tab to
+ * sign-in before its "You've been signed out" cover shows) and during a render can land after
+ * the response, where Next refuses cookie writes (F11 QA N4).
+ */
+export const getSession = cache(async () => {
+  const requestHeaders = await headers();
+  const cookie = getSessionCookie(requestHeaders, { cookiePrefix: 'foodz' });
+  if (!cookie) return null;
+  const token = decodeURIComponent(cookie).split('.')[0] ?? '';
+  if (!token || !(await sessionIsLive(token))) return null;
+  return auth.api.getSession({ headers: requestHeaders });
+});
 
 export type UserActor = Extract<Actor, { kind: 'user' }>;
 
