@@ -435,3 +435,12 @@ export function caseTimesRows(
   }
   return rows;
 }
+
+/**
+ * The urgent banner's rows (A70.6, acceptance U1): newest first, so the case happening now is
+ * always named; three at most, the rest counted.
+ */
+export function urgentBannerRows<T extends { at: string }>(urgent: readonly T[]) {
+  const sorted = urgent.toSorted((a, b) => b.at.localeCompare(a.at));
+  return { shown: sorted.slice(0, 3), more: Math.max(0, sorted.length - 3) };
+}

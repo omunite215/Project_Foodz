@@ -3,6 +3,7 @@ import {
   activeChips,
   caseTimesRows,
   dueParts,
+  urgentBannerRows,
   reportActionWords,
   reportDecisionWords,
   caseCountWords,
@@ -195,5 +196,20 @@ describe("the case's times (A72.1, design 3.11)", () => {
         nyClock,
       ),
     ).toEqual([{ label: 'Delivered', value: '7:46 pm · our own driver' }]);
+  });
+});
+
+const minuteOf = (minutes: number) => new Date(Date.UTC(2026, 10, 29, 7, minutes)).toISOString();
+
+describe('the urgent banner names the newest case (A70.6, acceptance U1)', () => {
+  it('lists newest first and folds only the oldest into "and N more"', () => {
+    const rows = urgentBannerRows([
+      { caseId: 'old', at: minuteOf(0) },
+      { caseId: 'b', at: minuteOf(10) },
+      { caseId: 'c', at: minuteOf(20) },
+      { caseId: 'accident-now', at: minuteOf(30) },
+    ]);
+    expect(rows.shown.map((row) => row.caseId)).toEqual(['accident-now', 'c', 'b']);
+    expect(rows.more).toBe(1);
   });
 });
