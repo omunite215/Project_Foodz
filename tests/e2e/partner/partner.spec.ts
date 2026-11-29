@@ -193,6 +193,13 @@ test('Diego goes online with his location, sees the idle screen, and goes offlin
   context,
 }, testInfo) => {
   test.skip(projectOf(testInfo) !== 'partner-360', "One project changes Diego's online state.");
+  // A stack with the board seed loaded may have a ready order waiting nearby, and dispatch offers
+  // it the moment he's online at the kitchen. This test is about the idle screen: he declines any
+  // offer that comes up over it, and every check below still runs on that screen.
+  const offer = page.getByRole('dialog', { name: 'New order offer' });
+  await page.addLocatorHandler(offer, async () => {
+    await offer.getByRole('button', { name: 'Decline order' }).click();
+  });
   await context.grantPermissions(['geolocation']);
   await context.setGeolocation({ ...ROUTE.R0, accuracy: 15 });
   await signInTo(page, PARTNERS.diego);
