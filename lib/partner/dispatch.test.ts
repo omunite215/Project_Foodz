@@ -19,8 +19,11 @@ import {
   onOfferEnded,
   openOffer,
   pollCurrent,
+  flushUrgent,
   reportProblem,
+  reportUrgent,
   resetDispatchForTests,
+  URGENT_BACKOFF_MS,
   tellNobodyAnswered,
 } from './dispatch';
 
@@ -573,5 +576,81 @@ describe('an accepted offer on a screen without the map (QA U1)', () => {
     expect(acceptedSince(3, { id: 3, how: 'accepted' })).toBe(false);
     expect(acceptedSince(0, { id: 4, how: 'declined' })).toBe(false);
     expect(acceptedSince(0, null)).toBe(false);
+  });
+});
+
+describe('urgent reports (F10 P67.2, P67.3)', () => {
+  const problemPath = `POST /api/v1/partner/deliveries/${delivery.deliveryId}/problem`;
+  const told = () => ({
+    status: 200,
+    body: { since: new Date(NOW).toISOString(), incident: { id: 'c1', urgent: true, told: true } },
+  });
+  beforeEach(() => {
+    dispatchStore.setState((state) => ({ ...state, delivery }));
+    routes['GET /api/v1/partner/deliveries/current'] = () => ({ status: 200, body: delivery });
+  });
+
+  it('is told only when the server has the case', async () => {
+    routes[problemPath] = told;
+    expect(await reportUrgent('accident')).toBe('told');
+    expect(dispatchStore.state.urgentLast).toMatchObject({ kind: 'accident', outcome: 'told' });
+  });
+
+  it('never calls a refusal the demo: a limit or a gone delivery fails plainly', async () => {
+    routes[problemPath] = () => ({
+      status: 429,
+      body: { code: 'RATE_LIMITED', message: "You've reported a lot of problems." },
+    });
+    expect(await reportUrgent('accident')).toBe('failed');
+    routes[problemPath] = () => ({ status: 409, body: { code: 'NOT_ASSIGNED', message: 'x' } });
+    expect(await reportUrgent('unsafe')).toBe('failed');
+    expect(dispatchStore.state.urgentLast?.outcome).toBe('failed');
+  });
+
+  it('says demo only when the server says so', async () => {
+    routes[problemPath] = () => ({
+      status: 200,
+      body: { since: new Date(NOW).toISOString(), incident: null, demo: true },
+    });
+    expect(await reportUrgent('accident')).toBe('demo');
+    routes[problemPath] = () => ({
+      status: 403,
+      body: { code: 'DEMO_READ_ONLY', message: "Reports aren't sent in the demo." },
+    });
+    expect(await reportUrgent('accident')).toBe('demo');
+  });
+
+  it('holds a report a dead zone or a 5xx lost, and sends it by itself until confirmed', async () => {
+    // The phone says it's online, but the request never arrives.
+    routes[problemPath] = () => 'network';
+    expect(await reportUrgent('unsafe')).toBe('held');
+    expect(dispatchStore.state.urgentHeld).toMatchObject({
+      deliveryId: delivery.deliveryId,
+      kind: 'unsafe',
+    });
+
+    // Still nothing, then a server error: it keeps trying with backoff, no sheet needed.
+    await vi.advanceTimersByTimeAsync(URGENT_BACKOFF_MS[0]);
+    routes[problemPath] = () => ({ status: 503, body: { code: 'UNAVAILABLE' } });
+    await vi.advanceTimersByTimeAsync(URGENT_BACKOFF_MS[1]);
+    expect(dispatchStore.state.urgentHeld?.kind).toBe('unsafe');
+
+    // Signal: the next try reaches the server and the held report is done.
+    routes[problemPath] = told;
+    await vi.advanceTimersByTimeAsync(URGENT_BACKOFF_MS[2]);
+    await flush();
+    expect(dispatchStore.state.urgentHeld).toBeNull();
+    expect(dispatchStore.state.urgentLast).toMatchObject({ kind: 'unsafe', outcome: 'told' });
+    const sends = calls.filter((call) => `${call.method} ${call.path}` === problemPath);
+    expect(sends.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('can be sent at once when signal or the app comes back', async () => {
+    routes[problemPath] = () => 'network';
+    await reportUrgent('accident');
+    routes[problemPath] = told;
+    await flushUrgent();
+    expect(dispatchStore.state.urgentHeld).toBeNull();
+    expect(dispatchStore.state.urgentLast?.outcome).toBe('told');
   });
 });

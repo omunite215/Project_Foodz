@@ -12,6 +12,11 @@ export const REPORT_WORDS = {
   photosChecking: 'Your photos are still being checked. Try again in a minute.',
   photosFailed: "We couldn't open your photos. Try again.",
   told: 'Foodz support has been told and will call you.',
+  /** P67.2: an urgent report that can't be sent says so; never "sent" without the server. */
+  urgentFailed: "We couldn't send this. Call 911 if anyone is hurt, then call Foodz Kitchen on",
+  /** P67.3: the screen's line while a held urgent report waits for signal. */
+  waitingToSend:
+    "Stay safe. Your report is waiting to send. We'll send it as soon as you have signal.",
   savedOffline: "Saved. We'll send it as soon as you're back online.",
   sentLine: 'Sent. Foodz support will look at it.',
   noteRequired: 'Tell Foodz what happened.',

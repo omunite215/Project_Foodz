@@ -149,6 +149,16 @@ beforeEach(async () => {
   const { resetRateLimit } = await import('@/server/security/rate-limit');
   await resetRateLimit('help.request', `user:${priya.userId}`);
   await resetRateLimit('help.message', `user:${priya.userId}`);
+  for (const courier of [luis, grace]) {
+    for (const policy of [
+      'partner.problem',
+      'partner.problem-urgent',
+      'partner.report',
+      'partner.report-urgent',
+    ] as const) {
+      await resetRateLimit(policy, `user:${courier.userId}`);
+    }
+  }
   await quietDispatch(migrator);
   setPaymentGatewayForTests(new FakeStripe());
   mocks.send.mockClear();
@@ -188,6 +198,42 @@ describe("couriers' reports (P65–P68, A80)", () => {
     await expect(incidents.getMyReport(grace.actor, { reportId: found.id })).rejects.toThrow(
       /could not be found/,
     );
+  });
+
+  it("never refuses an accident or safety report at F8's problem limit (acceptance F1)", async () => {
+    const { enforceRateLimit } = await import('@/server/security/rate-limit');
+    const held = await order(priya.userId, luis, 'PICKED_UP');
+    // Ten problems this hour on other deliveries: F8's limit is used up.
+    for (let index = 0; index < 10; index += 1) {
+      await enforceRateLimit('partner.problem', `user:${luis.userId}`);
+    }
+    await expect(
+      tracking.reportProblem(luis.actor, held.deliveryId, { kind: 'vehicle' }),
+    ).rejects.toThrow(/reported a lot of problems/);
+    const urgent = await tracking.reportProblem(luis.actor, held.deliveryId, { kind: 'accident' });
+    expect(urgent.incident).toMatchObject({ urgent: true, told: true });
+    expect(urgent).not.toHaveProperty('demo');
+
+    // The daily report limit doesn't stop an urgent report's details either.
+    for (let index = 0; index < 10; index += 1) {
+      await enforceRateLimit('partner.report', `user:${luis.userId}`);
+    }
+    const details = await incidents.fileIncident(luis.actor, {
+      deliveryId: held.deliveryId,
+      kind: 'unsafe',
+      note: 'A man followed me to the door.',
+      uploadIds: [],
+      idempotencyKey: uuid(),
+    });
+    expect(details).toMatchObject({ urgent: true, told: true });
+    await expect(
+      incidents.fileIncident(luis.actor, {
+        deliveryId: held.deliveryId,
+        kind: 'address',
+        uploadIds: [],
+        idempotencyKey: uuid(),
+      }),
+    ).rejects.toThrow(/sent a lot of reports today/);
   });
 
   it("keeps a second courier's report on his own case when the order moves (gate S5)", async () => {

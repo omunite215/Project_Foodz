@@ -1,4 +1,5 @@
 import 'server-only';
+import { enforceRateLimit } from '@/server/security/rate-limit';
 import { v7 as uuidv7 } from 'uuid';
 import { isStaff } from '@/server/auth/roles';
 import type { UserActor } from '@/server/auth/session';
@@ -113,6 +114,13 @@ export async function fileIncident(
 ): Promise<PartnerReportResult> {
   const self = await partnerSelf(actor, true);
   const parsed = partnerReportInput.parse(body);
+  // P67.2: the details of an accident or safety report never meet the daily report limit.
+  await enforceRateLimit(
+    URGENT_INCIDENT_KINDS.some((value) => value === parsed.kind)
+      ? 'partner.report-urgent'
+      : 'partner.report',
+    `user:${actor.userId}`,
+  );
   const payload = await incidentPayload(parsed.kind, parsed.idempotencyKey, now);
   let outcome: repo.Outcome;
   try {
