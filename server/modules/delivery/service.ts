@@ -2024,6 +2024,11 @@ export async function partnerLeaving(
         partnerIds: [],
         at,
       },
+      // A staff pick has no run waiting on it: the order goes back through dispatch, as the
+      // dialogs promise ("the offer goes to the next courier", F11 A91.1).
+      ...(ended.kind === 'staff' && delivery.status === 'SEARCHING'
+        ? [{ kind: 'restart' as const, orderId: delivery.orderId, at }]
+        : []),
     ];
   });
   if (outcome.released) {

@@ -855,7 +855,8 @@ export async function banUser(
           userId: parsed.userId,
           deliveryId: target.extras.carryingDeliveryId ?? '',
           capAt:
-            typeof outcome.capAt === 'string' ? new Date(outcome.capAt).toISOString() : undoUntil,
+            // Zone-less UTC from the database; `new Date` would read it in the server's zone.
+            typeof outcome.capAt === 'string' ? utcInstant(outcome.capAt).toISOString() : undoUntil,
         },
         { id: `user-ban-pending-${banId}` },
       ),

@@ -565,7 +565,12 @@ export type AccountEmailFacts = MailBase &
         creditCents: number;
         orders: BanOrderLine[];
       }
-    | { kind: 'active-again' | 'undone'; courier: boolean }
+    | {
+        kind: 'active-again' | 'undone';
+        courier: boolean;
+        /** F6 suspended his partner account as well: the ban's end doesn't let him deliver. */
+        partnerSuspended?: boolean;
+      }
     | { kind: 'changed'; until: Date | null; reason: string | null; reasonChanged: boolean }
     | {
         kind:
@@ -634,7 +639,11 @@ export function accountEmail(facts: AccountEmailFacts): AccountEmailWords {
       return {
         subject: 'Your Foodz account is active again',
         paragraphs: [
-          facts.courier ? 'You can deliver again once you go online.' : 'Sign in to order.',
+          !facts.courier
+            ? 'Sign in to order.'
+            : facts.partnerSuspended
+              ? "Sign in to order. Your partner account is still suspended, so you can't deliver yet."
+              : 'You can deliver again once you go online.',
           DONT_COME_BACK,
         ],
         action: { label: 'Sign in', path: '/sign-in' },

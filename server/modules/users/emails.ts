@@ -108,9 +108,15 @@ async function factsFor(
         };
       }
       case 'active-again':
-      case 'undone':
+      case 'undone': {
         if (person.banned) return { skip: true };
-        return { skip: false, to: person.email, facts: { ...base, kind, courier } };
+        const partner = courier ? await repo.courierFacts(ctx, userId) : null;
+        return {
+          skip: false,
+          to: person.email,
+          facts: { ...base, kind, courier, partnerSuspended: partner?.status === 'SUSPENDED' },
+        };
+      }
       default:
         if (person.banned) return { skip: true };
         return { skip: false, to: person.email, facts: { ...base, kind } };

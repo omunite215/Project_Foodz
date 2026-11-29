@@ -369,7 +369,8 @@ export async function startWaitingBan(
           : result.outcome === 'not-yet'
             ? ('not-yet' as const)
             : ('not-pending' as const),
-      ban,
+      // The row as the start left it: starting moves its version and may move its end.
+      ban: (await repo.findBan(ctx, banId)) ?? ban,
       partnerId: courier?.partnerId ?? null,
     };
   });
@@ -384,16 +385,60 @@ export async function startWaitingBan(
     ),
   ];
   if (ban.endsAt) {
-    const endsAt = new Date(Math.max(ban.endsAt.getTime(), now.getTime() + 60_000));
     events.push(
       userBanScheduled.create(
-        { banId, version: ban.version, endsAt: endsAt.toISOString() },
+        { banId, version: ban.version, endsAt: ban.endsAt.toISOString() },
         { id: `user-ban-scheduled-${banId}-${ban.version}` },
       ),
     );
   }
   await send(events);
   return 'started';
+}
+
+// ------------------------------------------------------------------ the per-ban timers (K3.2, K4.1)
+
+/** The durable steps a timer needs; the jobs pass Inngest's, a test real sleeps. */
+export interface TimerSteps {
+  sleepUntil: (id: string, at: Date) => Promise<unknown>;
+  sleep: (id: string, ms: number) => Promise<unknown>;
+  run: (id: string, work: () => Promise<string>) => Promise<string>;
+}
+
+/** How long a timer waits again when the job's clock ran ahead of the database's. */
+const SETTLE_MS = 2_000;
+const SETTLE_TRIES = 3;
+
+/** Runs `work`, and again after a short wait while it answers `early`. */
+async function untilSettled(
+  step: TimerSteps,
+  id: string,
+  work: () => Promise<string>,
+  early: string,
+  tries = 0,
+): Promise<string> {
+  const result = await step.run(tries === 0 ? id : `${id}-again-${tries}`, work);
+  if (result !== early || tries >= SETTLE_TRIES) return result;
+  await step.sleep(`settle-${id}-${tries}`, SETTLE_MS);
+  return untilSettled(step, id, work, early, tries + 1);
+}
+
+/** `ban-pending-cap` (A91.4): sleeps until the cap and starts the ban if it still waits. */
+export async function pendingCapRun(
+  step: TimerSteps,
+  data: { banId: string; capAt: string },
+): Promise<string> {
+  await step.sleepUntil('wait-for-cap', new Date(data.capAt));
+  return untilSettled(step, 'start', () => startWaitingBan(data.banId, 'cap'), 'not-yet');
+}
+
+/** `ban-expiry` (K4.1): sleeps until the end and ends this version of the ban. */
+export async function expiryRun(
+  step: TimerSteps,
+  data: { banId: string; version: number; endsAt: string },
+): Promise<string> {
+  await step.sleepUntil('wait-for-end', new Date(data.endsAt));
+  return untilSettled(step, 'expire', () => expireBanNow(data.banId, data.version), 'early');
 }
 
 /** F7's assignment end for the delivery a ban waits for. */
@@ -413,12 +458,15 @@ export async function startAfterDelivery(
 
 // ------------------------------------------------------------------ ending on its own (K4)
 
-/** K4.1: the sleeper's end, a no-op when the version moved or the ban already ended. */
+/**
+ * K4.1: the sleeper's end, a no-op when the version moved or the ban already ended. `early` when
+ * the same version is still active: the job's clock ran ahead of the database's.
+ */
 export async function expireBanNow(
   banId: string,
   version: number | null,
   now = new Date(),
-): Promise<'expired' | 'not-due'> {
+): Promise<'expired' | 'not-due' | 'early'> {
   const outcome = await runAsSystem('ban expiry', async (ctx) => {
     const r = await repo.expireBan(ctx, banId, version);
     if (r.outcome === 'ended') {
@@ -431,7 +479,13 @@ export async function expireBanNow(
     }
     return r;
   });
-  if (outcome.outcome !== 'ended') return 'not-due';
+  if (outcome.outcome !== 'ended') {
+    if (outcome.state !== 'ACTIVE') return 'not-due';
+    const ban = await runAsSystem('ban expiry', (ctx) => repo.findBan(ctx, banId));
+    return ban?.state === 'ACTIVE' && ban.endsAt && (version === null || ban.version === version)
+      ? 'early'
+      : 'not-due';
+  }
   const userId = String(outcome.userId);
   await announceUserChanged(userId, await staffOf(userId), now);
   await send([

@@ -336,6 +336,11 @@ describe('emails (design 8, X7.3)', () => {
     expect(back.subject).toBe('Your Foodz account is active again');
     expect(back.paragraphs[0]).toBe('Sign in to order.');
     expect(back.paragraphs[1]).toMatch(/^Some things don't come back/);
+    // N3: a courier whose partner account F6 suspended can't deliver yet; the email says so.
+    expect(
+      accountEmail({ ...base, kind: 'active-again', courier: true, partnerSuspended: true })
+        .paragraphs[0],
+    ).toBe("Sign in to order. Your partner account is still suspended, so you can't deliver yet.");
     expect(accountEmail({ ...base, kind: 'active-again', courier: true }).paragraphs[0]).toBe(
       'You can deliver again once you go online.',
     );

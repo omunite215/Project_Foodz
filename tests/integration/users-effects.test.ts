@@ -94,6 +94,7 @@ const orders = await import('@/server/modules/orders/actions');
 const sync = await import('@/server/modules/orders/payment-sync');
 const orderService = await import('@/server/modules/orders/service');
 const boardService = await import('@/server/modules/board/service');
+const deliveryService = await import('@/server/modules/delivery/service');
 const dispatchService = await import('@/server/modules/delivery/service');
 
 let migrator: PrismaClient;
@@ -520,6 +521,138 @@ async function carrying(name: string) {
   return { courier, priya, orderId: ready.id, deliveryId: delivery.id };
 }
 
+/** Inngest's sleeps, slept for real: each timer ends at its own time, not at the sweep's tick. */
+const realTimers: Parameters<typeof effects.pendingCapRun>[0] = {
+  sleepUntil: (_id, at) =>
+    new Promise((resolve) => setTimeout(resolve, Math.max(0, at.getTime() - Date.now()))),
+  sleep: (_id, ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  run: (_id, work) => work(),
+};
+
+describe('a staff-picked offer withdrawn by a ban (F1: A91.1, P74.1)', () => {
+  it('goes back through dispatch, and the next courier is offered', async () => {
+    await quietDispatch(migrator);
+    const diego = await approvedPartner(migrator, 'Diego Alvarez');
+    await goOnlineAt(migrator, diego, { km: 0.4 });
+    const luis = await approvedPartner(migrator, 'Luis Moreno');
+    await goOnlineAt(migrator, luis, { km: 1, waitingMinutes: 10 });
+    const priya = await customerAccount(migrator, 'Priya Shah');
+    const ready = await readyOrder(migrator, priya.userId);
+    // "Assign courier": the delivery staff opened, with no search of its own.
+    const delivery = await migrator.delivery.create({
+      data: { orderId: ready.id, status: 'SEARCHING', partnerFeeCents: 764 },
+      select: { id: true },
+    });
+    const offer = await migrator.deliveryOffer.create({
+      data: {
+        deliveryId: delivery.id,
+        partnerId: diego.partnerId,
+        kind: 'staff',
+        offeredBy: morgan.userId,
+        expiresAt: new Date(Date.now() + 90_000),
+        payCents: 764,
+      },
+      select: { id: true },
+    });
+
+    const result = await ban(morgan, diego.userId);
+    await effects.runBanEffects(inPlace, result.banId, 'start');
+    expect(
+      (await migrator.deliveryOffer.findUniqueOrThrow({ where: { id: offer.id } })).status,
+    ).toBe('WITHDRAWN');
+
+    const restart = named('dispatch.restart-requested').find((e) => e.data.orderId === ready.id);
+    expect(restart).toBeDefined();
+    // The dispatch run the event starts: its search opens and its first turn offers Luis.
+    const opened = await deliveryService.openSearch({
+      orderId: ready.id,
+      readyEventId: String(restart!.data.eventId),
+      restart: true,
+    });
+    expect(opened?.deliveryId).toBe(delivery.id);
+    const turn = await deliveryService.searchTurn(delivery.id);
+    expect(turn.kind).toBe('offered');
+    const next = await migrator.deliveryOffer.findFirstOrThrow({
+      where: { deliveryId: delivery.id, status: 'PENDING' },
+      select: { partnerId: true, kind: true },
+    });
+    expect(next).toEqual({ partnerId: luis.partnerId, kind: 'auto' });
+  });
+});
+
+describe("each ban's own timers (F2: K3.2, K4.1)", () => {
+  it('starts a waiting ban seconds after its cap, then ends it seconds after its end', async () => {
+    // The database's times are zone-less UTC; a server in another zone must still read them so.
+    const zone = process.env.TZ;
+    process.env.TZ = 'America/New_York';
+    try {
+      const ivan = await carrying('Ivan Petrov');
+      const result = await ban(daniel, ivan.courier.userId, {
+        duration: { kind: 'for', hours: 24 },
+      });
+      expect(result.state).toBe('PENDING');
+      const pending = named('user.ban-pending')[0]!;
+      const row = await migrator.userBan.findUniqueOrThrow({
+        where: { id: result.banId },
+        select: { pendingCapAt: true },
+      });
+      expect(Date.parse(String(pending.data.capAt))).toBe(row.pendingCapAt!.getTime());
+
+      // The cap, two seconds from now: the sleeper starts it within seconds.
+      await migrator.$executeRaw`
+        UPDATE user_bans SET pending_cap_at = app_now() + interval '2 seconds' WHERE id = ${result.banId}::uuid`;
+      const cap = (
+        await migrator.userBan.findUniqueOrThrow({
+          where: { id: result.banId },
+          select: { pendingCapAt: true },
+        })
+      ).pendingCapAt!;
+      expect(
+        await effects.pendingCapRun(realTimers, { banId: result.banId, capAt: cap.toISOString() }),
+      ).toBe('started');
+      const started = await migrator.userBan.findUniqueOrThrow({
+        where: { id: result.banId },
+        select: { state: true, startsAt: true, version: true },
+      });
+      expect(started.state).toBe('ACTIVE');
+      expect(started.startsAt!.getTime() - cap.getTime()).toBeLessThan(5_000);
+
+      // Its end is scheduled with the version the start left, so the sleeper isn't a no-op.
+      const scheduled = named('user.ban-scheduled').find((e) => e.data.banId === result.banId)!;
+      expect(scheduled.data.version).toBe(started.version);
+      await migrator.$executeRaw`ALTER TABLE user_bans DISABLE TRIGGER user_bans_guard`;
+      try {
+        await migrator.$executeRaw`
+          UPDATE user_bans SET ends_at = app_now() + interval '2 seconds' WHERE id = ${result.banId}::uuid`;
+      } finally {
+        await migrator.$executeRaw`ALTER TABLE user_bans ENABLE TRIGGER user_bans_guard`;
+      }
+      const ends = (
+        await migrator.userBan.findUniqueOrThrow({
+          where: { id: result.banId },
+          select: { endsAt: true },
+        })
+      ).endsAt!;
+      expect(
+        await effects.expiryRun(realTimers, {
+          banId: result.banId,
+          version: Number(scheduled.data.version),
+          endsAt: ends.toISOString(),
+        }),
+      ).toBe('expired');
+      const ended = await migrator.userBan.findUniqueOrThrow({
+        where: { id: result.banId },
+        select: { state: true, howEnded: true, endedAt: true },
+      });
+      expect(ended).toMatchObject({ state: 'ENDED', howEnded: 'EXPIRED' });
+      expect(ended.endedAt!.getTime() - ends.getTime()).toBeLessThan(5_000);
+    } finally {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    }
+  }, 60_000);
+});
+
 describe('a ban that waits for a delivery (K3)', () => {
   it('starts when the delivery ends, once, with the system as the actor', async () => {
     const grace = await carrying('Grace Okafor');
@@ -670,6 +803,20 @@ describe('ending on its own, and what an end gives back (K4, §3.6)', () => {
     const result = await ban(morgan, kai.userId);
     expect(await effects.planEndEffects(result.banId, 'undone', true)).toBe(2);
     expect(await effects.planEndEffects(uuid(), 'cancelled', false)).toBe(0);
+  });
+
+  it('tells a courier his partner suspension still applies when the ban ends (N3)', async () => {
+    const victor = await approvedPartner(migrator, 'Victor Hale');
+    await migrator.deliveryPartner.update({
+      where: { id: victor.partnerId },
+      data: { status: 'SUSPENDED', suspendedAt: new Date() },
+    });
+    expect(
+      await sendAccountEmail({ userId: victor.userId, banId: null, kind: 'active-again' }),
+    ).toBe('sent');
+    const mail = mocks.sendEmail.mock.calls.at(-1)![0];
+    expect(mail.text).toContain('Your partner account is still suspended');
+    expect(mail.text).not.toContain('You can deliver again');
   });
 
   it('skips email for a demo account and while the ban is not active', async () => {
