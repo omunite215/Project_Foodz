@@ -20,6 +20,7 @@ import { useCart, useEndCartSession } from '@/lib/data/cart';
 import { forgetEmail } from '@/lib/email-handoff';
 import { forgetDrafts } from '@/lib/form-draft';
 import { forgetApplyDrafts } from '@/lib/partner/draft';
+import { forgetTwoFactorStep } from '@/lib/two-factor-carry';
 import { showSessionToast, SIGN_OUT_FAILED_TEXT, SIGN_OUT_OFFLINE_TEXT } from './session-toast';
 
 /** Marks the header's "Sign in" link, which takes focus after signing out on a public page. */
@@ -97,6 +98,8 @@ export function useSignOut() {
     // F6: the unsent partner application kept on this phone goes too (security S8).
     forgetApplyDrafts();
     forgetEmail();
+    // Security S1: a two-factor step left open (a setup key, backup codes) goes too.
+    forgetTwoFactorStep();
     // Nothing fetched for this person stays in the tab's cache for whoever signs in next.
     queryClient.clear();
     postAuthEvent('signed-out');

@@ -17,6 +17,7 @@ import {
   setSessionStart,
   useSessionEnded,
 } from '@/lib/session-ended';
+import { forgetTwoFactorStep } from '@/lib/two-factor-carry';
 import { SessionToast, showSessionToast, SIGNED_OUT_ELSEWHERE_TEXT } from './session-toast';
 import { SignedOutNotice } from './signed-out-notice';
 
@@ -98,6 +99,7 @@ export function SessionWatch({
         forgetApplyDrafts();
         forgetCarriedEmail();
         forgetCheckout();
+        forgetTwoFactorStep();
       }
       refreshWhenSafe();
     });

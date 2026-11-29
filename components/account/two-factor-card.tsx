@@ -23,6 +23,13 @@ import { Input } from '@/components/ui/input';
 import { type ActionFailure, callAction, fieldError } from '@/lib/action-result';
 import { announce } from '@/lib/announce';
 import { useMotion } from '@/lib/motion';
+import {
+  type CarriedTwoFactorStep,
+  carriedTwoFactorStep,
+  carryTwoFactorStep,
+  forgetTwoFactorStepOnUnmount,
+  startTwoFactorRotation,
+} from '@/lib/two-factor-carry';
 import { useAccount } from './account-context';
 import { QrCode } from './qr-code';
 import { SettingsCard } from './settings-card';
@@ -37,23 +44,11 @@ import { SettingsCard } from './settings-card';
 type Step =
   | { kind: 'idle' }
   | { kind: 'password'; purpose: 'setup' | 'codes' | 'off' }
-  | { kind: 'scan'; qr: boolean[][]; keyWords: string }
-  | { kind: 'codes'; codes: string[]; renewed: boolean };
+  | CarriedTwoFactorStep;
 
-/**
- * The step in progress, in this page's memory only: confirming the code rotates the session and
- * the page is drawn again, which must not lose codes shown once. Cleared on Done, Cancel and when
- * the page goes; never written to the browser's storage.
- */
-let carried: Step | null = null;
-function carry(next: Step) {
-  carried = next.kind === 'scan' || next.kind === 'codes' ? next : null;
-}
-if (typeof window !== 'undefined') {
-  window.addEventListener('pagehide', () => {
-    carried = null;
-  });
-}
+/** The scan and codes steps outlive the session's rotation, for their own account only. */
+const carriedOf = (step: Step): CarriedTwoFactorStep | null =>
+  step.kind === 'scan' || step.kind === 'codes' ? step : null;
 
 const STEP_TITLES = {
   password: 'Confirm your password',
@@ -233,6 +228,8 @@ function ScanStep({
     onSubmit: async ({ value }) => {
       setPending(true);
       setFailure(null);
+      // Turning it on rotates the session, which may draw the card again: the codes must survive.
+      startTwoFactorRotation();
       const outcome = await callAction(() => confirmTwoFactorAction({ code: value.code }));
       setPending(false);
       if (outcome.ok) {
@@ -427,11 +424,21 @@ export function TwoFactorCard() {
   const account = useAccount();
   const router = useRouter();
   const state = account.twoFactor;
-  const [step, setStepState] = useState<Step>(() => carried ?? { kind: 'idle' });
+  const owner = account.id;
+  const [step, setStepState] = useState<Step>(
+    () => carriedTwoFactorStep(owner) ?? { kind: 'idle' },
+  );
   const setStep = (next: Step) => {
-    carry(next);
+    carryTwoFactorStep(owner, carriedOf(next));
     setStepState(next);
   };
+  // Security S1: the step is kept while the card shows it, and goes with the card (sign-out and
+  // sign-in are client-side, so the page never goes), except during the session's rotation.
+  useEffect(() => {
+    const kept = carriedOf(step);
+    if (kept) carryTwoFactorStep(owner, kept);
+    return () => forgetTwoFactorStepOnUnmount();
+  }, [owner, step]);
   const [result, setResult] = useState<{ text: string; staff: boolean } | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const stepRef = useRef<HTMLHeadingElement>(null);
