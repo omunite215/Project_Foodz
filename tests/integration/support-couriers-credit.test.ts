@@ -236,6 +236,30 @@ describe("couriers' reports (P65–P68, A80)", () => {
     ).rejects.toThrow(/sent a lot of reports today/);
   });
 
+  it('adds details sent again for a kind he already reported (acceptance B1)', async () => {
+    const done = await order(priya.userId, luis);
+    const first = await incidents.fileIncident(luis.actor, {
+      deliveryId: done.deliveryId,
+      kind: 'food-not-ready',
+      note: 'Waited 20 minutes.',
+      uploadIds: [],
+      idempotencyKey: uuid(),
+    });
+    const again = await incidents.fileIncident(luis.actor, {
+      deliveryId: done.deliveryId,
+      kind: 'food-not-ready',
+      note: 'They said the fryer was down.',
+      uploadIds: [],
+      idempotencyKey: uuid(),
+    });
+    expect(again).toMatchObject({ id: first.id, replayed: false });
+    const incident = await migrator.partnerIncident.findUniqueOrThrow({
+      where: { caseId: first.id },
+      select: { note: true },
+    });
+    expect(incident.note).toBe('Waited 20 minutes.\n\nThey said the fryer was down.');
+  });
+
   it("keeps a second courier's report on his own case when the order moves (gate S5)", async () => {
     const held = await order(priya.userId, luis, 'PICKED_UP');
     const first = await tracking.reportProblem(luis.actor, held.deliveryId, { kind: 'accident' });
@@ -286,7 +310,7 @@ describe("couriers' reports (P65–P68, A80)", () => {
         uploadIds: [],
         idempotencyKey: uuid(),
       }),
-    ).rejects.toThrow(/isn't available/);
+    ).rejects.toThrow(/^That delivery could not be found\.$/);
 
     const found = await migrator.supportCase.findUniqueOrThrow({ where: { id: sent.id } });
     const support = await call(morgan, () =>

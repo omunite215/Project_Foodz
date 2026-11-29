@@ -167,7 +167,8 @@ export async function fileIncident(
         kind: ["This kind of report doesn't fit this delivery."],
       });
     default:
-      throw notFound("This delivery isn't available");
+      // B2: one sentence for a delivery that isn't his or doesn't exist.
+      throw notFound('That delivery');
   }
   const urgent = outcome.urgent === true;
   if (outcome.outcome !== 'replayed') {
