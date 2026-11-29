@@ -130,7 +130,7 @@ test.describe('Favorites', () => {
     await expectAccessible(page);
   });
 
-  test('the account navigation lists its seven sections (F4 design 1.2)', async ({
+  test('the account navigation lists its eight sections (F4 design 1.2, F10 design 1.19)', async ({
     page,
   }, testInfo) => {
     await signUp(page);
@@ -138,10 +138,20 @@ test.describe('Favorites', () => {
     const nav = page.getByRole('navigation', { name: 'Account' }).filter({ visible: true });
     await expect(nav.getByRole('link')).toHaveText(
       isPhone(testInfo)
-        ? ['Account', 'Orders', 'Favorites', 'Addresses', 'Saved cards', 'Security', 'Privacy']
+        ? [
+            'Account',
+            'Orders',
+            'Credit',
+            'Favorites',
+            'Addresses',
+            'Saved cards',
+            'Security',
+            'Privacy',
+          ]
         : [
             'Account',
             'Orders',
+            'Store credit',
             'Favorites',
             'Addresses',
             'Saved cards',

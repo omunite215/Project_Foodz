@@ -426,6 +426,8 @@ test.describe('Privacy and data (S6)', () => {
       'savedCards',
       // F9 (S9.6): her own ratings, empty for a new account.
       'ratings',
+      // F10: her help requests and store credit, empty for a new account.
+      'support',
     ]);
     expect(Object.keys(data.profile)).not.toContain('password');
     expect(data.devices).toHaveLength(1);
