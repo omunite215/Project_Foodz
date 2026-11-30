@@ -150,32 +150,32 @@ export function countCustomerUses(ctx: DbContext, couponId: string, userId: stri
 
 /**
  * Takes one use of a code, atomically: only while it is switched on, running, and under its
- * limit (S9.1, plan "updateMany where usedCount < usageLimit"). 0 means it just ran out.
+ * limit (S9.1). `endedAfter` (F12 U15's grace) accepts a code that ended after that instant.
+ * Answers whether a use was taken and whether it was the last one (F12 §13.6), so the caller
+ * can expire the storefront after commit.
  */
 export async function takeCouponUse(
   ctx: DbContext,
-  coupon: { id: string; usageLimit: number | null; isStoreCredit?: boolean },
+  coupon: { id: string; isStoreCredit?: boolean },
   now: Date,
-) {
-  const window: Prisma.CouponWhereInput = {
-    id: coupon.id,
-    isActive: true,
-    // F10: a store credit works from its issue, whatever the two clocks say (cart/service.ts).
-    ...(!coupon.isStoreCredit && { startsAt: { lte: now } }),
-    OR: [{ endsAt: null }, { endsAt: { gt: now } }],
+  options: { endedAfter?: Date | null } = {},
+): Promise<{ taken: boolean; usedUp: boolean }> {
+  // F10: a store credit works from its issue, whatever the two clocks say (cart/service.ts).
+  const anyStart = coupon.isStoreCredit ?? false;
+  const endAfter = options.endedAfter ?? now;
+  const rows = await db(ctx).$queryRaw<{ used_count: number; usage_limit: number | null }[]>`
+    UPDATE coupons SET used_count = used_count + 1, updated_at = ${now}::timestamp(3)
+    WHERE id = ${coupon.id}::uuid
+      AND is_active
+      AND (${anyStart} OR starts_at <= ${now}::timestamp(3))
+      AND (ends_at IS NULL OR ends_at > ${endAfter}::timestamp(3))
+      AND (usage_limit IS NULL OR used_count < usage_limit)
+    RETURNING used_count, usage_limit`;
+  const row = rows[0];
+  return {
+    taken: Boolean(row),
+    usedUp: Boolean(row && row.usage_limit !== null && row.used_count >= row.usage_limit),
   };
-  if (coupon.usageLimit === null) {
-    const result = await db(ctx).coupon.updateMany({
-      where: window,
-      data: { usedCount: { increment: 1 } },
-    });
-    return result.count;
-  }
-  const result = await db(ctx).coupon.updateMany({
-    where: { ...window, usedCount: { lt: coupon.usageLimit } },
-    data: { usedCount: { increment: 1 } },
-  });
-  return result.count;
 }
 
 /** A late payment keeps its code even past the limit (U10); it is logged by the caller. */
@@ -200,12 +200,41 @@ export async function lockCouponLimits(ctx: DbContext, couponId: string) {
     : null;
 }
 
-/** Gives a use back. */
-export async function returnCouponUse(ctx: DbContext, couponId: string) {
-  await db(ctx).coupon.updateMany({
-    where: { id: couponId, usedCount: { gt: 0 } },
-    data: { usedCount: { decrement: 1 } },
+/**
+ * Gives a use back, and answers whether that left a total-limited code one below its limit: it
+ * was used up and is open again (F12 §13.6).
+ */
+export async function returnCouponUse(
+  ctx: DbContext,
+  couponId: string,
+): Promise<{ reopened: boolean }> {
+  const rows = await db(ctx).$queryRaw<{ used_count: number; usage_limit: number | null }[]>`
+    UPDATE coupons SET used_count = used_count - 1, updated_at = app_now()
+    WHERE id = ${couponId}::uuid AND used_count > 0
+    RETURNING used_count, usage_limit`;
+  const row = rows[0];
+  return {
+    reopened: Boolean(row && row.usage_limit !== null && row.used_count === row.usage_limit - 1),
+  };
+}
+
+/** F12 (§13.4): whether the customer has a counted order (placed or paid, not cancelled or failed). */
+export async function hasCountedOrder(ctx: DbContext, userId: string): Promise<boolean> {
+  const row = await db(ctx).order.findFirst({
+    where: { userId, placedAt: { not: null }, status: { notIn: ['CANCELLED', 'FAILED'] } },
+    select: { id: true },
   });
+  return row !== null;
+}
+
+/** F12 (S6.6): the customer's unpaid order holding this code, if that is what fills the limit. */
+export async function findHoldingOrder(ctx: DbContext, couponId: string, userId: string) {
+  const row = await db(ctx).couponRedemption.findFirst({
+    where: { couponId, userId, status: 'RESERVED', order: { status: 'PENDING_PAYMENT' } },
+    orderBy: { createdAt: 'desc' },
+    select: { order: { select: { number: true } } },
+  });
+  return row?.order.number ?? null;
 }
 
 export function findRedemption(ctx: DbContext, orderId: string) {

@@ -7,7 +7,10 @@ import {
   orderRefundRequested,
 } from '@/server/jobs/client';
 import { orderDelivered, orderDeliveredId } from '@/server/jobs/earnings-events';
+import { channels } from '@/lib/realtime/channels';
 import { logger } from '@/server/logger';
+import { expireCatalog } from '@/server/modules/menu/cache';
+import { publish } from '@/server/realtime/pusher';
 import { notify } from '@/server/modules/notifications/service';
 import { keepSavedCard } from '@/server/modules/payments/service';
 import { recordCardFingerprint } from '@/server/modules/users/fingerprints';
@@ -50,7 +53,14 @@ export type OrderEffect =
   /** Realtime: the order's status or payment changed (F5 contract 5). */
   | { kind: 'publish'; orderId: string; at: string; fromStatus?: OrderStatus | null }
   /** The customer's On its way or Delivered notice (F5 S6.1), once per order. */
-  | { kind: 'notice'; orderId: string; step: 'picked-up' | 'delivered' };
+  | { kind: 'notice'; orderId: string; step: 'picked-up' | 'delivered' }
+  /**
+   * F12 (§13.6): a code took its last use, or a give-back opened a used-up one again: the
+   * storefront's banners and offers follow at once, and the coupon screens hear it.
+   */
+  | { kind: 'couponBoundary'; couponId: string; usedUp: boolean }
+  /** F12 (§8.3): a staff cancel gave a code back; the storefront reads it again at once. */
+  | { kind: 'catalog' };
 
 const networkKey = (paymentIntentId: string) => `payment:network:${paymentIntentId}`;
 
@@ -75,6 +85,18 @@ async function networkOf(paymentIntentId: string) {
 
 async function runEffect(effect: OrderEffect) {
   switch (effect.kind) {
+    case 'catalog':
+      await expireCatalog('anywhere');
+      return;
+    case 'couponBoundary':
+      await expireCatalog('anywhere');
+      await publish(channels.coupons, 'coupons.changed', {
+        id: effect.couponId,
+        kind: effect.usedUp ? 'used-up' : 'saved',
+        version: 0,
+        at: new Date().toISOString(),
+      });
+      return;
     case 'email': {
       const loaded = await loadOrderViewAsSystem(effect.orderId);
       const cancelled = effect.email === 'cancelled';

@@ -62,6 +62,8 @@ export interface CouponFacts {
   isActive: boolean;
   startsAt: Date;
   endsAt: Date | null;
+  /** F12 (Z8): only a customer's first counted order may use it. */
+  firstOrderOnly: boolean;
 }
 
 /** What the caller's own history says about one code. */
@@ -72,6 +74,13 @@ export interface CustomerFacts {
   redeemed: number;
   /** Order numbers of unpaid orders holding the code (RESERVED), newest first. */
   heldBy: string[];
+  /** F12 (§13.4): a placed or paid order that wasn't cancelled or failed. False for guests. */
+  hasCountedOrder: boolean;
+  /**
+   * F12 (U15): this customer's card order with this code that failed (a decline, or a payment
+   * that never started) within the retry window: when it failed and when it was started.
+   */
+  declinedAttempt: { at: Date; startedAt: Date } | null;
 }
 
 export type PromoRequest =
@@ -228,9 +237,24 @@ function refused(code: string, reason: PromoReason, coupon: CouponFacts | null):
  * A code that isn't visible answers R1, exactly like one that doesn't exist (S4.16).
  */
 export function isCodeVisibleTo(coupon: CouponFacts, userId: string | null) {
-  if (!coupon.isActive) return false;
+  // F12 (S5.5): a public code stays visible when switched off, so it can say so (R1 switchedOff);
+  // a personal code switched off stays invisible (R1 notFound).
   if (coupon.ownerUserId === null) return !coupon.isStoreCredit;
-  return userId !== null && coupon.ownerUserId === userId;
+  return coupon.isActive && userId !== null && coupon.ownerUserId === userId;
+}
+
+/**
+ * F12 (U15): an ended code still applies for a customer whose card attempt with it failed within
+ * the retry window, when that attempt started before the code's end and the code is still on.
+ */
+export function inRetryGrace(coupon: CouponFacts, customer: CustomerFacts) {
+  const attempt = customer.declinedAttempt;
+  return (
+    attempt !== null &&
+    coupon.isActive &&
+    coupon.endsAt !== null &&
+    attempt.startedAt.getTime() < coupon.endsAt.getTime()
+  );
 }
 
 export interface PromoContext {
@@ -263,6 +287,7 @@ export function evaluatePromo(request: PromoRequest, context: PromoContext): Pro
   if (!coupon || !isCodeVisibleTo(coupon, customer.userId)) {
     return refused(code, { code: 'notFound', rule: 'R1' }, null);
   }
+  if (!coupon.isActive) return refused(code, { code: 'switchedOff', rule: 'R1' }, null);
   const now = context.now.getTime();
   if (coupon.startsAt.getTime() > now) {
     return refused(
@@ -271,7 +296,7 @@ export function evaluatePromo(request: PromoRequest, context: PromoContext): Pro
       coupon,
     );
   }
-  if (coupon.endsAt !== null && coupon.endsAt.getTime() <= now) {
+  if (coupon.endsAt !== null && coupon.endsAt.getTime() <= now && !inRetryGrace(coupon, customer)) {
     return refused(
       code,
       { code: 'ended', rule: 'R3', endedAt: coupon.endsAt.toISOString() },
@@ -281,14 +306,22 @@ export function evaluatePromo(request: PromoRequest, context: PromoContext): Pro
   if (coupon.usageLimit !== null && coupon.usedCount >= coupon.usageLimit) {
     return refused(code, { code: 'usedUp', rule: 'R4' }, coupon);
   }
+  if ((coupon.perUserLimit !== null || coupon.firstOrderOnly) && customer.userId === null) {
+    return refused(
+      code,
+      {
+        code: 'signInRequired',
+        rule: 'R5',
+        perCustomer: coupon.perUserLimit ?? 1,
+        why: coupon.firstOrderOnly ? 'firstOrder' : 'perCustomer',
+      },
+      coupon,
+    );
+  }
+  if (coupon.firstOrderOnly && customer.hasCountedOrder) {
+    return refused(code, { code: 'notFirstOrder', rule: 'R10' }, coupon);
+  }
   if (coupon.perUserLimit !== null) {
-    if (customer.userId === null) {
-      return refused(
-        code,
-        { code: 'signInRequired', rule: 'R5', perCustomer: coupon.perUserLimit },
-        coupon,
-      );
-    }
     if (customer.redeemed >= coupon.perUserLimit) {
       return refused(
         code,

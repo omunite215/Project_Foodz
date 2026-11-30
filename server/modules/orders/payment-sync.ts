@@ -105,11 +105,13 @@ async function noteCreditUse(
   });
 }
 
-async function releaseCode(ctx: DbContext, orderId: string) {
+/** Gives the order's code back; a used-up code opened again is reported (F12 §13.6). */
+async function releaseCode(ctx: DbContext, orderId: string): Promise<OrderEffect[]> {
   const redemption = await findRedemption(ctx, orderId);
-  if (!redemption || redemption.status === 'RELEASED') return;
+  if (!redemption || redemption.status === 'RELEASED') return [];
   await setRedemptionStatus(ctx, orderId, 'RELEASED');
-  await returnCouponUse(ctx, redemption.couponId);
+  const { reopened } = await returnCouponUse(ctx, redemption.couponId);
+  return reopened ? [{ kind: 'couponBoundary', couponId: redemption.couponId, usedUp: false }] : [];
 }
 
 /**
@@ -212,7 +214,7 @@ async function decideAndApply(
 
     case 'fail': {
       await updateOrder(ctx, order.id, order.version, { status: 'FAILED' });
-      await releaseCode(ctx, order.id);
+      const released = await releaseCode(ctx, order.id);
       await addEvent(ctx, {
         orderId: order.id,
         type: 'payment-failed',
@@ -220,7 +222,7 @@ async function decideAndApply(
         toStatus: 'FAILED',
         data: { ...actor, code: decision.decline.code, declineCode: decision.decline.declineCode },
       });
-      const effects: OrderEffect[] = [];
+      const effects: OrderEffect[] = [...released];
       if (intent.status !== 'canceled') {
         effects.push({ kind: 'cancelIntent', paymentIntentId: intent.id });
         effects.push({ kind: 'decline', userId: order.userId, paymentIntentId: intent.id });
@@ -299,7 +301,7 @@ async function decideAndApply(
         autoRefundReason: 'mismatch',
         ...cardChange(intent),
       });
-      await releaseCode(ctx, order.id);
+      const released = await releaseCode(ctx, order.id);
       await addEvent(ctx, {
         orderId: order.id,
         type: 'mismatch',
@@ -314,7 +316,7 @@ async function decideAndApply(
         { orderId: order.id, received: intent.amountReceivedCents, expected: order.totalCents },
         'stripe payment does not match its order; refunding',
       );
-      return { outcome: 'applied', effects: [{ kind: 'refund', orderId: order.id }] };
+      return { outcome: 'applied', effects: [{ kind: 'refund', orderId: order.id }, ...released] };
     }
 
     case 'none':
@@ -601,6 +603,7 @@ export async function expireUnpaidOrder(
   }
   if (decision !== 'expire') return decision === 'wait' ? 'wait' : 'none';
 
+  const released: OrderEffect[] = [];
   const outcome = await runAsSystem('expiry', async (ctx) => {
     const locked = await lockOrder(ctx, orderId);
     if (!locked || locked.status !== 'PENDING_PAYMENT') return 'none';
@@ -609,7 +612,7 @@ export async function expireUnpaidOrder(
       cancelReason: reason,
       cancelledAt: now,
     });
-    await releaseCode(ctx, orderId);
+    released.push(...(await releaseCode(ctx, orderId)));
     await addEvent(ctx, {
       orderId,
       type: 'expired',
@@ -620,7 +623,7 @@ export async function expireUnpaidOrder(
     return 'expired' as const;
   });
   if (outcome === 'expired') {
-    await runEffects([published(orderId, now, 'PENDING_PAYMENT')]);
+    await runEffects([published(orderId, now, 'PENDING_PAYMENT'), ...released]);
   }
   return outcome;
 }

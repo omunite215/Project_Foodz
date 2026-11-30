@@ -21,7 +21,8 @@ import { getAddress, getAddressBook } from '@/server/modules/addresses/service';
 import { ADDRESS_LIMIT } from '@/server/modules/addresses/schema';
 import { PHONE_ERROR } from '@/server/modules/account/schema';
 import { deliveryFee, distanceTenths } from '@/server/modules/cart/pricing';
-import { CASH_LIMIT_CENTS, cleanNote } from '@/server/modules/cart/schema';
+import { promoMessage } from '@/server/modules/cart/promo-text';
+import { CASH_LIMIT_CENTS, cleanNote, type PromoReason } from '@/server/modules/cart/schema';
 import { type CheckoutPricing, priceCartForCheckout } from '@/server/modules/cart/service';
 import { lastClosing } from '@/server/modules/menu/hours';
 import type { OpeningHours } from '@/server/modules/menu/schema';
@@ -70,6 +71,8 @@ import {
   type OrderBrief,
   releaseAttemptKey,
   returnCouponUse,
+  findHoldingOrder,
+  hasCountedOrder,
   setPaymentIntent,
   setRedemptionStatus,
   takeCouponUse,
@@ -277,6 +280,7 @@ type OwnCard = NonNullable<Awaited<ReturnType<typeof findOwnCard>>>;
 
 /** Marks an order whose payment could not be started as failed and gives its code back. */
 async function abandonOrder(orderId: string) {
+  const boundary: OrderEffect[] = [];
   const failed = await runAsSystem('payment not started', async (ctx) => {
     const order = await lockOrder(ctx, orderId);
     if (!order || order.status !== 'PENDING_PAYMENT' || order.stripePaymentIntentId) return false;
@@ -284,7 +288,9 @@ async function abandonOrder(orderId: string) {
     const redemption = await findRedemption(ctx, orderId);
     if (redemption && redemption.status !== 'RELEASED') {
       await setRedemptionStatus(ctx, orderId, 'RELEASED');
-      await returnCouponUse(ctx, redemption.couponId);
+      const { reopened } = await returnCouponUse(ctx, redemption.couponId);
+      if (reopened)
+        boundary.push({ kind: 'couponBoundary', couponId: redemption.couponId, usedUp: false });
     }
     await addEvent(ctx, {
       orderId,
@@ -297,6 +303,7 @@ async function abandonOrder(orderId: string) {
   });
   if (failed) {
     await runEffects([
+      ...boundary,
       { kind: 'publish', orderId, at: new Date().toISOString(), fromStatus: 'PENDING_PAYMENT' },
     ]);
   }
@@ -610,22 +617,39 @@ async function placeOrderOnce(
     }
 
     // The code is held (card) or used (cash) atomically, within its limits (S9.1, B9).
+    let usedUp = false;
     if (promo && coupon) {
+      const refuse = (reason: PromoReason) =>
+        refusal(
+          'PROMO_REFUSED',
+          promoMessage(coupon.code, reason, { timeZone: store.timeZone, now }),
+          409,
+          { code: coupon.code, reason, quote },
+        );
+      // F12 R10 again, under this customer's order lock: two first orders at once can't both
+      // use a first-order code (T9).
+      if (coupon.firstOrderOnly && (await hasCountedOrder(ctx, actor.userId))) {
+        throw refuse({ code: 'notFirstOrder', rule: 'R10' });
+      }
       const ownerOk = coupon.ownerUserId === null || coupon.ownerUserId === actor.userId;
       const uses =
         coupon.perUserLimit === null ? 0 : await countCustomerUses(ctx, coupon.id, actor.userId);
       const perCustomerOk = coupon.perUserLimit === null || uses < coupon.perUserLimit;
-      const taken = ownerOk && perCustomerOk ? await takeCouponUse(ctx, coupon, now) : 0;
-      if (taken === 0) {
-        const reason = !perCustomerOk
-          ? ({ code: 'alreadyUsed', rule: 'R6', perCustomer: coupon.perUserLimit ?? 1 } as const)
-          : ({ code: 'usedUp', rule: 'R4' } as const);
-        const message =
-          reason.code === 'usedUp'
-            ? `Sorry, ${coupon.code} has run out.`
-            : `You've already used ${coupon.code}. It's one per customer.`;
-        throw refusal('PROMO_REFUSED', message, 409, { code: coupon.code, reason, quote });
+      const take =
+        ownerOk && perCustomerOk
+          ? await takeCouponUse(ctx, coupon, now, { endedAfter: coupon.graceFrom })
+          : { taken: false, usedUp: false };
+      if (!take.taken) {
+        if (perCustomerOk) throw refuse({ code: 'usedUp', rule: 'R4' });
+        // F12 (S6.6): her own unpaid order holding it is the reason, not an earlier use.
+        const holding = await findHoldingOrder(ctx, coupon.id, actor.userId);
+        throw refuse(
+          holding
+            ? { code: 'onHold', rule: 'R7', orderNumber: holding }
+            : { code: 'alreadyUsed', rule: 'R6', perCustomer: coupon.perUserLimit ?? 1 },
+        );
       }
+      usedUp = take.usedUp;
     }
 
     const order = await insertOrder(
@@ -708,11 +732,15 @@ async function placeOrderOnce(
     if (input.savePhone && customer.phone !== phone.e164) {
       await updateCustomerPhone(ctx, actor.userId, phone.e164);
     }
-    return { order } as const;
+    return { order, usedUp } as const;
   });
 
   if (created.replayOf) return replay(actor, created.replayOf, cardChoice, caller.ip);
   const { order } = created;
+  // F12 (§13.6): the last use was taken, so its banners and offers come off at once.
+  if (created.usedUp && coupon) {
+    await runEffects([{ kind: 'couponBoundary', couponId: coupon.id, usedUp: true }]);
+  }
 
   if (!isCard) {
     await runEffects([
@@ -976,9 +1004,12 @@ export async function cancelOrder(
       ...(paidByCard && { autoRefundReason: 'customer-cancel' }),
     });
     const redemption = await findRedemption(ctx, orderId);
+    const boundary: OrderEffect[] = [];
     if (redemption && redemption.status !== 'RELEASED') {
       await setRedemptionStatus(ctx, orderId, 'RELEASED');
-      await returnCouponUse(ctx, redemption.couponId);
+      const { reopened } = await returnCouponUse(ctx, redemption.couponId);
+      if (reopened)
+        boundary.push({ kind: 'couponBoundary', couponId: redemption.couponId, usedUp: false });
     }
     await addEvent(ctx, {
       orderId,
@@ -1003,6 +1034,7 @@ export async function cancelOrder(
     ];
     if (paidByCard) effects.push({ kind: 'refund', orderId });
     effects.push({ kind: 'publish', orderId, at: now.toISOString(), fromStatus: order.status });
+    effects.push(...boundary);
     return { order, paidByCard, refundCents, effects };
   });
   await runEffects(result.effects);

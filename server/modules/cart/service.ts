@@ -5,6 +5,7 @@ import { AppError, invalidInput } from '@/server/errors';
 import { logger } from '@/server/logger';
 import { locatePoint, locateSavedAddress } from '@/server/modules/addresses/service';
 import { getStoreStatus } from '@/server/modules/menu/service';
+import { promotionsTimings } from '@/server/modules/promotions/timings';
 import { cartCredits, creditCodeFor, maskCreditCode } from '@/server/modules/support/credits';
 import { blockedFor, type LimitCheck, takeAttempts } from '@/server/security/rate-limit';
 import { codeHash, rememberCode, wasConfirmed } from './code-memory';
@@ -25,13 +26,15 @@ import {
   tipFor,
   tipOptions,
 } from './pricing';
-import { creditPromoMessage, promoMessage } from './promo-text';
+import { creditPromoMessage, promoMessage, takenOffMessage } from './promo-text';
 import {
   findCouponByCode,
   findDishes,
   findOfferCampaigns,
   findPricingSettings,
   findRedemptions,
+  findRecentDeclinedAttempt,
+  hasCountedOrder,
 } from './repo';
 import {
   CASH_LIMIT_CENTS,
@@ -93,6 +96,7 @@ const toFacts = (row: CouponBase, now: Date): CouponFacts => ({
   isActive: row.isActive,
   startsAt: startOf(row, now),
   endsAt: row.endsAt,
+  firstOrderOnly: row.firstOrderOnly,
 });
 
 const userIdOf = (actor: Actor) => (actor.kind === 'user' ? actor.userId : null);
@@ -101,6 +105,9 @@ function customerFacts(
   userId: string | null,
   couponId: string,
   redemptions: RedemptionRow[],
+  history: { hasCountedOrder: boolean; declinedAttempt?: CustomerFacts['declinedAttempt'] } = {
+    hasCountedOrder: false,
+  },
 ): CustomerFacts {
   const own = redemptions.filter((row) => row.couponId === couponId);
   return {
@@ -109,6 +116,8 @@ function customerFacts(
     heldBy: own
       .filter((row) => row.status === 'RESERVED' && row.order.status === 'PENDING_PAYMENT')
       .map((row) => row.order.number),
+    hasCountedOrder: userId !== null && history.hasCountedOrder,
+    declinedAttempt: history.declinedAttempt ?? null,
   };
 }
 
@@ -293,13 +302,26 @@ async function checkCode(
   }
 }
 
-function promoView(outcome: PromoOutcome, timeZone: string, limitMessage?: string): QuotePromo {
+function promoView(
+  outcome: PromoOutcome,
+  timeZone: string,
+  now: Date,
+  totalCents: number,
+  limitMessage?: string,
+): QuotePromo {
   return {
     code: outcome.code,
     status: outcome.status,
     reason: outcome.reason,
     message: outcome.reason
-      ? promoMessage(outcome.code, outcome.reason, { timeZone, rateLimitMessage: limitMessage })
+      ? promoMessage(outcome.code, outcome.reason, {
+          timeZone,
+          now,
+          rateLimitMessage: limitMessage,
+        })
+      : null,
+    takenOffMessage: outcome.reason
+      ? takenOffMessage(outcome.code, outcome.reason, totalCents, { timeZone, now })
       : null,
     description: outcome.description,
     kind: outcome.kind,
@@ -333,6 +355,8 @@ function creditPromoView(
     code: '',
     description: 'Store credit',
     message: words ?? maskCreditCode(promo.message, credit.code),
+    // A credit's code is never shown, so neither is the line that would name it.
+    takenOffMessage: null,
     credit:
       promo.status === 'applied'
         ? {
@@ -377,6 +401,13 @@ export interface CheckoutPricing {
     perUserLimit: number | null;
     ownerUserId: string | null;
     isStoreCredit: boolean;
+    /** F12 (Z8): checked again under the customer's order lock. */
+    firstOrderOnly: boolean;
+    /**
+     * F12 (U15): set when an ended code applies through the retry grace: the failed attempt's
+     * start, which the code must have ended after.
+     */
+    graceFrom: Date | null;
   } | null;
   /** Each priced dish's current title, by menu item id. */
   titles: Map<string, string>;
@@ -448,7 +479,12 @@ async function priceCart(
     ];
     const redemptions =
       userId && couponIds.length > 0 ? await findRedemptions(ctx, userId, couponIds) : [];
-    return { settings, dishes, coupon, campaigns, redemptions };
+    // F12 (§13.4, U15): first-order codes and the retry grace read the customer's own orders.
+    const counted = userId ? await hasCountedOrder(ctx, userId) : false;
+    const since = new Date(now.getTime() - promotionsTimings().retryMinutes * 60_000);
+    const declined =
+      userId && coupon ? await findRecentDeclinedAttempt(ctx, userId, coupon.id, since) : null;
+    return { settings, dishes, coupon, campaigns, redemptions, counted, declined };
   });
 
   const pricing: PricingSettings = {
@@ -469,8 +505,11 @@ async function priceCart(
   if (parsed.code) {
     const coupon = facts.coupon ? toFacts(facts.coupon, now) : null;
     const customer = facts.coupon
-      ? customerFacts(userId, facts.coupon.id, facts.redemptions)
-      : { userId, redeemed: 0, heldBy: [] };
+      ? customerFacts(userId, facts.coupon.id, facts.redemptions, {
+          hasCountedOrder: facts.counted,
+          declinedAttempt: facts.declined,
+        })
+      : customerFacts(userId, '', []);
     code = await checkCode(actor, caller.ip, parsed.code, coupon, customer);
   }
 
@@ -511,11 +550,20 @@ async function priceCart(
         kind: 'lookup',
         code: row.code,
         coupon: toFacts(row, now),
-        customer: customerFacts(userId, row.id, facts.redemptions),
+        customer: customerFacts(userId, row.id, facts.redemptions, {
+          hasCountedOrder: facts.counted,
+        }),
       },
       { lines: lines.map((line) => line.priced), deliveryFeeCents: figures.delivery.feeCents, now },
     );
     if (outcome.status === 'unchecked') continue;
+    // F12 (§13.3, gap 5): codes she can't use on this account at all aren't offered to her.
+    if (
+      userId &&
+      (outcome.reason?.code === 'alreadyUsed' || outcome.reason?.code === 'notFirstOrder')
+    ) {
+      continue;
+    }
     offers.set(row.code, {
       code: row.code,
       description: row.description,
@@ -525,9 +573,10 @@ async function priceCart(
       status: outcome.status,
       reason: outcome.reason,
       message: outcome.reason
-        ? promoMessage(row.code, outcome.reason, { timeZone: store.timeZone })
+        ? promoMessage(row.code, outcome.reason, { timeZone: store.timeZone, now })
         : null,
       amountCents: outcome.amountCents,
+      firstOrderOnly: row.firstOrderOnly,
     });
   }
 
@@ -573,6 +622,11 @@ async function priceCart(
           perUserLimit: facts.coupon.perUserLimit,
           ownerUserId: facts.coupon.ownerUserId,
           isStoreCredit: facts.coupon.isStoreCredit,
+          firstOrderOnly: facts.coupon.firstOrderOnly,
+          graceFrom:
+            facts.coupon.endsAt && facts.coupon.endsAt <= now && facts.declined
+              ? facts.declined.startedAt
+              : null,
         }
       : null;
 
@@ -581,7 +635,9 @@ async function priceCart(
     lines: quoteLines,
     itemCount: figures.itemCount,
     subtotalCents: figures.subtotalCents,
-    promo: figures.promo ? promoView(figures.promo, store.timeZone, code?.limitMessage) : null,
+    promo: figures.promo
+      ? promoView(figures.promo, store.timeZone, now, figures.totalCents, code?.limitMessage)
+      : null,
     delivery: {
       kind: delivery.kind,
       address: delivery.address,

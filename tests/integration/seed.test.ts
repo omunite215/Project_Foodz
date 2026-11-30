@@ -506,7 +506,13 @@ describe('F3 fixtures (local and CI only)', () => {
       promo: {
         kind: 'lookup',
         code: 'WELCOME10',
-        customer: { userId: priya, redeemed: 0, heldBy: [] },
+        customer: {
+          userId: priya,
+          redeemed: 0,
+          heldBy: [],
+          hasCountedOrder: false,
+          declinedAttempt: null,
+        },
         coupon: {
           code: 'WELCOME10',
           description: null,
@@ -523,6 +529,7 @@ describe('F3 fixtures (local and CI only)', () => {
           isActive: true,
           startsAt: new Date(0),
           endsAt: null,
+          firstOrderOnly: false,
         },
       },
       delivery: { status: 'inside', distanceMeters: 1400 },
