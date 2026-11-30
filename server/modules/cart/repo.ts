@@ -93,7 +93,8 @@ export async function hasCountedOrder(ctx: DbContext, userId: string): Promise<b
 
 /**
  * F12 (U15): the customer's latest card order with this code that failed (a decline, or a
- * payment that never started) since `since`: when it failed and when it was created.
+ * payment that never started) since `since`: when it failed and when it was created. Null once
+ * the grace is spent: any later order of hers with this code that didn't fail used it.
  */
 export async function findRecentDeclinedAttempt(
   ctx: DbContext,
@@ -121,7 +122,12 @@ export async function findRecentDeclinedAttempt(
     },
   });
   const failed = row?.events[0];
-  return row && failed ? { at: failed.createdAt, startedAt: row.createdAt } : null;
+  if (!row || !failed) return null;
+  const later = await db(ctx).order.findFirst({
+    where: { userId, couponId, createdAt: { gt: row.createdAt }, status: { not: 'FAILED' } },
+    select: { id: true },
+  });
+  return later ? null : { at: failed.createdAt, startedAt: row.createdAt };
 }
 
 /** The caller's uses of these codes: completed ones and those held by an unpaid order. */
