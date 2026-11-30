@@ -159,6 +159,8 @@ export function useCampaignQuickActions({ onChanged, focusAfterUndo }: QuickActi
     }
     await queryClient.invalidateQueries({ queryKey: promotionKeys.campaigns });
     router.push(campaignHref(outcome.data.campaignId));
+    // "The picture was left out: upload it again for the copy." and the like.
+    for (const note of outcome.data.notes) showBoardNotice(note);
   };
 
   const submitDialog = async () => {
@@ -328,11 +330,14 @@ function useUndoGone(open: boolean, ref: RefObject<HTMLElement | null>, fallback
 export function RowUndoButton({
   title,
   undo,
+  name,
   onUndo,
   onGone,
 }: {
   title: string;
   undo: CampaignUndo | { eventId: string; until: string; step?: 'pause' | 'end' } | null;
+  /** The button's full name when it isn't a campaign's ("Undo switching off THAI20"). */
+  name?: string;
   onUndo: (eventId: string) => void;
   onGone: () => void;
 }) {
@@ -350,7 +355,7 @@ export function RowUndoButton({
               variant="outline"
               size="icon-touch"
               className="mt-1 bg-white"
-              aria-label={`Undo ${UNDO_NAMES[step]} ${title}`}
+              aria-label={name ?? `Undo ${UNDO_NAMES[step]} ${title}`}
               onClick={() => onUndo(undo.eventId)}
             >
               <Undo2 className="size-5" aria-hidden />
