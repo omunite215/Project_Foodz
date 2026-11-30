@@ -63,6 +63,9 @@ const SCREENS = {
   partners: { label: 'Partners', href: '/admin/partners' satisfies Route, icon: Bike },
 } as const;
 
+/** Screens the sidebar links to; one the server lists before its page exists stays out. */
+const isListed = (screen: string): screen is keyof typeof SCREENS => screen in SCREENS;
+
 /**
  * Applications to review (F6 7.1): neutral, not amber, since a count of work isn't lateness.
  * Recounted on every page and every 60 s; the number swaps without motion and isn't announced.
@@ -174,7 +177,7 @@ export function AdminSidebar() {
         <nav aria-label="Staff">
           <SidebarGroup>
             <SidebarMenu className="gap-1">
-              {shell.screens.map((screen) => {
+              {shell.screens.filter(isListed).map((screen) => {
                 const item = SCREENS[screen];
                 const Icon = item.icon;
                 const current = isCurrent(item.href, pathname);

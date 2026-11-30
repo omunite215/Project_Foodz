@@ -66,4 +66,9 @@ describe('channel periods (F11 Y3.2)', () => {
     expect(parseChannel(channels.users)).toEqual({ kind: 'users' });
     expect(parseChannel(channels.usersStaff)).toEqual({ kind: 'usersStaff' });
   });
+
+  it('names the F12 campaign and coupon channels', () => {
+    expect(parseChannel(channels.campaigns)).toEqual({ kind: 'campaigns' });
+    expect(parseChannel(channels.coupons)).toEqual({ kind: 'coupons' });
+  });
 });

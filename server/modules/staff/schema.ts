@@ -67,7 +67,15 @@ export const STAFF_ROLE_LABELS: Record<StaffRole, string> = {
  * Screens that exist in this build; the sidebar lists only these (U9). F6 adds `partners` for
  * SUPPORT, ADMIN and the demo admin (A18.1); its badge comes from `partnerBadgeAction`.
  */
-export type StaffScreen = 'orderBoard' | 'support' | 'users' | 'liveMap' | 'partners';
+export type StaffScreen =
+  | 'orderBoard'
+  | 'support'
+  | 'users'
+  | 'liveMap'
+  | 'partners'
+  // F12: campaigns (CONTENT_EDITOR, ADMIN, the demo admin) and coupons (SUPPORT, ADMIN, the demo admin).
+  | 'campaigns'
+  | 'coupons';
 
 export interface StaffUser {
   name: string;
@@ -91,8 +99,8 @@ export type StaffShell =
       user: StaffUser;
       /** Empty for CONTENT_EDITOR in F5: "Nothing here yet" (A1.5). */
       screens: StaffScreen[];
-      /** Where `/admin` sends this person; null shows "Nothing here yet". */
-      home: '/admin/orders' | null;
+      /** Where `/admin` sends this person: the board, or campaigns for CONTENT_EDITOR (F12). */
+      home: '/admin/orders' | '/admin/campaigns' | null;
       /** KITCHEN: top bar only, no sidebar (A1.6, A16.1). */
       sidebar: boolean;
       /** The demo admin (A14). */

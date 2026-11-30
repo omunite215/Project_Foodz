@@ -83,6 +83,11 @@ const SENSITIVE_KEYS = [
   'codeHash',
   'typedHash',
   'deliveryCode',
+  // F12 (Z15.1): campaign words and pictures; logs carry ids, kinds and outcomes only.
+  'title',
+  'subtitle',
+  'imageAlt',
+  'ctaLabel',
 ] as const;
 
 /**
@@ -112,6 +117,8 @@ export const REDACT_PATHS = [
   '*.*.token',
   '*.*.password',
   'event.data.sealed',
+  // F12: a campaign's words sit one level inside its form (`content.title`).
+  ...['title', 'subtitle', 'imageAlt', 'ctaLabel', 'description'].map((key) => `*.*.${key}`),
 ];
 
 /*

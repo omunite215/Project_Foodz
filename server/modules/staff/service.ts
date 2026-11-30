@@ -76,20 +76,26 @@ export function staffShellOf(
   const support = can(role, { support: ['read-case'] });
   // F11 A86.1: the user list for SUPPORT, ADMIN and the demo admin (masked).
   const users = can(role, { user: ['read-member'] });
+  // F12 (B3): campaigns for CONTENT_EDITOR, ADMIN and the demo admin; coupons for SUPPORT,
+  // ADMIN and the demo admin.
+  const campaigns = can(role, { campaign: ['read'] });
+  const coupons = can(role, { coupon: ['read'] });
   const screens: StaffScreen[] = [
     ...(board ? (['orderBoard'] as const) : []),
     ...(support ? (['support'] as const) : []),
     ...(users ? (['users'] as const) : []),
     ...(liveMap ? (['liveMap'] as const) : []),
     ...(partners ? (['partners'] as const) : []),
+    ...(campaigns ? (['campaigns'] as const) : []),
+    ...(coupons ? (['coupons'] as const) : []),
   ];
   return {
     kind: 'staff',
     user,
     screens,
-    home: board ? '/admin/orders' : null,
-    // A content editor has no screen yet: a sidebar with no entries would look broken (D3).
-    sidebar: board && role !== 'kitchen',
+    home: board ? '/admin/orders' : campaigns ? '/admin/campaigns' : null,
+    // The kitchen keeps the top bar only (A1.6); everyone else with a screen gets the sidebar.
+    sidebar: role !== 'kitchen' && screens.length > 0,
     readOnly: facts.user.isDemo,
     sessionExpiresAt: expires.toISOString(),
     stepUpFreshUntil: freshUntil?.toISOString() ?? null,
