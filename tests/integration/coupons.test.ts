@@ -1,0 +1,355 @@
+import { PrismaPg } from '@prisma/adapter-pg';
+import { v7 as uuid } from 'uuid';
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
+import { PrismaClient } from '@/server/db/generated/client';
+import { seedCatalog } from '../../prisma/seeding';
+import { nextHeaders, switchBrowser } from './support/browser';
+import { signedInAgo, type StaffMember, staffMember } from './support/staff';
+
+/*
+ * F12 coupon admin through its Server Actions (contract §10–§12, §15): the code step, locks and
+ * limits, switch and undo, delete, store credit kept read-only, uses with the demo admin's masks,
+ * and who may do what.
+ */
+
+const mocks = vi.hoisted(() => ({
+  send: vi.fn<(event: unknown) => Promise<unknown>>(async () => ({ ids: [] })),
+  publish: vi.fn<(channel: string, event: string, data: unknown) => Promise<void>>(
+    async () => undefined,
+  ),
+}));
+vi.mock('next/headers', () => nextHeaders);
+vi.mock('next/headers.js', () => nextHeaders);
+vi.mock('@/server/jobs/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/server/jobs/client')>()),
+  inngest: { send: mocks.send },
+}));
+vi.mock('@/server/realtime/pusher', () => ({
+  publish: mocks.publish,
+  signSubscription: vi.fn<() => void>(),
+}));
+vi.mock('@/server/security/breached-passwords', () => ({
+  checkPasswordBreach: async () => 'clean',
+}));
+vi.mock('@/server/security/turnstile', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/server/security/turnstile')>()),
+  checkTurnstile: async () => 'passed',
+}));
+
+const actions = await import('@/server/modules/coupons/actions');
+const campaignActions = await import('@/server/modules/campaigns/actions');
+
+let migrator: PrismaClient;
+let daniel: StaffMember;
+let robin: StaffMember;
+let morgan: StaffMember;
+let taylor: StaffMember;
+let demoAdmin: StaffMember;
+
+const code = () => `T${uuid().replaceAll('-', '').slice(-9).toUpperCase()}`;
+
+function terms(extra: Record<string, unknown> = {}) {
+  return {
+    code: { value: code(), generated: false },
+    description: '20% off Thai dishes',
+    discount: { kind: 'percent', percent: 20, maxCents: 800 },
+    cuisines: ['THAI'],
+    minSubtotalCents: 0,
+    who: 'everyone',
+    usageLimit: 200,
+    perUserLimit: 1,
+    starts: { kind: 'now' },
+    ends: { kind: 'none' },
+    ...extra,
+  };
+}
+
+async function create(staff: StaffMember, extra: Record<string, unknown> = {}, stepUp?: unknown) {
+  switchBrowser(staff.browser);
+  return actions.createCouponAction({
+    idempotencyKey: uuid(),
+    terms: terms(extra),
+    ...(stepUp !== undefined && { stepUp }),
+  });
+}
+
+async function update(
+  staff: StaffMember,
+  couponId: string,
+  extra: Record<string, unknown>,
+  stepUp?: unknown,
+) {
+  const row = await migrator.coupon.findUniqueOrThrow({ where: { id: couponId } });
+  switchBrowser(staff.browser);
+  return actions.updateCouponAction({
+    couponId,
+    expectedVersion: row.version,
+    idempotencyKey: uuid(),
+    terms: terms({
+      code: { value: row.code, generated: false },
+      starts: { kind: 'keep' },
+      ...extra,
+    }),
+    ...(stepUp !== undefined && { stepUp }),
+  });
+}
+
+beforeAll(async () => {
+  migrator = new PrismaClient({
+    adapter: new PrismaPg({ connectionString: inject('migratorUrl') }),
+  });
+  await migrator.$transaction((tx) => seedCatalog(tx, { now: new Date() }), { timeout: 60_000 });
+  daniel = await staffMember(migrator, 'admin', { name: 'Foodz Admin' });
+  robin = await staffMember(migrator, 'admin', { name: 'Robin Ellis' });
+  morgan = await staffMember(migrator, 'support', { name: 'Morgan Diaz' });
+  taylor = await staffMember(migrator, 'content_editor', { name: 'Taylor Brooks' });
+  demoAdmin = await staffMember(migrator, 'admin', { name: 'Demo Admin', demo: true });
+});
+
+beforeEach(() => {
+  mocks.send.mockClear();
+  mocks.publish.mockClear();
+});
+
+afterAll(async () => {
+  await migrator.$disconnect();
+});
+
+describe('who may (§15)', () => {
+  it('keeps content editors to the picker, support to reading, and the demo admin read-only', async () => {
+    switchBrowser(taylor.browser);
+    expect((await actions.couponsListAction({}))?.serverError?.code).toBe('FORBIDDEN');
+    const picker = await actions.pickableCouponsAction();
+    expect(picker?.data?.map((p) => p.code)).toContain('KBBQ5');
+    expect(picker?.data?.map((p) => p.code)).not.toContain('SUMMER25');
+
+    switchBrowser(morgan.browser);
+    const list = await actions.couponsListAction({ tab: 'on' });
+    expect(list?.data?.rows.every((row) => row.actions.readOnly)).toBe(true);
+    expect((await create(morgan))?.serverError?.code).toBe('FORBIDDEN');
+
+    expect((await create(demoAdmin))?.serverError?.code).toBe('DEMO_READ_ONLY');
+  });
+});
+
+describe('the code step (§12)', () => {
+  it('asks for a code before a create once the window is over, and checks it', async () => {
+    const fresh = await create(daniel);
+    expect(fresh?.serverError).toBeUndefined();
+    expect(fresh?.data?.noticeWords).toMatch(/ is created\.$/);
+
+    await signedInAgo(migrator, robin.userId, 30);
+    expect((await create(robin))?.serverError?.code).toBe('STEP_UP_REQUIRED');
+    expect((await create(robin, {}, { method: 'totp', code: '000000' }))?.serverError?.code).toBe(
+      'STEP_UP_INVALID',
+    );
+    const entered = await create(robin, {}, { method: 'totp', code: await robin.code() });
+    expect(entered?.serverError).toBeUndefined();
+    const event = await migrator.couponEvent.findFirstOrThrow({
+      where: { couponId: entered!.data!.coupon.id, kind: 'created' },
+      select: { stepUp: true },
+    });
+    expect(event.stepUp).toBe('entered');
+  });
+
+  it('saves a change that gives less without a code, and asks for one that gives more', async () => {
+    const made = (await create(daniel))!.data!.coupon;
+    await signedInAgo(migrator, daniel.userId, 30);
+    const less = await update(daniel, made.id, { usageLimit: 100 });
+    expect(less?.serverError).toBeUndefined();
+    expect(less?.data?.noticeWords).toBe(`${made.code} saved.`);
+    expect((await update(daniel, made.id, { usageLimit: 500 }))?.serverError?.code).toBe(
+      'STEP_UP_REQUIRED',
+    );
+    const more = await update(
+      daniel,
+      made.id,
+      { usageLimit: 500 },
+      { method: 'totp', code: await daniel.code() },
+    );
+    expect(more?.serverError).toBeUndefined();
+    await signedInAgo(migrator, daniel.userId, 0);
+  });
+});
+
+describe('locks and limits (§9.4)', () => {
+  it('locks the code and type once used, and keeps the total above the uses', async () => {
+    const made = (await create(daniel, { usageLimit: 10 }))!.data!.coupon;
+    await migrator.coupon.update({ where: { id: made.id }, data: { usedCount: 3 } });
+    const renamed = await update(daniel, made.id, {
+      code: { value: `${made.code}X`, generated: false },
+      usageLimit: 10,
+    });
+    expect(renamed?.serverError).toMatchObject({
+      code: 'CODE_LOCKED_AFTER_USE',
+      message:
+        "Used 3 times. The code and discount type can't change, because orders keep them. Create a new coupon instead.",
+    });
+    const below = await update(daniel, made.id, { usageLimit: 2 });
+    expect(below?.serverError).toMatchObject({
+      code: 'LIMIT_BELOW_USES',
+      message: "3 have already used it. The total can't be lower than 3.",
+    });
+  });
+
+  it('refuses a code that is taken, and CREDIT- codes', async () => {
+    const taken = await create(daniel, { code: { value: 'summer25', generated: false } });
+    expect(taken?.serverError?.code).toBe('CODE_TAKEN');
+    expect(taken?.serverError?.message).toMatch(/^SUMMER25 is already a code \(ended /);
+    const credit = await create(daniel, { code: { value: 'CREDIT-ABCD', generated: false } });
+    expect(credit?.serverError?.code).toBe('INVALID_INPUT');
+    expect(credit?.serverError?.message).toBe('CREDIT- is kept for store credit.');
+  });
+});
+
+describe('switch, undo and delete (§11.3, §11.4)', () => {
+  it('switches off with an undo, and takes the campaign showing it off the site', async () => {
+    const made = (await create(daniel, { cuisines: [] }))!.data!.coupon;
+    switchBrowser(daniel.browser);
+    const preview = await actions.previewSwitchOffAction({ couponId: made.id });
+    expect(preview?.data?.lines[0]).toBe(
+      `Customers who try ${made.code} will read "${made.code} isn't available any more, so it can't be used."`,
+    );
+    switchBrowser(daniel.browser);
+    const off = await actions.switchCouponAction({
+      couponId: made.id,
+      expectedVersion: made.version,
+      idempotencyKey: uuid(),
+      on: false,
+    });
+    expect(off?.data?.noticeWords).toBe(`${made.code} is off.`);
+    expect(off?.data?.coupon.status).toBe('off');
+    switchBrowser(robin.browser);
+    expect(
+      (await actions.undoCouponSwitchAction({ eventId: off!.data!.undo!.eventId }))?.serverError
+        ?.code,
+    ).toBe('FORBIDDEN');
+    switchBrowser(daniel.browser);
+    const again = await actions.undoCouponSwitchAction({ eventId: off!.data!.undo!.eventId });
+    expect(again?.data?.noticeWords).toBe(`${made.code} is on again.`);
+    expect(mocks.publish).toHaveBeenCalledWith(
+      'private-coupons',
+      'coupons.changed',
+      expect.objectContaining({ id: made.id, kind: 'switched' }),
+    );
+  });
+
+  it('refuses switching on after the end', async () => {
+    const made = (await create(daniel))!.data!.coupon;
+    switchBrowser(daniel.browser);
+    await actions.switchCouponAction({
+      couponId: made.id,
+      expectedVersion: made.version,
+      idempotencyKey: uuid(),
+      on: false,
+    });
+    await migrator.coupon.update({
+      where: { id: made.id },
+      data: { endsAt: new Date(Date.now() - 60_000) },
+    });
+    switchBrowser(daniel.browser);
+    const on = await actions.switchCouponAction({
+      couponId: made.id,
+      expectedVersion: made.version + 1,
+      idempotencyKey: uuid(),
+      on: true,
+    });
+    expect(on?.serverError?.code).toBe('COUPON_ENDED');
+    expect(on?.serverError?.message).toMatch(/ ended .*\. Change its end to use it again\.$/);
+  });
+
+  it('deletes a never-used coupon and keeps one a campaign named', async () => {
+    const lone = (await create(daniel))!.data!.coupon;
+    switchBrowser(daniel.browser);
+    const deleted = await actions.deleteCouponAction({
+      couponId: lone.id,
+      expectedVersion: lone.version,
+    });
+    expect(deleted?.data?.noticeWords).toBe(`${lone.code} is deleted. The code can be used again.`);
+
+    const named = (await create(daniel))!.data!.coupon;
+    switchBrowser(daniel.browser);
+    const gimbap = await migrator.menuItem.findUniqueOrThrow({
+      where: { slug: 'gimbap' },
+      select: { id: true },
+    });
+    const draft = await campaignActions.saveCampaignAction({
+      idempotencyKey: uuid(),
+      placement: 'HOME_CAROUSEL',
+      content: {
+        title: 'Named it',
+        subtitle: null,
+        couponId: named.id,
+        dishIds: [gimbap.id],
+        picture: null,
+        button: null,
+      },
+      schedule: null,
+      mode: 'draft',
+      order: null,
+    });
+    expect(draft?.serverError).toBeUndefined();
+    switchBrowser(daniel.browser);
+    const kept = await actions.deleteCouponAction({
+      couponId: named.id,
+      expectedVersion: named.version,
+    });
+    expect(kept?.serverError?.code).toBe('COUPON_IN_USE');
+  });
+});
+
+describe('store credit stays read-only (§9.4, §10.5)', () => {
+  it('refuses any write, answers 404 for its page, and never sends its code', async () => {
+    const owner = await staffMember(migrator, 'customer', { name: 'Priya Shah' });
+    const credit = await migrator.coupon.create({
+      data: {
+        code: `CREDIT-${uuid().slice(-8).toUpperCase()}`,
+        type: 'FIXED',
+        value: 800,
+        ownerUserId: owner.userId,
+        isStoreCredit: true,
+      },
+      select: { id: true, code: true },
+    });
+    switchBrowser(daniel.browser);
+    const write = await actions.switchCouponAction({
+      couponId: credit.id,
+      expectedVersion: 1,
+      idempotencyKey: uuid(),
+      on: false,
+    });
+    expect(write?.serverError?.code).toBe('STORE_CREDIT_READ_ONLY');
+    switchBrowser(daniel.browser);
+    expect((await actions.couponAction({ couponId: credit.id }))?.serverError?.code).toBe(
+      'NOT_FOUND',
+    );
+    switchBrowser(morgan.browser);
+    const list = await actions.storeCreditListAction({});
+    expect(list?.data?.rows.some((row) => row.couponId === credit.id)).toBe(true);
+    expect(JSON.stringify(list?.data)).not.toContain(credit.code);
+    expect(list?.data?.rows.find((row) => row.couponId === credit.id)?.last4Words).toBe(
+      `•••• ${credit.code.slice(-4)}`,
+    );
+  });
+});
+
+describe('uses and figures (§10.3)', () => {
+  it('counts uses set directly, and masks real customers for the demo admin', async () => {
+    switchBrowser(daniel.browser);
+    const first100 = (await create(daniel, { usageLimit: 100 }))!.data!.coupon;
+    await migrator.coupon.update({ where: { id: first100.id }, data: { usedCount: 100 } });
+    switchBrowser(morgan.browser);
+    const figures = await actions.couponFiguresAction({ couponId: first100.id });
+    expect(figures?.data).toMatchObject({ counted: 100, countedDirectly: 100, usedCount: 0 });
+    expect(figures?.data?.countedWords).toBe(
+      '100 uses counted · 0 with an order. The other 100 were set directly, not by orders.',
+    );
+    switchBrowser(demoAdmin.browser);
+    const uses = await actions.couponUsesAction({ couponId: first100.id });
+    expect(uses?.data?.emptyWords).toBe('No uses yet.');
+    switchBrowser(taylor.browser);
+    expect((await actions.couponUsesAction({ couponId: first100.id }))?.serverError?.code).toBe(
+      'FORBIDDEN',
+    );
+  });
+});

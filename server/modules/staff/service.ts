@@ -162,10 +162,22 @@ export function stepUpFreshUntilFor(actor: UserActor, now = new Date()): Promise
 
 // ------------------------------------------------------------------ the step-up gate (A7.10)
 
-/** `action`: what the code is for: `refund` (F5), `partner` (F6: approve, suspend, reinstate) or `earnings` (F9: adjust, payout). */
-export const stepUpRequired = (action: 'refund' | 'partner' | 'earnings' | 'users' = 'refund') =>
+/**
+ * `action`: what the code is for: `refund` (F5), `partner` (F6: approve, suspend, reinstate),
+ * `earnings` (F9: adjust, payout), `users` (F11) or `promotions` (F12: coupons that give more away).
+ */
+export const stepUpRequired = (
+  action: 'refund' | 'partner' | 'earnings' | 'users' | 'promotions' = 'refund',
+) =>
   new AppError('STEP_UP_REQUIRED', 'Enter a code from your authenticator app to continue.', 403, {
-    details: { action, windowMinutes: stepUpWindowMs() / 60_000 },
+    details: {
+      action,
+      windowMinutes: stepUpWindowMs() / 60_000,
+      // F12 (§12): coupon changes that give money away.
+      ...(action === 'promotions' && {
+        hint: 'We ask for a code before changes that give money away, at most every 10 minutes.',
+      }),
+    },
   });
 
 async function lockedError(retryAt: Date, now: Date) {
@@ -193,7 +205,7 @@ export async function passStepUp(
   actor: UserActor,
   code: unknown,
   now = new Date(),
-  action: 'refund' | 'partner' | 'earnings' | 'users' = 'refund',
+  action: 'refund' | 'partner' | 'earnings' | 'users' | 'promotions' = 'refund',
 ): Promise<void> {
   if (code === undefined || code === null) throw stepUpRequired(action);
   const { method, code: value } = stepUpInput.parse(code);
