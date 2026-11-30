@@ -397,6 +397,8 @@ export interface CouponUsesPage {
   captionWords: string;
   countWords: string;
   emptyWords: string | null;
+  /** For the demo admin: only sample and demo customers' uses are listed. */
+  demoWords: string | null;
 }
 
 export interface CouponFigures {
@@ -414,6 +416,8 @@ export interface CouponFigures {
   tiles: { label: string; valueWords: string; subWords: string | null }[];
   countedWords: string | null;
   refundsWords: string;
+  /** For the demo admin: the figures count only sample and demo customers' uses. */
+  demoWords: string | null;
 }
 
 export interface CouponHistoryEntry {

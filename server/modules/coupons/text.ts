@@ -384,6 +384,9 @@ export function countedWords(counted: number, withOrder: number): string | null 
 
 export const REFUNDS_WORDS = "Refunds aren't subtracted.";
 
+/** The demo admin reads only sample and demo customers' uses (S2). */
+export const USES_DEMO_WORDS = "Only sample and demo customers' uses show in the demo.";
+
 // ------------------------------------------------------------------ store credit (A116)
 
 export function creditStatusWords(
