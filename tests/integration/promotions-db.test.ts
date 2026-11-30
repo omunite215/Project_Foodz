@@ -5,6 +5,7 @@ import type { Role } from '@/server/auth/roles';
 import { db } from '@/server/db/client';
 import { type Actor, runAs, runAsSystem } from '@/server/db/context';
 import { PrismaClient } from '@/server/db/generated/client';
+import { campaignIdsNow, clearCampaignsSince } from './support/campaigns';
 
 /*
  * F12's tables, views and functions against the real database (contract §21): row-level security
@@ -144,6 +145,7 @@ let liveId: string;
 let draftId: string;
 let pausedId: string;
 let publicCouponId: string;
+let keptCampaigns: string[] = [];
 
 beforeAll(async () => {
   migrator = new PrismaClient({
@@ -153,6 +155,7 @@ beforeAll(async () => {
   url.username = 'foodz_readonly';
   url.password = 'test-readonly';
   readonly = new PrismaClient({ adapter: new PrismaPg({ connectionString: url.toString() }) });
+  keptCampaigns = await campaignIdsNow(migrator);
   daniel = await person('admin');
   taylor = await person('content_editor');
   morgan = await person('support');
@@ -210,6 +213,8 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await clearCampaignsSince(migrator, keptCampaigns);
+  await migrator.menuItem.delete({ where: { id: dishId } });
   await migrator.$disconnect();
   await readonly.$disconnect();
 });

@@ -5,6 +5,7 @@ import { toStoreWall } from '@/lib/store-time';
 import { PrismaClient } from '@/server/db/generated/client';
 import { seedCatalog } from '../../prisma/seeding';
 import { nextHeaders, switchBrowser } from './support/browser';
+import { campaignIdsNow, clearCampaignsSince } from './support/campaigns';
 import { type StaffMember, staffMember } from './support/staff';
 
 /*
@@ -45,6 +46,7 @@ vi.mock('@/server/security/turnstile', async (importOriginal) => ({
 
 const actions = await import('@/server/modules/campaigns/actions');
 const schedule = await import('@/server/modules/campaigns/schedule');
+const service = await import('@/server/modules/campaigns/service');
 const { readCatalogSnapshot } = await import('@/server/modules/menu/catalog');
 const { catalogEpoch, expireCatalog } = await import('@/server/modules/menu/cache');
 
@@ -60,6 +62,7 @@ let demoAdmin: StaffMember;
 let gimbap: string;
 let kimchi: string;
 let kbbq5: string;
+let keptCampaigns: string[] = [];
 
 const events = (): SentEvent[] =>
   mocks.send.mock.calls.flatMap(([event]) =>
@@ -133,6 +136,7 @@ beforeAll(async () => {
     adapter: new PrismaPg({ connectionString: inject('migratorUrl') }),
   });
   await migrator.$transaction((tx) => seedCatalog(tx, { now: new Date() }), { timeout: 60_000 });
+  keptCampaigns = await campaignIdsNow(migrator);
   taylor = await staffMember(migrator, 'content_editor', { name: 'Taylor Brooks' });
   daniel = await staffMember(migrator, 'admin', { name: 'Foodz Admin' });
   morgan = await staffMember(migrator, 'support', { name: 'Morgan Diaz' });
@@ -155,6 +159,7 @@ beforeEach(() => {
 });
 
 afterAll(async () => {
+  await clearCampaignsSince(migrator, keptCampaigns);
   await migrator.$disconnect();
 });
 
@@ -198,7 +203,7 @@ describe('saving (§5.2)', () => {
     });
     expect(events()).toEqual([]);
 
-    const id = draft!.data!.campaign.id;
+    const id = draft.data!.campaign.id;
     const when = scheduleOf(60 * MINUTE, 4 * 60 * MINUTE);
     const published = await save(taylor, {
       campaignId: id,
@@ -289,7 +294,7 @@ describe('saving (§5.2)', () => {
   });
 
   it('answers a stale version with what changed, and twenty presses with one version', async () => {
-    const draft = (await save(taylor, {}))!.data!.campaign;
+    const draft = (await save(taylor, {})).data!.campaign;
     const stale = await save(daniel, {
       campaignId: draft.id,
       expectedVersion: 1,
@@ -401,7 +406,7 @@ describe('saving (§5.2)', () => {
 
     const stale = await save(taylor, {
       campaignId: second.id,
-      expectedVersion: moved!.data!.campaign.version,
+      expectedVersion: moved.data!.campaign.version,
       placement: 'ANNOUNCEMENT_BAR',
       content: content({ title: second.content.title, dishIds: [] }),
       mode: 'save',
@@ -436,14 +441,14 @@ describe('duplicate and restore (§5.3, §5.6)', () => {
       "KBBQ5 was left out: it isn't on or scheduled, and only an admin can attach it.",
     ]);
     const row = await migrator.campaign.findUniqueOrThrow({
-      where: { id: copy!.data!.campaignId },
+      where: { id: copy.data!.campaignId },
       select: { title: true, publishedAt: true, couponId: true },
     });
     expect(row).toEqual({ title: 'Copy of Korean feast', publishedAt: null, couponId: null });
   });
 
   it('restores an earlier version as a new one, and history reads it', async () => {
-    const draft = (await save(taylor, { content: content({ subtitle: 'v1 words' }) }))!.data!
+    const draft = (await save(taylor, { content: content({ subtitle: 'v1 words' }) })).data!
       .campaign;
     await save(taylor, {
       campaignId: draft.id,
@@ -460,7 +465,7 @@ describe('duplicate and restore (§5.3, §5.6)', () => {
     const restored = await save(taylor, {
       campaignId: draft.id,
       expectedVersion: 2,
-      content: v1!.data!.restorable.content,
+      content: v1.data!.restorable.content,
       restoredFrom: 1,
     });
     expect(restored?.data?.campaign).toMatchObject({
@@ -493,7 +498,7 @@ describe('pause, resume, end now, undo and delete (§5.4, §5.5)', () => {
       `${campaign.content.title} is paused. It's off the site. KBBQ5 still works for anyone who has it. Ask an admin to switch the code off.`,
     );
     expect(paused?.data?.campaign?.status).toBe('paused');
-    const undo = paused!.data!.undo!;
+    const undo = paused.data!.undo!;
     switchBrowser(daniel.browser);
     expect((await actions.undoCampaignAction({ eventId: undo.eventId }))?.serverError?.code).toBe(
       'FORBIDDEN',
@@ -519,6 +524,19 @@ describe('pause, resume, end now, undo and delete (§5.4, §5.5)', () => {
     expect(resumed?.data?.campaign?.status).toBe('live');
   });
 
+  it('words a pause from the database’s clock when this server’s clock is behind', async () => {
+    const campaign = await live(taylor, { content: content({ couponId: kbbq5 }) });
+    const behind = new Date(Date.now() - 2_000);
+    const paused = await service.pauseCampaign(
+      taylor.actor,
+      { campaignId: campaign.id, idempotencyKey: uuid() },
+      behind,
+    );
+    expect(paused.noticeWords).toBe(
+      `${campaign.content.title} is paused. It's off the site. KBBQ5 still works for anyone who has it. Ask an admin to switch the code off.`,
+    );
+  });
+
   it('ends early, and refuses the undo once the window is over', async () => {
     const campaign = await live(daniel);
     switchBrowser(daniel.browser);
@@ -527,7 +545,7 @@ describe('pause, resume, end now, undo and delete (§5.4, §5.5)', () => {
       idempotencyKey: uuid(),
     });
     expect(ended?.data?.campaign?.status).toBe('ended');
-    const eventId = ended!.data!.undo!.eventId;
+    const eventId = ended.data!.undo!.eventId;
     await migrator.$executeRaw`ALTER TABLE campaign_events DISABLE TRIGGER campaign_events_immutable`;
     await migrator.$executeRaw`UPDATE campaign_events SET undo_until = undo_until - interval '1 minute' WHERE id = ${eventId}::uuid`;
     await migrator.$executeRaw`ALTER TABLE campaign_events ENABLE TRIGGER campaign_events_immutable`;
@@ -540,7 +558,7 @@ describe('pause, resume, end now, undo and delete (§5.4, §5.5)', () => {
   });
 
   it('deletes a draft, and keeps a scheduled or ever-live campaign', async () => {
-    const draft = (await save(taylor, {}))!.data!.campaign;
+    const draft = (await save(taylor, {})).data!.campaign;
     switchBrowser(taylor.browser);
     const deleted = await actions.deleteCampaignDraftAction({
       campaignId: draft.id,
@@ -613,13 +631,16 @@ describe('starting and ending on time (§7)', () => {
 
 describe('the storefront catalog (§8)', () => {
   it('holds only live campaigns and public codes, and the epoch moves on every expiry', async () => {
-    const draft = (await save(taylor, { content: content({ title: 'Secret draft' }) }))!.data!
+    const draft = (await save(taylor, { content: content({ title: 'Secret draft' }) })).data!
       .campaign;
     const planned = await scheduled(taylor, { content: content({ title: 'Secret plan' }) });
     const shown = await live(taylor, { content: content({ title: 'Shown now' }) });
     const snapshot = await readCatalogSnapshot();
     const ids = snapshot.campaigns.map((c) => c.id);
     expect(ids).toContain(shown.id);
+    // A server whose clock is a moment behind the database's still caches what just went live.
+    const behind = await readCatalogSnapshot(new Date(Date.now() - 2_000));
+    expect(behind.campaigns.map((c) => c.id)).toContain(shown.id);
     expect(ids).not.toContain(draft.id);
     expect(ids).not.toContain(planned.id);
     expect(JSON.stringify(snapshot)).not.toMatch(/CREDIT-/);

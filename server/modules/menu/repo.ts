@@ -2,7 +2,7 @@ import 'server-only';
 import { db } from '@/server/db/client';
 import type { DbContext } from '@/server/db/context';
 import type { CampaignPlacement, Cuisine } from '@/server/db/enums';
-import { liveCampaignWhere } from '@/server/modules/campaigns/live-filter';
+import { liveCampaignWhere, snapshotCampaignWhere } from '@/server/modules/campaigns/live-filter';
 
 /*
  * The menu, campaigns and store settings are public catalog data: these tables have no
@@ -154,7 +154,7 @@ export function findSnapshotDishes(ctx: DbContext) {
 /** Campaigns showing at `at`, with their public code and their dishes by name. */
 export function findSnapshotCampaigns(ctx: DbContext, at: Date) {
   return db(ctx).campaign.findMany({
-    where: liveCampaignWhere(at),
+    where: snapshotCampaignWhere(at),
     orderBy: [{ priority: 'desc' }, { endsAt: 'asc' }, { id: 'asc' }],
     take: 100,
     select: {

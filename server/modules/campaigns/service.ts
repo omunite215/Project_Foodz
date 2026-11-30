@@ -761,11 +761,16 @@ async function quick(
   const before = box.before;
   const title = row?.title ?? before?.title ?? 'The campaign';
   const code = box.code;
+  // The database decided the action at its own clock; the words follow its statuses, so a
+  // campaign that went live a moment ago never reads as not started yet on a server whose clock
+  // is a little behind.
+  const was = text(outcome.was);
+  const after = text(outcome.status);
   let noticeWords: string;
   if (action === 'pause') {
     noticeWords = pausedNotice(
       title,
-      before ? statusOf(before, now) === 'scheduled' : false,
+      was ? was === 'scheduled' : before ? statusOf(before, now) === 'scheduled' : false,
       before?.startsAt ?? null,
       code,
       actor.role,
@@ -773,7 +778,13 @@ async function quick(
       zone,
     );
   } else if (action === 'resume') {
-    noticeWords = resumedNotice(title, row?.status ?? 'live', before?.startsAt ?? null, now, zone);
+    noticeWords = resumedNotice(
+      title,
+      after ? statusOrLive(after) : (row?.status ?? 'live'),
+      before?.startsAt ?? null,
+      now,
+      zone,
+    );
   } else {
     noticeWords = endedNotice(title, code, actor.role);
   }

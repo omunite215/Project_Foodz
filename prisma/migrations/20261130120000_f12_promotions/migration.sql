@@ -880,7 +880,7 @@ BEGIN
   END IF;
 
   RETURN jsonb_build_object('outcome', 'done', 'campaignId', target, 'eventId', made, 'undoUntil', app_iso(undo),
-    'scheduleVersion', c.schedule_version, 'status', app_campaign_status(c, now_), 'plannedEnd', app_iso(c.ends_at),
+    'scheduleVersion', c.schedule_version, 'was', st, 'status', app_campaign_status(c, now_), 'plannedEnd', app_iso(c.ends_at),
     'startsAt', app_iso(c.starts_at), 'endsAt', app_iso(c.ends_at), 'couponId', c.coupon_id);
 END
 $$;
