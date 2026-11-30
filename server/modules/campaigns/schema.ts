@@ -320,12 +320,12 @@ export type CampaignTab = (typeof CAMPAIGN_TABS)[number];
 
 export const campaignsQueryInput = z
   .object({
-    tab: z.enum(CAMPAIGN_TABS).catch('live'),
-    q: z.string().catch('').transform(searchTerm),
-    placement: z.enum(['all', 'bar', 'home', 'menu']).catch('all'),
+    tab: z.enum(CAMPAIGN_TABS).default('live').catch('live'),
+    q: z.string().default('').catch('').transform(searchTerm),
+    placement: z.enum(['all', 'bar', 'home', 'menu']).default('all').catch('all'),
     sort: z.enum(['start', 'end', 'edited']).optional().catch(undefined),
     dir: z.enum(['asc', 'desc']).optional().catch(undefined),
-    page: z.int().min(1).max(1000).catch(1),
+    page: z.int().min(1).max(1000).default(1).catch(1),
   })
   .strict();
 export type CampaignsQuery = z.infer<typeof campaignsQueryInput>;

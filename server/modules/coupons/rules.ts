@@ -269,8 +269,9 @@ export function useStatusOf(
 ) {
   if (row.redemptionStatus === 'REDEEMED') return 'used' as const;
   if (row.redemptionStatus === 'RESERVED') return 'on-hold' as const;
-  if (row.orderStatus === 'CANCELLED') return 'given-back-cancelled' as const;
+  // An unpaid order past its time is closed as cancelled with this reason.
   if (row.cancelReason === 'payment-expired') return 'given-back-unpaid' as const;
+  if (row.orderStatus === 'CANCELLED') return 'given-back-cancelled' as const;
   return 'given-back-failed' as const;
 }
 

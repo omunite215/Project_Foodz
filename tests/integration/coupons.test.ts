@@ -52,19 +52,21 @@ function terms(extra: Record<string, unknown> = {}) {
   return {
     code: { value: code(), generated: false },
     description: '20% off Thai dishes',
-    discount: { kind: 'percent', percent: 20, maxCents: 800 },
-    cuisines: ['THAI'],
+    discount: { kind: 'percent' as const, percent: 20, maxCents: 800 },
+    cuisines: ['THAI' as const],
     minSubtotalCents: 0,
-    who: 'everyone',
+    who: 'everyone' as const,
     usageLimit: 200,
     perUserLimit: 1,
-    starts: { kind: 'now' },
-    ends: { kind: 'none' },
+    starts: { kind: 'now' as const },
+    ends: { kind: 'none' as const },
     ...extra,
   };
 }
 
-async function create(staff: StaffMember, extra: Record<string, unknown> = {}, stepUp?: unknown) {
+type StepUp = { method: 'totp' | 'backup'; code: string };
+
+async function create(staff: StaffMember, extra: Record<string, unknown> = {}, stepUp?: StepUp) {
   switchBrowser(staff.browser);
   return actions.createCouponAction({
     idempotencyKey: uuid(),
@@ -77,7 +79,7 @@ async function update(
   staff: StaffMember,
   couponId: string,
   extra: Record<string, unknown>,
-  stepUp?: unknown,
+  stepUp?: StepUp,
 ) {
   const row = await migrator.coupon.findUniqueOrThrow({ where: { id: couponId } });
   switchBrowser(staff.browser);
@@ -146,14 +148,14 @@ describe('the code step (§12)', () => {
     const entered = await create(robin, {}, { method: 'totp', code: await robin.code() });
     expect(entered?.serverError).toBeUndefined();
     const event = await migrator.couponEvent.findFirstOrThrow({
-      where: { couponId: entered!.data!.coupon.id, kind: 'created' },
+      where: { couponId: entered.data!.coupon.id, kind: 'created' },
       select: { stepUp: true },
     });
     expect(event.stepUp).toBe('entered');
   });
 
   it('saves a change that gives less without a code, and asks for one that gives more', async () => {
-    const made = (await create(daniel))!.data!.coupon;
+    const made = (await create(daniel)).data!.coupon;
     await signedInAgo(migrator, daniel.userId, 30);
     const less = await update(daniel, made.id, { usageLimit: 100 });
     expect(less?.serverError).toBeUndefined();
@@ -174,7 +176,7 @@ describe('the code step (§12)', () => {
 
 describe('locks and limits (§9.4)', () => {
   it('locks the code and type once used, and keeps the total above the uses', async () => {
-    const made = (await create(daniel, { usageLimit: 10 }))!.data!.coupon;
+    const made = (await create(daniel, { usageLimit: 10 })).data!.coupon;
     await migrator.coupon.update({ where: { id: made.id }, data: { usedCount: 3 } });
     const renamed = await update(daniel, made.id, {
       code: { value: `${made.code}X`, generated: false },
@@ -204,7 +206,7 @@ describe('locks and limits (§9.4)', () => {
 
 describe('switch, undo and delete (§11.3, §11.4)', () => {
   it('switches off with an undo, and takes the campaign showing it off the site', async () => {
-    const made = (await create(daniel, { cuisines: [] }))!.data!.coupon;
+    const made = (await create(daniel, { cuisines: [] })).data!.coupon;
     switchBrowser(daniel.browser);
     const preview = await actions.previewSwitchOffAction({ couponId: made.id });
     expect(preview?.data?.lines[0]).toBe(
@@ -221,11 +223,11 @@ describe('switch, undo and delete (§11.3, §11.4)', () => {
     expect(off?.data?.coupon.status).toBe('off');
     switchBrowser(robin.browser);
     expect(
-      (await actions.undoCouponSwitchAction({ eventId: off!.data!.undo!.eventId }))?.serverError
+      (await actions.undoCouponSwitchAction({ eventId: off.data!.undo!.eventId }))?.serverError
         ?.code,
     ).toBe('FORBIDDEN');
     switchBrowser(daniel.browser);
-    const again = await actions.undoCouponSwitchAction({ eventId: off!.data!.undo!.eventId });
+    const again = await actions.undoCouponSwitchAction({ eventId: off.data!.undo!.eventId });
     expect(again?.data?.noticeWords).toBe(`${made.code} is on again.`);
     expect(mocks.publish).toHaveBeenCalledWith(
       'private-coupons',
@@ -235,7 +237,7 @@ describe('switch, undo and delete (§11.3, §11.4)', () => {
   });
 
   it('refuses switching on after the end', async () => {
-    const made = (await create(daniel))!.data!.coupon;
+    const made = (await create(daniel)).data!.coupon;
     switchBrowser(daniel.browser);
     await actions.switchCouponAction({
       couponId: made.id,
@@ -259,7 +261,7 @@ describe('switch, undo and delete (§11.3, §11.4)', () => {
   });
 
   it('deletes a never-used coupon and keeps one a campaign named', async () => {
-    const lone = (await create(daniel))!.data!.coupon;
+    const lone = (await create(daniel)).data!.coupon;
     switchBrowser(daniel.browser);
     const deleted = await actions.deleteCouponAction({
       couponId: lone.id,
@@ -267,7 +269,7 @@ describe('switch, undo and delete (§11.3, §11.4)', () => {
     });
     expect(deleted?.data?.noticeWords).toBe(`${lone.code} is deleted. The code can be used again.`);
 
-    const named = (await create(daniel))!.data!.coupon;
+    const named = (await create(daniel)).data!.coupon;
     switchBrowser(daniel.browser);
     const gimbap = await migrator.menuItem.findUniqueOrThrow({
       where: { slug: 'gimbap' },
@@ -336,7 +338,7 @@ describe('store credit stays read-only (§9.4, §10.5)', () => {
 describe('uses and figures (§10.3)', () => {
   it('counts uses set directly, and masks real customers for the demo admin', async () => {
     switchBrowser(daniel.browser);
-    const first100 = (await create(daniel, { usageLimit: 100 }))!.data!.coupon;
+    const first100 = (await create(daniel, { usageLimit: 100 })).data!.coupon;
     await migrator.coupon.update({ where: { id: first100.id }, data: { usedCount: 100 } });
     switchBrowser(morgan.browser);
     const figures = await actions.couponFiguresAction({ couponId: first100.id });

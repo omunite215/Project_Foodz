@@ -335,8 +335,11 @@ function usesWhere(filter: UseFilter) {
   if (filter.status === 'on-hold') parts.push(Prisma.sql`u.redemption_status = 'RESERVED'`);
   if (filter.status === 'given-back') parts.push(Prisma.sql`u.redemption_status = 'RELEASED'`);
   if (filter.from)
-    parts.push(Prisma.sql`coalesce(u.placed_at, u.order_created_at) >= ${filter.from}`);
-  if (filter.to) parts.push(Prisma.sql`coalesce(u.placed_at, u.order_created_at) < ${filter.to}`);
+    parts.push(
+      Prisma.sql`coalesce(u.placed_at, u.order_created_at) >= ${filter.from}::timestamp(3)`,
+    );
+  if (filter.to)
+    parts.push(Prisma.sql`coalesce(u.placed_at, u.order_created_at) < ${filter.to}::timestamp(3)`);
   if (filter.first) parts.push(Prisma.sql`u.first_order`);
   if (filter.q) {
     const like = `%${escapeLike(filter.q)}%`;

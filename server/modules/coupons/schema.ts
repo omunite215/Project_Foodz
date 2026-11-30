@@ -198,20 +198,22 @@ export const couponHistoryInput = z
 
 export const couponsQueryInput = z
   .object({
-    tab: z.enum(COUPON_TABS).catch('on'),
-    q: z.string().catch('').transform(searchTerm),
+    tab: z.enum(COUPON_TABS).default('on').catch('on'),
+    q: z.string().default('').catch('').transform(searchTerm),
     type: z
       .array(z.enum(['percent', 'amount', 'freeDelivery']))
       .max(3)
+      .default([])
       .catch([]),
     cuisine: z
       .array(z.enum(['every', 'KOREAN', 'THAI', 'VIETNAMESE']))
       .max(4)
+      .default([])
       .catch([]),
-    first: z.boolean().catch(false),
-    campaign: z.boolean().catch(false),
-    sort: z.enum(['created', 'uses', 'end']).catch('created'),
-    page: z.int().min(1).max(1000).catch(1),
+    first: z.boolean().default(false).catch(false),
+    campaign: z.boolean().default(false).catch(false),
+    sort: z.enum(['created', 'uses', 'end']).default('created').catch('created'),
+    page: z.int().min(1).max(1000).default(1).catch(1),
   })
   .strict();
 export type CouponsQuery = z.infer<typeof couponsQueryInput>;
@@ -229,7 +231,7 @@ export const couponUsesInput = z
       .optional()
       .catch(undefined)
       .transform((value) => (value ? searchTerm(value) : '')),
-    page: z.int().min(1).max(1000).catch(1),
+    page: z.int().min(1).max(1000).default(1).catch(1),
   })
   .strict();
 export type CouponUsesQuery = z.infer<typeof couponUsesInput>;
@@ -241,7 +243,7 @@ export const storeCreditListInput = z
       .optional()
       .catch(undefined)
       .transform((value) => (value ? searchTerm(value) : '')),
-    page: z.int().min(1).max(1000).catch(1),
+    page: z.int().min(1).max(1000).default(1).catch(1),
   })
   .strict();
 
