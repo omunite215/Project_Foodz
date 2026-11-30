@@ -757,6 +757,10 @@ export const leftOutDishWords = (title: string) =>
   `${title} was left out: it's no longer on the menu.`;
 export const leftOutCodeWords = (code: string) =>
   `${code} was left out: it can't be used on campaigns any more.`;
+export const LEFT_OUT_PICTURE_UPLOAD_WORDS =
+  'The picture was left out: upload it again for the copy.';
+export const LEFT_OUT_PICTURE_LINK_WORDS =
+  "The picture was left out: its address can't be used any more.";
 export const leftOutCodeEditorWords = (code: string) =>
   `${code} was left out: it isn't on or scheduled, and only an admin can attach it.`;
 export const duplicateTitle = (title: string) =>

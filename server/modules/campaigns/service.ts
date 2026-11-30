@@ -49,6 +49,8 @@ import {
   leftOutCodeEditorWords,
   leftOutCodeWords,
   leftOutDishWords,
+  LEFT_OUT_PICTURE_LINK_WORDS,
+  LEFT_OUT_PICTURE_UPLOAD_WORDS,
   pausedNotice,
   problemWords,
   raceWords,
@@ -180,14 +182,12 @@ function saveProblems(
   const picture = input.content.picture;
   if (picture?.kind === 'upload') {
     const upload = facts.upload;
+    // Kept from the stored campaign, or the saver's own upload from the last day.
     const ok =
-      upload &&
-      upload.purpose === 'BANNER' &&
-      upload.bucket === 'PUBLIC' &&
-      upload.status === 'READY' &&
-      (facts.stored?.imageUploadId === upload.id ||
-        (upload.ownerId === actor.userId &&
-          upload.createdAt.getTime() > now.getTime() - 86_400_000));
+      upload !== null &&
+      (facts.stored?.imageUploadId === upload.id
+        ? usableBanner(upload)
+        : freshOwnUpload(upload, actor, now));
     if (!ok) add({ field: 'picture', code: 'IMAGE_LINK_INVALID' });
   } else if (picture?.kind === 'url' && !parsePictureLink(picture.url, pictureHosts()).ok) {
     add({ field: 'picture', code: 'IMAGE_LINK_INVALID' });
@@ -374,7 +374,22 @@ function payloadOf(
   };
 }
 
-const AUDIT_FOR_EVENT: Record<string, string> = {
+type UploadFacts = NonNullable<Awaited<ReturnType<typeof repo.findUpload>>>;
+
+const usableBanner = (upload: UploadFacts) =>
+  upload.purpose === 'BANNER' && upload.bucket === 'PUBLIC' && upload.status === 'READY';
+
+/** An upload a new picture may use: the actor's own ready banner from the last 24 hours. */
+const freshOwnUpload = (upload: UploadFacts | null, actor: UserActor, now: Date) =>
+  upload !== null &&
+  usableBanner(upload) &&
+  upload.ownerId === actor.userId &&
+  upload.createdAt.getTime() > now.getTime() - 86_400_000;
+
+const auditOf = (kind: string) =>
+  kind === 'went-live-now' ? 'campaign.scheduled' : AUDIT_FOR_EVENT[kind];
+
+const AUDIT_FOR_EVENT: Partial<Record<string, string>> = {
   scheduled: 'campaign.scheduled',
   rescheduled: 'campaign.rescheduled',
   'order-changed': 'campaign.order-changed',
@@ -506,6 +521,8 @@ export async function saveCampaign(
     const events = Array.isArray(outcome.events) ? outcome.events.map(String) : [];
     const base = { targetType: 'campaign', targetId: campaignId };
     const data = { version: num(outcome.version), scheduleVersion: num(outcome.scheduleVersion) };
+    // A change with no event of its own (a draft's dates, say) is still an update on record.
+    const eventAudited = events.some((kind) => auditOf(kind) !== undefined);
     if (options.duplicatedFrom) {
       await audit(ctx, {
         ...base,
@@ -524,11 +541,14 @@ export async function saveCampaign(
         action: 'campaign.restored',
         data: { ...data, fromVersion: parsed.restoredFrom, fields },
       });
-    } else if (fields.some((f) => f !== 'order' && f !== 'schedule')) {
+    } else if (
+      fields.some((f) => f !== 'order' && f !== 'schedule') ||
+      (fields.length > 0 && !eventAudited)
+    ) {
       await audit(ctx, { ...base, action: 'campaign.updated', data: { ...data, fields } });
     }
     await inTurn(events, async (kind) => {
-      const action = kind === 'went-live-now' ? 'campaign.scheduled' : AUDIT_FOR_EVENT[kind];
+      const action = auditOf(kind);
       if (!action) return;
       const extra =
         kind === 'order-changed'
@@ -639,24 +659,28 @@ export async function duplicateCampaign(
       couponId = null;
     }
   }
-  // A copied upload is the source's, not this new campaign's, unless the copier owns it.
-  const picture: CampaignContentInput['picture'] = !fields.picture
-    ? null
-    : source.imageUrl
-      ? {
-          kind: 'url',
-          url: source.imageUrl,
-          alt: source.imageAlt,
-          decorative: source.imageDecorative,
-        }
-      : source.imageUploadId && built.upload?.ownerId === actor.userId
-        ? {
-            kind: 'upload',
-            uploadId: source.imageUploadId,
-            alt: source.imageAlt,
-            decorative: source.imageDecorative,
-          }
-        : null;
+  // A new campaign takes an address that still passes, or the copier's own upload from the last
+  // day (as any new campaign does); any other picture is left out with a note.
+  let picture: CampaignContentInput['picture'] = null;
+  if (fields.picture && source.imageUrl) {
+    if (parsePictureLink(source.imageUrl, pictureHosts()).ok) {
+      picture = {
+        kind: 'url',
+        url: source.imageUrl,
+        alt: source.imageAlt,
+        decorative: source.imageDecorative,
+      };
+    } else notes.push(LEFT_OUT_PICTURE_LINK_WORDS);
+  } else if (fields.picture && source.imageUploadId) {
+    if (freshOwnUpload(built.upload, actor, now)) {
+      picture = {
+        kind: 'upload',
+        uploadId: source.imageUploadId,
+        alt: source.imageAlt,
+        decorative: source.imageDecorative,
+      };
+    } else notes.push(LEFT_OUT_PICTURE_UPLOAD_WORDS);
+  }
   const content: CampaignContentInput = {
     title: duplicateTitle(source.title),
     subtitle: source.subtitle,
