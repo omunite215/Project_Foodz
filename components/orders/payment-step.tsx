@@ -124,7 +124,7 @@ export function PaymentStep({
       onBankCheck: () => setPhase('bank'),
     });
     if (result.kind === 'succeeded') {
-      void callAction(() => orderStatusAction({ orderId: view.id, confirmed: true }));
+      // The page's confirming poll asks the server at once; a second ask here would only queue.
       onPaid();
       return;
     }
