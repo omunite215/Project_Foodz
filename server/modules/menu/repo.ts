@@ -141,6 +141,51 @@ export function findCouponCampaigns(ctx: DbContext, at: Date) {
   });
 }
 
+// ------------------------------------------------------------------ the catalog snapshot (F12 §8.1)
+
+/** Every dish with its card and page fields, sold-out ones after the others within each cuisine. */
+export function findSnapshotDishes(ctx: DbContext) {
+  return db(ctx).menuItem.findMany({
+    orderBy: [{ cuisine: 'asc' }, ...menuOrder],
+    select: { ...detailFields, soldCount: true },
+  });
+}
+
+/** Campaigns showing at `at`, with their public code and their dishes by name. */
+export function findSnapshotCampaigns(ctx: DbContext, at: Date) {
+  return db(ctx).campaign.findMany({
+    where: liveCampaignWhere(at),
+    orderBy: [{ priority: 'desc' }, { endsAt: 'asc' }, { id: 'asc' }],
+    take: 100,
+    select: {
+      id: true,
+      placement: true,
+      title: true,
+      subtitle: true,
+      imageUploadId: true,
+      imageUrl: true,
+      imageAlt: true,
+      imageDecorative: true,
+      ctaLabel: true,
+      ctaHref: true,
+      startsAt: true,
+      endsAt: true,
+      priority: true,
+      couponId: true,
+      coupon: { select: { id: true, firstOrderOnly: true, ...couponFields } },
+      menuItems: { orderBy: { title: 'asc' }, select: { id: true, slug: true } },
+    },
+  });
+}
+
+/** The keys of live campaigns' uploaded pictures (visitors can't read uploads themselves). */
+export async function findCampaignPictureKeys(ctx: DbContext, ids: string[]) {
+  if (ids.length === 0) return new Map<string, string>();
+  const rows = await db(ctx).$queryRaw<{ campaign_id: string; key: string }[]>`
+    SELECT campaign_id::text AS campaign_id, key FROM app_campaign_pictures(${ids}::uuid[])`;
+  return new Map(rows.map((row) => [row.campaign_id, row.key]));
+}
+
 // ------------------------------------------------------------------ search (F3 S6)
 
 /*

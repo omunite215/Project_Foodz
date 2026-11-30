@@ -148,7 +148,7 @@ async function runStartEffect(ban: repo.BanRow, effect: repo.EffectRow): Promise
       const set = await runAsSystem('ban ratings', (ctx) =>
         repo.setAuthorRatings(ctx, ban.userId, true),
       );
-      if (set.count > 0) expireMenuCacheAnywhere();
+      if (set.count > 0) await expireMenuCacheAnywhere();
       return done({ count: set.count });
     }
     case 'flags':
@@ -190,7 +190,7 @@ async function runEndEffect(ban: repo.BanRow, effect: repo.EffectRow): Promise<S
       const set = await runAsSystem('ban ratings', (ctx) =>
         repo.setAuthorRatings(ctx, ban.userId, false),
       );
-      if (set.count > 0) expireMenuCacheAnywhere();
+      if (set.count > 0) await expireMenuCacheAnywhere();
       return done({ count: set.count });
     }
     case 'flags': {

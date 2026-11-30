@@ -1514,3 +1514,28 @@ BEGIN
   END IF;
 END
 $$;
+
+-- ---------------------------------------------------------------- the storefront's banner pictures
+
+-- Visitors can't read uploads; the storefront snapshot needs the key of a live campaign's
+-- uploaded picture, and only while that upload is a ready public banner.
+CREATE OR REPLACE FUNCTION app_campaign_pictures(ids uuid[]) RETURNS TABLE (campaign_id uuid, key text)
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
+  AS $$
+    SELECT c.id, u.key
+    FROM campaigns c
+    JOIN uploads u ON u.id = c.image_upload_id
+    WHERE c.id = ANY (ids)
+      AND c.published_at IS NOT NULL AND c.paused_at IS NULL AND c.ended_early_at IS NULL
+      AND c.starts_at <= app_now() AND c.ends_at > app_now()
+      AND u.purpose = 'BANNER' AND u.bucket = 'PUBLIC' AND u.status = 'READY'
+  $$;
+
+REVOKE ALL ON FUNCTION app_campaign_pictures(uuid[]) FROM PUBLIC;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'foodz_app') THEN
+    GRANT EXECUTE ON FUNCTION app_campaign_pictures(uuid[]) TO foodz_app;
+  END IF;
+END
+$$;

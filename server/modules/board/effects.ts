@@ -107,7 +107,7 @@ async function runOne(effect: BoardEffect) {
       if (effect.change === 'delivered') await notifyMarkedDelivered(effect.orderId);
       return;
     case 'dish':
-      expireMenuCache();
+      await expireMenuCache();
       await publish(channels.ops, 'menu.availability-changed', {
         dishId: effect.dishId,
         available: effect.available,
