@@ -15,6 +15,7 @@ const TARGETS = [
   'proxy.ts',
   'next.config.ts',
   'prisma/seed.ts',
+  'prisma/seed-*.ts',
   'prisma/seeding',
   '.semgrep.yml',
 ];
