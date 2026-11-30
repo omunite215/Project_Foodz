@@ -157,6 +157,8 @@ export const cartMetaSchema = z.object({
   id: z.literal(META_ID),
   /** The applied code, as the server normalised it ("KBBQ5"); checked again in every quote. */
   code: z.string().min(1).max(MAX_CODE_LENGTH).regex(/^\S+$/u).nullable(),
+  /** F10 (S5.2): one of her store credits, applied by id instead of a code (never both). */
+  creditId: z.uuid().nullable().optional(),
   /** The saved address chosen with "Change"; null means the default one. */
   addressId: z.uuid().nullable(),
   /**
@@ -199,7 +201,7 @@ export const cartMetaCollection = collectionOptions('cartMeta', (client) =>
   }),
 );
 
-const NO_META: Omit<CartMeta, 'id'> = { code: null, addressId: null, placed: null };
+const NO_META: Omit<CartMeta, 'id'> = { code: null, creditId: null, addressId: null, placed: null };
 
 // ------------------------------------------------------------------ actions
 
@@ -238,6 +240,7 @@ export function cartActions(client: DbClient) {
     if (current) {
       meta.update(META_ID, (draft) => {
         if ('code' in change) draft.code = change.code ?? null;
+        if ('creditId' in change) draft.creditId = change.creditId ?? null;
         if ('addressId' in change) draft.addressId = change.addressId ?? null;
         if ('placed' in change) draft.placed = change.placed ?? null;
       });
@@ -360,11 +363,24 @@ export function cartActions(client: DbClient) {
     clear() {
       const ids = [...cart.keys()];
       if (ids.length > 0) cart.delete(ids);
-      if (meta.get(META_ID)?.code) writeMeta({ code: null });
+      if (meta.get(META_ID)?.code || meta.get(META_ID)?.creditId) {
+        writeMeta({ code: null, creditId: null });
+      }
     },
 
     setCode(code: string | null) {
-      if ((meta.get(META_ID)?.code ?? null) !== code) writeMeta({ code });
+      const now = meta.get(META_ID);
+      if ((now?.code ?? null) !== code || (code && now?.creditId)) {
+        writeMeta(code ? { code, creditId: null } : { code });
+      }
+    },
+
+    /** F10 (S5.2, U6): a store credit takes the code's place; one per order. */
+    setCredit(creditId: string | null) {
+      const now = meta.get(META_ID);
+      if ((now?.creditId ?? null) !== creditId || (creditId && now?.code)) {
+        writeMeta(creditId ? { creditId, code: null } : { creditId: null });
+      }
     },
 
     setAddressId(addressId: string | null) {
@@ -413,7 +429,14 @@ export function useCartMeta(): Omit<CartMeta, 'id'> {
   const hydrated = useHydrated();
   const { data } = useLiveQuery({ query: (q) => q.from({ meta: cartMetaCollection }) });
   const row = hydrated ? data?.[0] : undefined;
-  return row ? { code: row.code, addressId: row.addressId, placed: row.placed ?? null } : NO_META;
+  return row
+    ? {
+        code: row.code,
+        creditId: row.creditId ?? null,
+        addressId: row.addressId,
+        placed: row.placed ?? null,
+      }
+    : NO_META;
 }
 
 export function useCartActions(): CartActions {

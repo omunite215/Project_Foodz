@@ -111,6 +111,20 @@ export interface DispatchState {
   practice: { pending: boolean; limit: string | null };
   /** A "kitchen moved it back" notice applies to this delivery version (P31). */
   movedBackAt: number | null;
+  /**
+   * F10 P67.3: an accident or safety report that found no signal, kept outside any screen and
+   * sent again until the server confirms it, even after the sheet closed.
+   */
+  urgentHeld: HeldUrgent | null;
+  /** The last urgent report's end: told (the server has it) or failed (it can't be sent). */
+  urgentLast: { deliveryId: string; kind: ProblemKind; outcome: 'told' | 'failed' } | null;
+}
+
+/** An urgent report waiting for signal (P67.3). */
+export interface HeldUrgent {
+  deliveryId: string;
+  kind: ProblemKind;
+  at: number;
 }
 
 const initial: DispatchState = {
@@ -133,6 +147,8 @@ const initial: DispatchState = {
   soundReady: false,
   practice: { pending: false, limit: null },
   movedBackAt: null,
+  urgentHeld: null,
+  urgentLast: null,
 };
 
 export const dispatchStore = createStore<DispatchState>(initial);
@@ -149,6 +165,8 @@ export const GRACE_MS = DISPATCH_DEFAULTS.graceSeconds * 1000;
 export const DETAIL_TIMEOUT_MS = 5_000;
 export const RETRY_MS = 2_000;
 export const NOTICE_MS = 6_000;
+/** F10 P65.4: "Sent. Foodz support will look at it." stays 8 s (design 2.4). */
+export const SENT_NOTICE_MS = 8_000;
 /** The pick-up screen replaces "Order 1042 is yours" after this (design 1.5). */
 export const ACCEPTED_HOLD_MS = 1_200;
 
@@ -295,7 +313,11 @@ function wasDismissed(key: string): boolean {
 /** Shows a notice in the page's notice slot and reads it once (design 1.7, 1.15). */
 export function showNotice(
   words: OfferNoticeWords,
-  { persistent = false, key = null }: { persistent?: boolean; key?: string | null } = {},
+  {
+    persistent = false,
+    key = null,
+    durationMs = NOTICE_MS,
+  }: { persistent?: boolean; key?: string | null; durationMs?: number } = {},
 ) {
   if (noticeTimer) clearTimeout(noticeTimer);
   noticeTimer = null;
@@ -305,7 +327,7 @@ export function showNotice(
     noticeTimer = setTimeout(() => {
       noticeTimer = null;
       set({ notice: null });
-    }, NOTICE_MS);
+    }, durationMs);
   }
 }
 
@@ -719,15 +741,28 @@ export function loadDelivery(): Promise<PartnerDeliveryF8 | null | undefined> {
       const before = get().delivery;
       const next = isDelivery(answer.body) ? answer.body : null;
       if (next && before && next.deliveryId === before.deliveryId) {
-        // The kitchen moved it back while he holds it: same status, a newer version (P31).
+        // The kitchen moved it back while he holds it (P31): the order is no longer ready. A
+        // newer version alone is not that: his own problem report bumps it too (F10 2.2).
         if (
           next.status === 'ASSIGNED' &&
           before.status === 'ASSIGNED' &&
-          next.version > before.version
+          next.version > before.version &&
+          before.orderReady &&
+          !next.orderReady
         ) {
           set({ movedBackAt: next.version });
           showNotice(releaseNotice('movedBack', next.orderNumber), { persistent: true });
           vibrate(CHANGE_VIBRATION);
+        }
+        // Picked up: the kitchen's delay is behind him, so its notice goes (F10 S7).
+        if (
+          next.status === 'PICKED_UP' &&
+          before.status !== 'PICKED_UP' &&
+          get().notice?.words.icon === 'clock'
+        ) {
+          if (noticeTimer) clearTimeout(noticeTimer);
+          noticeTimer = null;
+          set({ notice: null, movedBackAt: null });
         }
       }
       set({ delivery: next });
@@ -1026,6 +1061,162 @@ export async function reportProblem(kind: ProblemKind): Promise<StepOutcome> {
   return 'failed';
 }
 
+// ------------------------------------------------------------------ urgent reports (F10 P67)
+
+/**
+ * How an accident or safety report ended: `told` once the server confirms the case, `demo` only
+ * when the server says so, `held` when there was no signal (it goes again by itself), `failed`
+ * for anything else (a refusal, a delivery that's gone): the sheet then says so plainly.
+ */
+export type UrgentOutcome = 'told' | 'demo' | 'held' | 'failed';
+
+const URGENT_STORE_KEY = 'foodz.partner.urgent-held';
+/**
+ * Again every 5 s while held, and at once on `online` or focus: one small request, so the report
+ * leaves within P67.3's 5 s of the signal coming back, dead zones included.
+ */
+export const URGENT_RETRY_MS = 5_000;
+let urgentTimer: ReturnType<typeof setTimeout> | null = null;
+let urgentFlushing = false;
+let urgentWatching = false;
+
+function keepHeld(held: HeldUrgent | null) {
+  set({ urgentHeld: held });
+  try {
+    if (held) window.sessionStorage.setItem(URGENT_STORE_KEY, JSON.stringify(held));
+    else window.sessionStorage.removeItem(URGENT_STORE_KEY);
+  } catch {
+    // Storage blocked: the report still waits in memory while the app is open.
+  }
+}
+
+/** One try. `retry` when it found no signal or the server failed (a dead zone, a 5xx). */
+async function sendUrgentOnce(
+  deliveryId: string,
+  kind: ProblemKind,
+): Promise<'told' | 'demo' | 'retry' | 'failed'> {
+  if (!deviceOnline()) return 'retry';
+  const answer = await request('POST', deliveryPath(deliveryId, 'problem'), { kind });
+  if (!answer || answer.status >= 500) return 'retry';
+  if (answer.status === 200) {
+    if (field(answer.body, 'demo') === true) return 'demo';
+    const incident = field(answer.body, 'incident');
+    if (typeof incident === 'object' && incident !== null) {
+      void loadDelivery();
+      return 'told';
+    }
+    return 'failed';
+  }
+  if (codeOf(answer.body) === 'DEMO_READ_ONLY') return 'demo';
+  refusedSession(answer);
+  if (codeOf(answer.body) === 'NOT_ASSIGNED') void loadDelivery();
+  return 'failed';
+}
+
+function scheduleUrgent() {
+  if (urgentTimer) clearTimeout(urgentTimer);
+  urgentTimer = setTimeout(() => {
+    urgentTimer = null;
+    void flushUrgent();
+  }, URGENT_RETRY_MS);
+}
+
+/** Signal or the app came back: try the held report now. */
+function flushUrgentNow() {
+  if (!get().urgentHeld) return;
+  void flushUrgent();
+}
+
+function flushUrgentWhenVisible() {
+  if (document.visibilityState === 'visible') flushUrgentNow();
+}
+
+function watchUrgent() {
+  if (urgentWatching || !browser()) return;
+  urgentWatching = true;
+  window.addEventListener('online', flushUrgentNow);
+  window.addEventListener('focus', flushUrgentNow);
+  document.addEventListener('visibilitychange', flushUrgentWhenVisible);
+}
+
+/** Sends the held urgent report; keeps trying every 5 s until the server answers. */
+export async function flushUrgent(): Promise<void> {
+  const held = get().urgentHeld;
+  if (!held || urgentFlushing) return;
+  urgentFlushing = true;
+  try {
+    const result = await sendUrgentOnce(held.deliveryId, held.kind);
+    if (result === 'retry') {
+      scheduleUrgent();
+      return;
+    }
+    if (urgentTimer) clearTimeout(urgentTimer);
+    urgentTimer = null;
+    keepHeld(null);
+    set({
+      urgentLast: {
+        deliveryId: held.deliveryId,
+        kind: held.kind,
+        outcome: result === 'told' ? 'told' : 'failed',
+      },
+    });
+  } finally {
+    urgentFlushing = false;
+  }
+}
+
+/** An accident or safety report (P67.2): told, demo, held for signal, or failed. */
+export async function reportUrgent(kind: ProblemKind): Promise<UrgentOutcome> {
+  const delivery = get().delivery;
+  if (!delivery) return 'failed';
+  const result = await sendUrgentOnce(delivery.deliveryId, kind);
+  if (result === 'retry') {
+    keepHeld({ deliveryId: delivery.deliveryId, kind, at: Date.now() });
+    watchUrgent();
+    scheduleUrgent();
+    return 'held';
+  }
+  if (result !== 'demo') {
+    set({
+      urgentLast: {
+        deliveryId: delivery.deliveryId,
+        kind,
+        outcome: result === 'told' ? 'told' : 'failed',
+      },
+    });
+  }
+  return result;
+}
+
+/** A report held before a reload goes on waiting, then goes (P67.3). */
+function resumeHeldUrgent() {
+  if (!browser() || get().urgentHeld) return;
+  let raw: string | null = null;
+  try {
+    raw = window.sessionStorage.getItem(URGENT_STORE_KEY);
+  } catch {
+    return;
+  }
+  if (!raw) return;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    const deliveryId = field(parsed, 'deliveryId');
+    const kind = field(parsed, 'kind');
+    const at = field(parsed, 'at');
+    if (
+      typeof deliveryId !== 'string' ||
+      (kind !== 'accident' && kind !== 'unsafe') ||
+      typeof at !== 'number'
+    )
+      return;
+    set({ urgentHeld: { deliveryId, kind, at } });
+    watchUrgent();
+    void flushUrgent();
+  } catch {
+    // A broken entry: nothing to send.
+  }
+}
+
 /** "Tell Foodz nobody answered" (P43.3), once the 5 minutes are up. */
 export async function tellNobodyAnswered(): Promise<StepOutcome | 'early'> {
   const held = get().delivery;
@@ -1152,6 +1343,7 @@ export interface DispatchFacts {
 /** The server's state when a page opens (Home, Profile), or after another partner signs in. */
 export function adoptDispatch(facts: DispatchFacts) {
   listen();
+  resumeHeldUrgent();
   const state = get();
   const samePartner = state.partnerId === facts.partnerId;
   if (!samePartner) {
@@ -1199,5 +1391,8 @@ export function resetDispatchForTests() {
   handingOver = null;
   polling = false;
   loadingDelivery = null;
+  if (urgentTimer) clearTimeout(urgentTimer);
+  urgentTimer = null;
+  urgentFlushing = false;
   dispatchStore.setState(() => ({ ...initial }));
 }

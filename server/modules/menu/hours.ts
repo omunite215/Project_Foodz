@@ -87,6 +87,18 @@ export function lastClosing(hours: OpeningHours, timeZone: string, at: Date): St
   return ends.length > 0 ? moment(Math.max(...ends), today, timeZone) : null;
 }
 
+/**
+ * The store's openings from the day before `from` to a week after it, merged and in order, as
+ * [start, end) pairs of UTC milliseconds. Support's due times count open time only (F10 Q2.2).
+ */
+export function openRangesFrom(
+  hours: OpeningHours,
+  timeZone: string,
+  from: Date,
+): [number, number][] {
+  return merge(openingsAround(hours, timeZone, calendarDateOf(from.getTime(), timeZone)));
+}
+
 /** The store's weekday at an instant. */
 export function weekdayAt(at: Date, timeZone: string): Weekday {
   return weekdayOf(calendarDateOf(at.getTime(), timeZone));

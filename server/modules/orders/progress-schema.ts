@@ -1,3 +1,4 @@
+import type { OrderHelpView } from '@/server/modules/support/schema';
 import type { CustomerDispatchView } from '@/server/modules/delivery/schema';
 import type { OrderRatingView } from '@/server/modules/ratings/schema';
 import type { CustomerTracking } from '@/server/modules/tracking/schema';
@@ -110,8 +111,10 @@ export interface CancellationNotice {
   cardLabel: string | null;
   refundedAt: string | null;
   tipIncluded: boolean;
-  /** "Your code LASTONE is free to use again." */
+  /** "Your code LASTONE is free to use again." A promo's code only, never a store credit's. */
   codeReleased: string | null;
+  /** F10 S5.5: "Your $17.60 store credit is back in your account." Optional for older fixtures. */
+  creditReleasedCents?: number | null;
   /** S5.10: still refunding after 15 minutes: "This is taking longer than usual." */
   refundSlow: boolean;
   at: string;
@@ -131,6 +134,11 @@ export type CustomerTimelineKind =
   | 'refunded'
   | 'disputeOpened'
   | 'disputeClosed'
+  | 'helpRequested'
+  | 'refundApproved'
+  | 'creditIssued'
+  | 'notApproved'
+  | 'creditUsed'
   | 'accepted'
   | 'preparing'
   | 'ready'
@@ -140,8 +148,13 @@ export type CustomerTimelineKind =
 export interface CustomerTimelineEntry {
   kind: CustomerTimelineKind;
   at: string;
-  /** refunded: the amount; delivered (cash collected): the cash paid; otherwise null. */
+  /**
+   * refunded, refundApproved, creditIssued, creditUsed: the amount; delivered (cash collected):
+   * the cash paid; otherwise null.
+   */
   amountCents: number | null;
+  /** refundApproved: where the money goes ("to Visa 4242"), or sample money for test cards. */
+  refundTo?: 'card' | 'sample';
   /** pickedUp: "Collected" (U23). */
   collected?: true;
   /** cancelled: who, and the line to read. Never a staff name, role or note. */
@@ -164,6 +177,8 @@ export interface OrderProgress {
   tracking?: CustomerTracking | null;
   /** F9 (B4): the rating card; `state: 'none'` until delivery and for a cancelled order. */
   rating?: OrderRatingView | null;
+  /** F10 (contract §4.2): what "Get help" offers now, and her request, report and pings. */
+  help?: OrderHelpView | null;
   /** The server's clock when this was built; the page words every time from it. */
   asOf: string;
   /** The order's version: compare with `order.status-changed` events (S3.7). */
@@ -208,7 +223,9 @@ export type OrderNoticeStatus =
   | 'pickedUp'
   | 'delivered'
   | 'cancelled'
-  | 'rate';
+  | 'rate'
+  // F10: a support answer about the order, kept off its help page like the others.
+  | 'help';
 
 // ------------------------------------------------------------------ order again (S7.5, B23)
 

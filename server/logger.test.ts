@@ -68,11 +68,25 @@ describe('logger redaction', () => {
     'excludedNote',
     'partnerMessage',
     'reference',
+    'description',
+    'gotInstead',
+    'question',
+    'warning',
+    'rejectMessage',
   ])('hides %s at the top level and in form input', (key) => {
     const line = capture({ [key]: SECRET, input: { [key]: SECRET } });
     expect(line[key]).toBe('[redacted]');
     expect(line.input).toEqual({ [key]: '[redacted]' });
     expect(JSON.stringify(line)).not.toContain(SECRET);
+  });
+
+  it("hides F10's replies, notes and messages in form input (T13)", () => {
+    const line = capture({
+      input: { text: SECRET, body: SECRET, caseId: 'c1' },
+      parsedInput: { text: SECRET },
+    });
+    expect(JSON.stringify(line)).not.toContain(SECRET);
+    expect(JSON.stringify(line)).toContain('c1');
   });
 
   it('hides one level down for any parent', () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PROMO_UNAVAILABLE, promoMessage } from './promo-text';
+import { creditPromoMessage, PROMO_UNAVAILABLE, promoMessage } from './promo-text';
 
 const BOSTON = { timeZone: 'America/New_York' };
 
@@ -102,5 +102,41 @@ describe('refusal sentences (S4 table)', () => {
     expect(promoMessage('KBBQ5', { code: 'unavailable', rule: null }, BOSTON)).toBe(
       PROMO_UNAVAILABLE,
     );
+  });
+});
+
+describe("a store credit's refusals (F10 S5.6)", () => {
+  const tz = 'America/New_York';
+  it('words an expired, used or held credit without its code', () => {
+    // Ends at the start of Nov 20 in Boston, so the last day it worked was Nov 19.
+    expect(
+      creditPromoMessage(
+        { code: 'ended', rule: 'R3', endedAt: '2026-11-20T05:00:00.000Z' },
+        { cents: 500, usedOnOrder: null },
+        tz,
+      ),
+    ).toBe("Your $5.00 store credit expired on Nov 19, so it can't be used.");
+    expect(
+      creditPromoMessage({ code: 'usedUp', rule: 'R4' }, { cents: 2567, usedOnOrder: '1052' }, tz),
+    ).toBe("You've already used this store credit on order 1052.");
+    expect(
+      creditPromoMessage(
+        { code: 'alreadyUsed', rule: 'R6', perCustomer: 1 },
+        { cents: 2567, usedOnOrder: null },
+        tz,
+      ),
+    ).toBe("You've already used this store credit.");
+    expect(
+      creditPromoMessage(
+        { code: 'onHold', rule: 'R7', orderNumber: '1061' },
+        { cents: 2567, usedOnOrder: null },
+        tz,
+      ),
+    ).toBe(
+      "Your $25.67 store credit is on hold for your unpaid order 1061. It frees up if that order isn't paid within 15 minutes.",
+    );
+    expect(
+      creditPromoMessage({ code: 'notFound', rule: 'R1' }, { cents: 500, usedOnOrder: null }, tz),
+    ).toBeNull();
   });
 });

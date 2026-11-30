@@ -238,9 +238,18 @@ describe('cancellations (S5)', () => {
       refundedAt: null,
       tipIncluded: false,
       codeReleased: 'LASTONE',
+      creditReleasedCents: null,
       refundSlow: false,
       at: T.toISOString(),
     });
+  });
+
+  it('tells a store credit coming back by its amount, never its code (F10 S5.5)', () => {
+    // Even an older event that recorded the credit's code gives none of it to her.
+    const notice = cancellationOf(refused({ storeCredit: { releasedCents: 1760 } }), T);
+    expect(notice?.creditReleasedCents).toBe(1760);
+    expect(notice?.codeReleased).toBeNull();
+    expect(JSON.stringify(notice)).not.toContain('LASTONE');
   });
 
   it('never carries a staff name, role, note or the reason code (S5.6)', () => {
@@ -393,5 +402,36 @@ describe('the orders list (S7.1, S7.5)', () => {
         T,
       ).collected,
     ).toBe(true);
+  });
+});
+
+describe("her request on the order's timeline (F10 S3.8, Q7.2)", () => {
+  it('shows the request, a card refund, a credit, a rejection and paying with credit', () => {
+    const timeline = customerTimeline(
+      facts({
+        events: [
+          event('help-requested', 1, { caseId: 'c1' }),
+          event('refund-approved', 2, { cents: 2353, to: 'card', caseId: 'c1' }),
+          event('credit-issued', 3, { cents: 2567, caseId: 'c2' }),
+          event('refund-approved', 3, { cents: 2567, to: 'credit', caseId: 'c2' }),
+          event('refund-rejected', 4, { caseId: 'c3' }),
+          event('credit-used', 5, { cents: 800, sourceOrderNumber: '1042' }),
+        ],
+      }),
+    );
+    const f10 = timeline.filter((entry) =>
+      ['helpRequested', 'refundApproved', 'creditIssued', 'notApproved', 'creditUsed'].includes(
+        entry.kind,
+      ),
+    );
+    expect(f10.map((entry) => [entry.kind, entry.amountCents])).toEqual([
+      ['helpRequested', null],
+      ['refundApproved', 2353],
+      ['creditIssued', 2567],
+      ['notApproved', null],
+      ['creditUsed', 800],
+    ]);
+    expect(f10[1]?.refundTo).toBe('card');
+    expect(JSON.stringify(timeline)).not.toContain('c1');
   });
 });

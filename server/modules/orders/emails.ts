@@ -7,6 +7,7 @@ import {
   cancellationOpener,
   clockAt,
   codeReleasedSentence,
+  creditReleasedSentence,
   customerCancelSentence,
   REFUND_TAKES_DAYS,
   refundingSentence,
@@ -80,7 +81,11 @@ function receipt(order: OrderView, options: OrderEmailOptions, late: boolean): E
   ];
   if (breakdown.promo && breakdown.promo.foodDiscountCents > 0) {
     rows.push({
-      label: `Promo ${breakdown.promo.code}`,
+      label: breakdown.promo.credit
+        ? breakdown.promo.credit.sourceOrderNumber
+          ? `Store credit (from order ${breakdown.promo.credit.sourceOrderNumber})`
+          : 'Store credit'
+        : `Promo ${breakdown.promo.code}`,
       value: `−${formatPrice(breakdown.promo.foodDiscountCents)}`,
       credit: true,
     });
@@ -200,7 +205,11 @@ export function storeCancellationLines(
   return {
     reason,
     money,
-    code: cancellation.codeReleased ? codeReleasedSentence(cancellation.codeReleased) : null,
+    code: cancellation.creditReleasedCents
+      ? creditReleasedSentence(cancellation.creditReleasedCents)
+      : cancellation.codeReleased
+        ? codeReleasedSentence(cancellation.codeReleased)
+        : null,
   };
 }
 

@@ -7,6 +7,7 @@ import {
   hasUnsavedChanges,
   markUnsaved,
   onUnsavedChangesSettled,
+  peekDraft,
   saveDraft,
   takeDraft,
 } from './form-draft';
@@ -123,6 +124,39 @@ describe('form drafts (S2.12)', () => {
     expect(() => forgetDraft('/account', { store: blocked })).not.toThrow();
     expect(() => forgetDrafts({ store: { ...blocked, length: 1 } })).not.toThrow();
     expect(takeDraft('/account', MAYA, profile, { store: null })).toBeNull();
+  });
+});
+
+describe('a draft kept until it is sent (F10 S2.10)', () => {
+  const path = '/orders/1042/help?kind=food';
+  const DAY = 24 * 60 * 60 * 1000;
+
+  it('gives the draft back on every read, until the form forgets it', () => {
+    const store = memory();
+    saveDraft(path, MAYA, typed, { store, now: NOW });
+    expect(peekDraft(path, MAYA, profile, { store, now: NOW + 1000, lifetimeMs: DAY })).toEqual(
+      typed,
+    );
+    // A reload or Back reads it again: still there.
+    expect(peekDraft(path, MAYA, profile, { store, now: NOW + 2000, lifetimeMs: DAY })).toEqual(
+      typed,
+    );
+    forgetDraft(path, { store });
+    expect(peekDraft(path, MAYA, profile, { store, now: NOW + 3000, lifetimeMs: DAY })).toBeNull();
+  });
+
+  it('keeps it for its own lifetime, never for someone else, and goes on sign-out', () => {
+    const store = memory();
+    saveDraft(path, MAYA, typed, { store, now: NOW });
+    expect(peekDraft(path, PRIYA, profile, { store, now: NOW })).toBeNull();
+    expect(peekDraft(path, MAYA, profile, { store, now: NOW + DAY - 1, lifetimeMs: DAY })).toEqual(
+      typed,
+    );
+    expect(
+      peekDraft(path, MAYA, profile, { store, now: NOW + DAY + 1, lifetimeMs: DAY }),
+    ).toBeNull();
+    forgetDrafts({ store });
+    expect(store.values.size).toBe(0);
   });
 });
 

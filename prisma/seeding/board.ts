@@ -1,6 +1,7 @@
 import { v5 as uuidv5 } from 'uuid';
 import type { Prisma, PrismaClient } from '../../server/db/generated/client';
 import { clearEarningsForOrders } from './earnings';
+import { clearSupportRows } from './support-clear';
 
 /*
  * The staff order board's fixtures (F5 story "Board fixtures"): S1101 to S1108, placed relative
@@ -232,6 +233,7 @@ export async function resetBoardFixtures(tx: Tx, people: BoardPeople, now: Date)
     tx,
     fixtureOrders.map((order) => order.id),
   );
+  await clearSupportRows(tx, { orderIds: fixtureOrders.map((order) => order.id) });
   await tx.order.deleteMany({
     where: { OR: [{ id: { in: ids } }, { number: { in: [...BOARD_FIXTURE_NUMBERS] } }] },
   });

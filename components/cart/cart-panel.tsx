@@ -54,6 +54,7 @@ import { CheckoutBar } from './checkout-bar';
 import { deliveryTarget, setCheckedAddress, useCheckedAddress } from '@/lib/data/checked-address';
 import { DeliveryBlock, useSavedAddresses } from './delivery-block';
 import { PriceBreakdown } from './price-breakdown';
+import { CartCredits } from './cart-credits';
 import { PromoSection } from './promo';
 import { useQuote } from './use-quote';
 
@@ -209,7 +210,10 @@ export function CartPanel({
   };
 
   const view = useQuote(
-    { ...baseRequest, ...(meta.code ? { code: meta.code } : {}) },
+    {
+      ...baseRequest,
+      ...(meta.code ? { code: meta.code } : meta.creditId ? { creditId: meta.creditId } : {}),
+    },
     isReady && lines.length > 0,
     onAnswer,
   );
@@ -615,6 +619,7 @@ export function CartPanel({
 
             {lines.length > 0 ? (
               <>
+                {signedIn && quote ? <CartCredits quote={quote} code={meta.code} /> : null}
                 <PromoSection
                   request={baseRequest}
                   quote={quote}

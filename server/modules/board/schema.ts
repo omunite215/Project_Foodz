@@ -564,7 +564,19 @@ export type StaffTimelineType =
   | 'dispute-opened'
   | 'dispute-closed'
   | 'sold-out'
-  | 'courier';
+  | 'courier'
+  | 'support';
+
+/** F10 (Q7.2): the support events on an order's timeline. */
+export const SUPPORT_ORDER_EVENTS = [
+  'help-requested',
+  'refund-approved',
+  'refund-rejected',
+  'credit-issued',
+  'refund-failed',
+  'credit-used',
+] as const;
+export type SupportOrderEvent = (typeof SUPPORT_ORDER_EVENTS)[number];
 
 interface TimelineBase {
   id: string;
@@ -610,6 +622,19 @@ export type StaffTimelineEntry = TimelineBase &
      * F7 (design 2.5): a courier milestone. `words` is the sentence to show; the courier's full
      * name is masked for the demo admin when a real person; `note` is staff-only.
      */
+    /**
+     * F10 (Q7.2): a request, its decision and its money; never for the kitchen. `to` is where an
+     * approved refund went (card, credit, credit-instead, sample); `reason` a rejection's words.
+     */
+    | {
+        type: 'support';
+        event: SupportOrderEvent;
+        cents: number | null;
+        to: string | null;
+        caseNumber: number | null;
+        reason: string | null;
+        sourceOrderNumber: string | null;
+      }
     | {
         type: 'courier';
         event: CourierMilestone;
@@ -725,6 +750,29 @@ export interface FullOrderDetail extends DetailBase {
    * Never on the kitchen's shape. Optional so older fixtures still type-check.
    */
   feedback?: StaffOrderFeedback | null;
+  /** F10 (§7.6): the Support section for SUPPORT and ADMIN; never on the kitchen's shape. */
+  support?: {
+    cases: { caseId: string; number: number; kind: string; status: string }[];
+    creditedCents: number;
+    /** A78.2: the customer's name for "Remove Priya S.'s $25.67 credit?". */
+    customerName: string | null;
+    /** A78.2: credits issued on this order, by last 4 only. */
+    credits: {
+      couponId: string;
+      last4: string;
+      cents: number;
+      sourceOrderNumber: string | null;
+      expiresOnWords: string | null;
+      state: 'available' | 'held' | 'used' | 'expired' | 'removed';
+    }[];
+    fromRequestsCents: number;
+    actions: {
+      refundPart: boolean;
+      refundPartWhyNot: string | null;
+      openCaseId: string | null;
+      retryAutoRefund: boolean;
+    };
+  } | null;
 }
 
 export type StaffOrderDetail = KitchenOrderDetail | FullOrderDetail;
@@ -899,7 +947,10 @@ export const staffCancelEventData = z
     /** The cancellation email already says the money is coming back: no refund email (F4 D45). */
     refundAnnounced: z.boolean(),
     sample: z.boolean(),
+    /** A promo's code given back; never a store credit's (F10 S5.5). */
     codeReleased: z.string().max(40).nullable(),
+    /** F10 S5.5: the store credit that came back, by amount. */
+    creditReleasedCents: z.int().min(0).nullable().optional(),
   })
   .strict();
 

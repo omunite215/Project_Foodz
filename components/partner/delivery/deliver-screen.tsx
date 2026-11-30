@@ -10,13 +10,21 @@ import {
   SearchX,
   ShoppingBag,
   TriangleAlert,
+  Banknote,
+  Clock,
+  MessageCircleWarning,
+  PackageOpen,
+  PackageX,
+  ShieldAlert,
+  Wrench,
 } from 'lucide-react';
+import { useSelector } from '@tanstack/react-store';
 import { type ReactNode, type Ref, useEffect, useRef, useState } from 'react';
 import type { PartnerDeliveryF8, ProblemKind } from '@/server/modules/tracking/schema';
 import { SubmitButton } from '@/components/forms/submit-button';
 import { Button } from '@/components/ui/button';
 import { announce } from '@/lib/announce';
-import { tellNobodyAnswered } from '@/lib/partner/dispatch';
+import { dispatchStore, tellNobodyAnswered } from '@/lib/partner/dispatch';
 import {
   askedToWaitText,
   callName,
@@ -31,6 +39,7 @@ import {
   waitingTold,
 } from '@/lib/partner/delivery-text';
 import { deliverPaymentWords, deliverTitle, phoneDisplay, telHref } from '@/lib/partner/offer-text';
+import { REPORT_WORDS } from '@/lib/partner/report-text';
 import { cn } from '@/lib/utils';
 import { LocationHelpCard } from '../home/home-parts';
 import { Dock, DockButton, PartnerNotice } from '../shell';
@@ -185,19 +194,43 @@ const PROBLEM_ICONS: Record<Exclude<ProblemKind, 'no-answer'>, LucideIcon> = {
   refused: Ban,
   'cant-finish': TriangleAlert,
   other: CircleHelp,
+  accident: ShieldAlert,
+  unsafe: ShieldAlert,
+  vehicle: Wrench,
+  'customer-rude': MessageCircleWarning,
+  'cash-not-paid': Banknote,
+  'food-not-ready': Clock,
+  'food-damaged': PackageOpen,
+  'items-missing': PackageX,
 };
 
+/** Problems at the counter: their outcome is about the pick-up and ends with it (F10 2.2). */
+const PICKUP_PROBLEMS: ReadonlySet<ProblemKind> = new Set([
+  'food-not-ready',
+  'food-damaged',
+  'items-missing',
+]);
+
+/** The outcome notice of his last problem report, on the pick-up and deliver screens (2.2, 2.8). */
 export function ProblemOutcome({ delivery }: { delivery: PartnerDeliveryF8 }) {
-  const kind = delivery.problem?.kind ?? null;
+  // P67.3: an urgent report still waiting for signal leads, and says it's waiting.
+  const held = useSelector(dispatchStore, (state) =>
+    state.urgentHeld?.deliveryId === delivery.deliveryId ? state.urgentHeld : null,
+  );
+  const reported = held?.kind ?? delivery.problem?.kind ?? null;
+  const kind =
+    reported && delivery.status === 'PICKED_UP' && PICKUP_PROBLEMS.has(reported) ? null : reported;
   const first = delivery.dropoff?.firstName ?? 'the customer';
-  const words = kind && kind !== 'no-answer' ? problemNotice(kind, first) : null;
+  const notice = kind && kind !== 'no-answer' ? problemNotice(kind, first) : null;
+  const words = notice && held ? { ...notice, text: REPORT_WORDS.waitingToSend } : notice;
   // Read once when reported while the screen is open (not on load).
-  const said = useRef<string | null>(words?.text ?? null);
+  const spoken = words?.text ?? null;
+  const said = useRef<string | null>(spoken);
   useEffect(() => {
-    if (!words || said.current === words.text) return;
-    said.current = words.text;
-    announce(words.text);
-  }, [words]);
+    if (!spoken || said.current === spoken) return;
+    said.current = spoken;
+    announce(spoken);
+  }, [spoken]);
   if (!kind || kind === 'no-answer' || !words) return null;
   const phone = delivery.dropoff?.phone ?? null;
   return (
@@ -208,6 +241,23 @@ export function ProblemOutcome({ delivery }: { delivery: PartnerDeliveryF8 }) {
         <div className="grid gap-2">
           {words.callCustomer && phone ? (
             <CallCustomerLink firstName={first} phone={phone} />
+          ) : null}
+          {words.call911 ? (
+            <Button
+              asChild
+              size="kitchen"
+              variant={kind === 'accident' || kind === 'unsafe' ? 'default' : 'outline'}
+              className={
+                kind === 'accident' || kind === 'unsafe'
+                  ? 'w-full bg-destructive-hover text-white hover:bg-destructive-hover dark:bg-destructive dark:text-destructive-foreground'
+                  : 'w-full bg-card text-strong'
+              }
+            >
+              <a href="tel:911">
+                <Phone className="size-5" aria-hidden />
+                Call 911
+              </a>
+            </Button>
           ) : null}
           <CallKitchenLink
             phone={delivery.kitchen.phone}

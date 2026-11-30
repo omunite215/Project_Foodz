@@ -68,10 +68,28 @@ export function orderNoticesReducer(
   }
 }
 
-/** Never on that order's own page, nor on the orders list, which change in place. */
-export function noticeHiddenOn(pathname: string, orderId: string): boolean {
-  return pathname === '/account/orders' || pathname === `/orders/${orderId}`;
+/**
+ * Never on that order's own page, nor on the orders list, which change in place. A support
+ * answer (F10 S3.3) also stays off the order's help page, where the request card reads it.
+ */
+export function noticeHiddenOn(
+  pathname: string,
+  orderId: string,
+  status?: OrderNoticeStatus,
+): boolean {
+  return (
+    pathname === '/account/orders' ||
+    pathname === `/orders/${orderId}` ||
+    (status === 'help' && pathname === `/orders/${orderId}/help`)
+  );
 }
+
+/**
+ * A support answer that arrives where its card already shows it is not kept for later either:
+ * she has read it in place, so it never pops up on the next page.
+ */
+export const noticeReadInPlace = (pathname: string, notice: { orderId: string; status: string }) =>
+  notice.status === 'help' && noticeHiddenOn(pathname, notice.orderId, 'help');
 
 /** "View order 1042" / "Dismiss notice about order 1042". */
 export const viewOrderName = (number: string) => `View order ${number}`;

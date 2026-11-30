@@ -1,6 +1,15 @@
 'use client';
 
-import { Bike, LogOut, Map as MapIcon, Settings, SquareKanban, Store, Wallet } from 'lucide-react';
+import {
+  Bike,
+  LogOut,
+  Map as MapIcon,
+  Settings,
+  SquareKanban,
+  Store,
+  Wallet,
+  LifeBuoy,
+} from 'lucide-react';
 import type { Route } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -28,6 +37,8 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar';
 import { usePartnerBadge } from '@/components/partner-review/queries';
+import { useSupportBadge } from '@/components/support/staff/use-support-badge';
+import { sidebarSupportName } from '@/lib/admin/support-text';
 import { initialOf } from '@/lib/account-text';
 import { badgeSrText, badgeText, badgeTooltip } from '@/lib/partner-review/text';
 import { cn } from '@/lib/utils';
@@ -44,6 +55,7 @@ import { roleLabel, useStaffShell } from './staff-shell-context';
 
 const SCREENS = {
   orderBoard: { label: 'Order board', href: '/admin/orders' satisfies Route, icon: SquareKanban },
+  support: { label: 'Support', href: '/admin/support' satisfies Route, icon: LifeBuoy },
   liveMap: { label: 'Live map', href: '/admin/map' satisfies Route, icon: MapIcon },
   partners: { label: 'Partners', href: '/admin/partners' satisfies Route, icon: Bike },
 } as const;
@@ -113,6 +125,8 @@ export function AdminSidebar() {
   const { signOut, request, onCloseAutoFocus } = useStaffSignOut();
   const accountRef = useRef<HTMLButtonElement>(null);
   const toReview = useReviewCount(shell.screens.includes('partners'));
+  // F10 design 3.1: cases that need action, unassigned or mine.
+  const supportCount = useSupportBadge()?.count ?? 0;
   // ADMIN and the demo admin (both the admin role) read the report; SUPPORT never sees it.
   const report = shell.screens.includes('partners') && shell.user.role === 'admin';
   const onReport = isReport(pathname);
@@ -161,12 +175,19 @@ export function AdminSidebar() {
                 const item = SCREENS[screen];
                 const Icon = item.icon;
                 const current = isCurrent(item.href, pathname);
-                const count = screen === 'partners' ? toReview : 0;
+                const count =
+                  screen === 'partners' ? toReview : screen === 'support' ? supportCount : 0;
                 return (
                   <SidebarMenuItem key={screen}>
                     <SidebarMenuButton
                       asChild
-                      tooltip={screen === 'partners' ? badgeTooltip(count) : item.label}
+                      tooltip={
+                        screen === 'partners'
+                          ? badgeTooltip(count)
+                          : screen === 'support'
+                            ? sidebarSupportName(count, 0)
+                            : item.label
+                      }
                       className={cn(NAV_BUTTON, current && CURRENT)}
                     >
                       <Link
@@ -174,7 +195,13 @@ export function AdminSidebar() {
                         aria-current={current ? 'page' : undefined}
                         // One name, "Partners, 2 applications to review": a hidden part in its own
                         // element would be read with a pause before the comma.
-                        aria-label={count > 0 ? `${item.label}${badgeSrText(count)}` : undefined}
+                        aria-label={
+                          count === 0
+                            ? undefined
+                            : screen === 'support'
+                              ? sidebarSupportName(count, 0)
+                              : `${item.label}${badgeSrText(count)}`
+                        }
                         onClick={closeDrawer}
                       >
                         <Icon aria-hidden />

@@ -21,6 +21,7 @@ import type { OrderEffect } from '@/server/modules/orders/effects';
 import { readyLateMinutes } from '@/server/modules/orders/progress';
 import { staffOrderFeedbackIn } from '@/server/modules/ratings/service';
 import { passStepUp, stepUpFreshUntilFor } from '@/server/modules/staff/service';
+import { getOrderSupport, timelineCases } from '@/server/modules/support/queue';
 import { STEP_UP_WINDOW_MS } from '@/server/modules/staff/schema';
 import { isRealtimeConfigured } from '@/server/realtime/config';
 import { type BoardEffect, runBoardEffects } from './effects';
@@ -106,6 +107,7 @@ import {
   stepUpFacts,
   toCancelPreview,
   toCard,
+  timelineOf,
   toDetail,
   type Viewer,
 } from './shape';
@@ -381,6 +383,49 @@ async function readOrder(actor: UserActor, orderId: string) {
   });
 }
 
+/** The ids an order's events name under `key` (a courier, a case). */
+const idsIn = (events: readonly { data: unknown }[], key: 'partnerId' | 'caseId') =>
+  events.flatMap((event) => {
+    const data = event.data;
+    if (!data || typeof data !== 'object' || !(key in data)) return [];
+    const value: unknown = Object.entries(data).find(([name]) => name === key)?.[1];
+    return typeof value === 'string' ? [value] : [];
+  });
+
+/**
+ * F10 (A72.1): the order's staff timeline and customer feedback for a case page; SUPPORT and
+ * ADMIN only (null for anyone else, and for an order the caller can't read).
+ */
+export async function staffOrderTimeline(actor: UserActor, orderId: string, now = new Date()) {
+  const viewer = await requireBoard(actor, READ, false);
+  if (viewer.role !== 'support' && viewer.role !== 'admin') return null;
+  const found = await readOrder(actor, orderId);
+  if (!found) return null;
+  const names = await courierNames(viewer, idsIn(found.events, 'partnerId'));
+  const cases = await timelineCases(actor, idsIn(found.events, 'caseId'));
+  const timeline = timelineOf(viewer, found.order, found.lines, found.events, names, cases);
+  const feedback = await runAs(actor, (ctx) =>
+    staffOrderFeedbackIn(ctx, viewer, found.order.id, now),
+  );
+  // F10 (design 3.10): the case's money block shows F5's payment rows.
+  const detail = toDetail(
+    viewer,
+    found.order,
+    found.lines,
+    found.events,
+    found.soldOut,
+    null,
+    now,
+    names,
+    cases,
+  );
+  const payment =
+    detail.view === 'full'
+      ? { lines: detail.lines, money: detail.money, distanceKm: detail.customer.distanceKm }
+      : null;
+  return { timeline, feedback, payment };
+}
+
 /** The detail (A10); null for an unknown id, which the page answers with 404. */
 export async function getStaffOrderDetail(
   actor: UserActor,
@@ -394,17 +439,11 @@ export async function getStaffOrderDetail(
   if (!found) return null;
   const fresh = viewer.isDemo ? null : await stepUpFreshUntilFor(actor, now);
   // F7: the couriers the timeline names, masked for the demo admin.
-  const names = await courierNames(
-    viewer,
-    found.events.flatMap((event) => {
-      const data = event.data;
-      return data &&
-        typeof data === 'object' &&
-        'partnerId' in data &&
-        typeof data.partnerId === 'string'
-        ? [data.partnerId]
-        : [];
-    }),
+  const names = await courierNames(viewer, idsIn(found.events, 'partnerId'));
+  // F10 (Q7.2): the cases the timeline points at, for support and admin only.
+  const cases = await timelineCases(
+    actor,
+    viewer.role === 'support' || viewer.role === 'admin' ? idsIn(found.events, 'caseId') : [],
   );
   const detail = toDetail(
     viewer,
@@ -415,6 +454,7 @@ export async function getStaffOrderDetail(
     fresh,
     now,
     names,
+    cases,
   );
   // F9 (A65): feedback for SUPPORT and ADMIN only; the kitchen's shape never carries it.
   const feedback =
@@ -426,6 +466,11 @@ export async function getStaffOrderDetail(
     courierSection: await courierSection(viewer, found.order, now),
     tracking: await staffTrackingDetail(viewer, found.order.id, now),
     ...(detail.view === 'full' && { feedback: feedback ?? null }),
+    // F10 (§7.6): cases, credit, "Refund part of this order" and "Retry refund"; never the kitchen's.
+    ...(detail.view === 'full' &&
+      (viewer.role === 'support' || viewer.role === 'admin') && {
+        support: await getOrderSupport(actor, found.order.id),
+      }),
   };
 }
 
@@ -895,7 +940,8 @@ async function cancelFlow(
       cancelLineIds: input.lineIds,
       ...(kind === 'card' && { autoRefundReason: 'staff-cancel' as const }),
     });
-    const codeReleased = await releaseOrderCode(ctx, orderId);
+    const released = await releaseOrderCode(ctx, orderId);
+    const codeReleased = released.code;
     const ticked = lines.filter((line) => input.lineIds.includes(line.id));
     const dishes = [...new Set(ticked.map((line) => line.title))];
     const event = await insertEvent(ctx, {
@@ -915,6 +961,7 @@ async function cancelFlow(
         refundAnnounced: kind === 'card',
         sample: kind === 'sample',
         codeReleased,
+        creditReleasedCents: released.creditCents,
       }),
       at: now,
     });

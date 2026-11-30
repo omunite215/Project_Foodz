@@ -1,4 +1,6 @@
 import 'server-only';
+import { enforceRateLimit } from '@/server/security/rate-limit';
+import { URGENT_INCIDENT_KINDS } from '@/server/modules/support/schema';
 import { randomInt } from 'node:crypto';
 import { v7 as uuidv7 } from 'uuid';
 import { z } from 'zod';
@@ -20,6 +22,12 @@ import {
 import { deliveryAssignmentEnded } from '@/server/jobs/dispatch-events';
 import { logger } from '@/server/logger';
 import { audit } from '@/server/modules/audit/service';
+import {
+  announceIncident,
+  autoCaseKindOf,
+  incidentPayload,
+  newIncidentKey,
+} from '@/server/modules/support/incidents';
 import type { StaffDispatchResult } from '@/server/modules/delivery/schema';
 import { acceptOffer, getCurrentDelivery } from '@/server/modules/delivery/service';
 import { cityAndZip, firstNameOf, shortName, courierVehicle } from '@/server/modules/delivery/text';
@@ -311,6 +319,15 @@ const problemOutcome = z.discriminatedUnion('outcome', [
     since: z.string(),
     orderId: z.string(),
     version: z.number(),
+    status: z.string().optional(),
+    incident: z
+      .looseObject({
+        outcome: z.string(),
+        caseId: z.string().optional(),
+        urgent: z.boolean().optional(),
+      })
+      .nullable()
+      .optional(),
   }),
   z.object({ outcome: z.literal('replayed'), since: z.string(), orderId: z.string() }),
   z.object({ outcome: z.literal('not-assigned') }),
@@ -687,21 +704,51 @@ export async function reportProblem(
   actor: UserActor,
   deliveryId: string,
   input: unknown,
-): Promise<{ since: string }> {
+): Promise<{
+  since: string;
+  incident: { id: string; urgent: boolean; told: boolean } | null;
+  /** The demo partner's practice: nothing reached support (F10 P72.1). */
+  demo?: true;
+}> {
   const id = z.uuid().parse(deliveryId);
   const { kind } = problemInput.parse(input);
-  await partnerOf(actor);
+  // F10 P67.2: an accident or safety report never meets F8's problem limit.
+  await enforceRateLimit(
+    URGENT_INCIDENT_KINDS.some((value) => value === kind)
+      ? 'partner.problem-urgent'
+      : 'partner.problem',
+    `user:${actor.userId}`,
+  );
+  const partner = await partnerOf(actor);
+  // F10 (P65.3): accident, safety, damaged, missing and unpaid cash open a support case too.
+  const incidentKind = actor.isDemo ? null : autoCaseKindOf(kind);
+  const incident = incidentKind ? await incidentPayload(incidentKind, newIncidentKey()) : null;
   const result = problemOutcome.parse(
-    await runAs(actor, (ctx) => repo.reportProblem(ctx, id, kind)),
+    await runAs(actor, (ctx) => repo.reportProblem(ctx, id, kind, incident)),
   );
   if (result.outcome === 'not-assigned') throw notAssigned(id);
   const since = new Date(result.since).toISOString();
+  let opened: { id: string; urgent: boolean; told: boolean } | null = null;
   if (result.outcome === 'reported') {
     const { orderId, version } = result;
-    await safely('changed', () => publishChanged({ orderId, status: 'PICKED_UP', version }, []));
+    const status =
+      result.status === 'ASSIGNED' || result.status === 'AT_RESTAURANT'
+        ? result.status
+        : 'PICKED_UP';
+    await safely('changed', () => publishChanged({ orderId, status, version }, []));
     if (kind === 'no-answer') await noAnswerStarted(id, orderId, since);
+    const caseId = result.incident?.caseId;
+    if (caseId) {
+      const urgent = result.incident?.urgent === true;
+      opened = { id: caseId, urgent, told: urgent };
+      if (result.incident?.outcome === 'filed') {
+        await safely('support case', () =>
+          announceIncident(caseId, kind, partner.id, orderId, 'REAL'),
+        );
+      }
+    }
   }
-  return { since };
+  return { since, incident: opened, ...(actor.isDemo ? { demo: true as const } : {}) };
 }
 
 async function noAnswerStarted(deliveryId: string, orderId: string, since: string) {

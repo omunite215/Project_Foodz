@@ -83,6 +83,7 @@ import { PartnerImages } from './partner-images';
 import { BannedChip, ChangedChip, DemoChip, OnlineLine, StatusChip, WaitingBlock } from './parts';
 import { partnerKeys, ReadError, usePartnerReview } from './queries';
 import { PartnerRatingsPanel } from './ratings-panel';
+import { type PartnerReportsData, PartnerReportsPanel } from './reports-panel';
 
 /*
  * One application (F6 design 8, A20): everything a reviewer needs to decide, refreshed every
@@ -651,6 +652,8 @@ export interface PartnerSectionsData {
   /** The server's first read of the section shown; null when it failed. */
   earnings: PartnerEarningsPage | null;
   ratings: PartnerRatingsPage | null;
+  /** F10 (design 3.23): reports about and from the partner. */
+  reports?: PartnerReportsData | null;
 }
 
 export function ApplicationPage({
@@ -886,6 +889,15 @@ export function ApplicationPage({
               enabled={!signedOut && !sessionEnded}
               headingRef={panelHeading}
               onSignedOut={markSignedOut}
+            />
+          ) : sections?.view === 'reports' ? (
+            <PartnerReportsPanel
+              key="reports"
+              initial={sections.reports ?? null}
+              partnerId={data.partnerId}
+              partnerName={data.name}
+              timeZone={timeZone}
+              headingRef={panelHeading}
             />
           ) : sections?.view === 'ratings' ? (
             <PartnerRatingsPanel

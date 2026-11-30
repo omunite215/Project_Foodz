@@ -1,5 +1,6 @@
 import { createCipheriv, createHmac, randomBytes } from 'node:crypto';
 import { clearEarningsForPartners } from './earnings';
+import { clearSupportRows } from './support-clear';
 import { v5 as uuidv5 } from 'uuid';
 import type { PrismaClient } from '../../server/db/generated/client';
 
@@ -437,6 +438,8 @@ export async function resetPartnerFixtures(
     WHERE partner_id = ANY (${ids}::uuid[])`;
   // F9: the ledger keeps a partner (RESTRICT): the fixtures' ledger rows go first.
   await clearEarningsForPartners(tx, ids);
+  // F10: cases about or from these couriers keep them (RESTRICT).
+  await clearSupportRows(tx, { partnerIds: ids });
   await tx.deliveryPartner.deleteMany({ where: { id: { in: ids } } });
   await tx.upload.deleteMany({
     where: {

@@ -72,6 +72,7 @@ import { useChannelEvent } from '@/lib/realtime/client';
 import { useHydrated } from '@/lib/use-hydrated';
 import { useOnline } from '@/lib/use-online';
 import { cn } from '@/lib/utils';
+import { OrderSupportSection, SlowRefundAlert } from '@/components/support/staff/order-support';
 import {
   DishList,
   FlagChips,
@@ -237,20 +238,20 @@ function Row({ label, value, strong }: { label: string; value: string; strong?: 
   );
 }
 
-function PaymentSection({
-  detail,
-  level,
-  timeZone,
+/** F5's payment rows: the lines, subtotal, promo, delivery, tax, tip, total and how it was paid. */
+export function PaymentRows({
+  lines,
+  money,
+  distanceKm,
 }: {
-  detail: FullOrderDetail;
-  level: 'h2' | 'h3';
-  timeZone: string;
+  lines: FullOrderDetail['lines'];
+  money: FullOrderDetail['money'];
+  distanceKm: number;
 }) {
-  const money = detail.money;
   return (
-    <Section title="Payment" level={level}>
+    <>
       <dl className="space-y-1.5">
-        {detail.lines.map((line) => (
+        {lines.map((line) => (
           <Row
             key={line.id}
             label={`${line.quantity} × ${line.title}`}
@@ -265,7 +266,7 @@ function PaymentSection({
           />
         ) : null}
         <Row
-          label={`Delivery · ${detail.customer.distanceKm.toFixed(1)} km`}
+          label={`Delivery · ${distanceKm.toFixed(1)} km`}
           value={formatPrice(money.deliveryFeeCents - money.deliveryDiscountCents)}
         />
         <Row
@@ -276,6 +277,23 @@ function PaymentSection({
         <Row label="Total" value={formatPrice(money.totalCents)} strong />
       </dl>
       <p className="mt-3 text-body-4 text-neutral-1">{methodLine(money)}</p>
+    </>
+  );
+}
+
+function PaymentSection({
+  detail,
+  level,
+  timeZone,
+}: {
+  detail: FullOrderDetail;
+  level: 'h2' | 'h3';
+  timeZone: string;
+}) {
+  const money = detail.money;
+  return (
+    <Section title="Payment" level={level}>
+      <PaymentRows lines={detail.lines} money={money} distanceKm={detail.customer.distanceKm} />
       {money.refund.state === 'pending' && money.refund.amountCents !== null ? (
         <p className="mt-2 flex items-center gap-2 text-body-4 text-neutral-1">
           <Clock className="size-4 text-neutral-3" aria-hidden />
@@ -290,10 +308,13 @@ function PaymentSection({
         </p>
       ) : null}
       {money.refund.state === 'slow' ? (
-        <FormAlert variant="warning" className="mt-3">
-          This refund hasn&apos;t gone through yet. We keep trying; if it stays like this, refund it
-          in the Stripe dashboard.
-        </FormAlert>
+        // F10 (design 3.21): "Retry refund" where the retry is offered; F5's words otherwise.
+        <SlowRefundAlert detail={detail}>
+          <FormAlert variant="warning" className="mt-3">
+            This refund hasn&apos;t gone through yet. We keep trying; if it stays like this, refund
+            it in the Stripe dashboard.
+          </FormAlert>
+        </SlowRefundAlert>
       ) : null}
       {money.refund.state === 'sample' ? (
         <p className="mt-2 text-body-4 text-neutral-1">
@@ -891,6 +912,9 @@ export function StaffOrderDetailView({
         </Section>
         {detail.view === 'full' ? (
           <PaymentSection detail={detail} level={level} timeZone={timeZone} />
+        ) : null}
+        {detail.view === 'full' && detail.support ? (
+          <OrderSupportSection detail={detail} support={detail.support} level={level} />
         ) : null}
         {detail.view === 'full' ? <CustomerSection detail={detail} level={level} /> : null}
         {detail.view === 'full' && detail.feedback ? (

@@ -144,6 +144,9 @@ export type TipChoice = z.infer<typeof tipChoiceInput>;
 export const paymentMethodInput = z.enum(['cash', 'card']);
 export type PaymentMethodChoice = z.infer<typeof paymentMethodInput>;
 
+/** F10: one promo per order, a code or a store credit. */
+export const CODE_OR_CREDIT = 'Use a promo code or a store credit, not both.';
+
 export const quoteInput = z
   .object({
     /** Lines in cart order. More than 25 lines or 50 items answers CART_TOO_BIG (S1.12). */
@@ -156,13 +159,19 @@ export const quoteInput = z
       ),
     /** The applied (or newly typed) code; checked again on every quote (S4.15). */
     code: promoCodeInput.optional(),
+    /** F10 (S5.2): one of the caller's store credits, applied by id; never with `code`. */
+    creditId: z.uuid().optional(),
     delivery: deliveryTargetInput.default({ kind: 'default' }),
     /** F4 checkout: the tip choice. The cart sends none (or leaves it out). */
     tip: tipChoiceInput.default({ kind: 'none' }),
     /** F4 checkout: the payment method chosen; it changes no figure. */
     method: paymentMethodInput.optional(),
   })
-  .strict();
+  .strict()
+  .refine((input) => !(input.code && input.creditId), {
+    path: ['creditId'],
+    message: CODE_OR_CREDIT,
+  });
 export type QuoteInput = z.input<typeof quoteInput>;
 export type ParsedQuoteInput = z.output<typeof quoteInput>;
 
@@ -281,6 +290,19 @@ export const quotePromoSchema = z.object({
   freeDelivery: z.boolean(),
   /** With reason rateLimited: seconds until codes can be tried again. */
   retryAfterSeconds: z.int().min(1).nullable(),
+  /**
+   * F10 (S5.2, M6): the code is one of the caller's store credits. `code` is then empty and the
+   * receipt reads "Store credit (from order 1042)". `leftoverCents`: what comes back as a new
+   * credit after delivery when the food is less than the credit (M6.3).
+   */
+  credit: z
+    .object({
+      creditId: z.uuid(),
+      cents,
+      sourceOrderNumber: z.string().nullable(),
+      leftoverCents: cents.nullable(),
+    })
+    .nullable(),
 });
 export type QuotePromo = z.infer<typeof quotePromoSchema>;
 
@@ -354,6 +376,23 @@ export const quoteArrivalSchema = z.discriminatedUnion('status', [
 ]);
 export type QuoteArrival = z.infer<typeof quoteArrivalSchema>;
 
+/**
+ * F10 (S5.2): one of the caller's store credits she can apply. `wouldSaveCents` is what it takes
+ * off this cart (capped at the food), for the "use your credit instead?" question against the
+ * promo's `amountCents`. `hold`: reserved by her unpaid order until `freesAt`.
+ */
+export const cartCreditSchema = z.object({
+  id: z.uuid(),
+  cents,
+  wouldSaveCents: cents,
+  sourceOrderNumber: z.string().nullable(),
+  expiresAt: instant.nullable(),
+  /** "Nov 20, 2027": the last day it can be used. */
+  expiresOnWords: z.string().nullable(),
+  hold: z.object({ orderNumber: z.string(), freesAt: instant.nullable() }).nullable(),
+});
+export type CartCredit = z.infer<typeof cartCreditSchema>;
+
 export const quoteSchema = z.object({
   quotedAt: instant,
   lines: z.array(quoteLineSchema),
@@ -395,6 +434,8 @@ export const quoteSchema = z.object({
   cashLimitCents: cents,
   /** Running campaigns with a public code (S4.10). Personal codes are never listed. */
   offers: z.array(quoteOfferSchema),
+  /** F10: the caller's store credits, biggest first; empty for guests. */
+  credits: z.array(cartCreditSchema),
   /** Why checkout can't start yet (S1.17); empty when it can. */
   checkoutBlockers: z.array(checkoutBlockerSchema),
 });

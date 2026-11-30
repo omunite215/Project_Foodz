@@ -554,6 +554,8 @@ describe('refunds and disputes made at Stripe (S10.1)', () => {
     await send('payment_intent.succeeded', intentObject(paid));
     mocks.send.mockClear();
 
+    // Stripe holds what the events describe: the webhook reads its total live (F10 M4).
+    fake.dashboardRefund(intentId, 500);
     const partial = signedEvent('charge.refunded', chargeObject(paid, 500));
     expect((await deliver(partial.payload, partial.signature)).body.outcome).toBe('applied');
     expect(await orderOf(orderId)).toMatchObject({
@@ -563,6 +565,7 @@ describe('refunds and disputes made at Stripe (S10.1)', () => {
     });
     expect((await deliver(partial.payload, partial.signature)).body.outcome).toBe('duplicate');
 
+    fake.dashboardRefund(intentId, 4897);
     expect((await send('charge.refunded', chargeObject(paid, 5397))).body.outcome).toBe('applied');
     expect(await orderOf(orderId)).toMatchObject({
       paymentStatus: 'REFUNDED',

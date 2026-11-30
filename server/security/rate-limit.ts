@@ -315,6 +315,11 @@ const POLICIES = {
     duration: 3600,
     message: "You've reported a lot of problems. Call Foodz Kitchen if you need help.",
   },
+  // F10 P67.2: the route admits every kind; after parsing, an accident or safety report counts
+  // under its own generous policy, never F8's 10 an hour (the database already allows one per
+  // delivery per kind).
+  'partner.problem-route': { points: 120, duration: 3600 },
+  'partner.problem-urgent': { points: 30, duration: 3600 },
   'tracking.map': { points: 120, duration: 60 },
   'tracking.confirm': { points: 60, duration: 3600 },
   'tracking.demo-run': {
@@ -360,6 +365,41 @@ const POLICIES = {
     message: "You've changed your goal a lot. Try again in {wait}.",
   },
   'earnings.staff-read': { points: 120, duration: 60 },
+  // F10 (Q6.1): support. Customer filing limits are worded by the service with the store phone.
+  'help.request': { points: 10, duration: 86_400 },
+  'help.message': { points: 20, duration: 3600 },
+  'help.read': { points: 120, duration: 60 },
+  'report.courier': {
+    points: 5,
+    duration: 86_400,
+    message: "You've sent a lot of reports today. Try again in {wait}.",
+  },
+  'partner.report': {
+    points: 10,
+    duration: 86_400,
+    message: "You've sent a lot of reports today. Call Foodz Kitchen if you need help.",
+  },
+  // F10 P67.2: as above for the details step of an accident or safety report.
+  'partner.report-route': { points: 120, duration: 86_400 },
+  'partner.report-urgent': { points: 30, duration: 86_400 },
+  'partner.report-read': { points: 60, duration: 60 },
+  'upload.support-photo': {
+    points: 30,
+    duration: 3600,
+    message: "You've added a lot of photos. Try again in {wait}.",
+  },
+  'support.decide': {
+    points: 120,
+    duration: 3600,
+    message: "You've made a lot of changes. Try again in {wait}.",
+  },
+  'support.read': { points: 120, duration: 60 },
+  'support.route': {
+    points: 30,
+    duration: 600,
+    message: "You've opened a lot of routes. Try again in {wait}.",
+  },
+  'support.photo-link': { points: 120, duration: 600 },
   'realtime.auth': { points: 60, duration: 60 },
   'upload.request': { points: 30, duration: 600 },
   // Address suggestions while typing (debounced in the browser).

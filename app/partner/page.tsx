@@ -9,6 +9,7 @@ import {
 import { ApplyGate } from '@/components/partner/apply-gate';
 import { PartnerHome } from '@/components/partner/home/partner-home';
 import { getActor } from '@/server/auth/session';
+import { getStoreStatus } from '@/server/modules/menu/service';
 import { getCurrentDeliveryF8 } from '@/server/modules/tracking/service';
 import { deliverTitle, pickUpTitle } from '@/lib/partner/offer-text';
 import { STORE_TIME_ZONE } from '@/lib/order-text';
@@ -82,12 +83,19 @@ export default async function PartnerPage({ searchParams }: { searchParams: Sear
       const actor = state.dispatch.delivery ? await getActor() : null;
       const delivery =
         actor?.kind === 'user' ? await getCurrentDeliveryF8(actor).catch(() => null) : null;
+      // F10 P72.1: Riley's practice problem sheets still dial Foodz Kitchen.
+      const practiceKitchenPhone = state.partner.isDemo
+        ? await getStoreStatus()
+            .then((status) => status.store.phone)
+            .catch(() => null)
+        : null;
       return (
         <PartnerHome
           state={state}
           userId={userId}
           asOf={new Date().toISOString()}
           delivery={delivery}
+          practiceKitchenPhone={practiceKitchenPhone}
         />
       );
     }

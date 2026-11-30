@@ -11,8 +11,11 @@ const instant = z.iso.datetime();
 
 /**
  * An order was delivered, however it was handed over (courier code, staff, own driver, the
- * customer collecting it): the rating reminder starts its 60 minutes (V6). Sent once per order
- * (`order-delivered-<orderId>`).
+ * customer collecting it): the rating reminder starts its 60 minutes (V6). Sent once per delivery
+ * (`order-delivered-<orderId>-<deliveredAt ms>`), `deliveredAt` being the order's own delivered
+ * time: an order id alone repeats when fixtures are put back, and the job runner then drops the
+ * new delivery's event and run for 24 hours. The send still claims the order, so at most one
+ * reminder goes per order.
  */
 export const orderDelivered = eventType('order.delivered', {
   schema: z.object({ orderId: z.uuid(), deliveredAt: instant, at: instant }).strict(),
@@ -22,3 +25,10 @@ export const orderDelivered = eventType('order.delivered', {
 export const ratingSettled = eventType('rating.settled', {
   schema: z.object({ orderId: z.uuid(), how: z.enum(['rated', 'skipped']), at: instant }).strict(),
 });
+
+/** The event id of one delivery's `order.delivered` (V6.1). */
+export const orderDeliveredId = (orderId: string, deliveredAt: Date) =>
+  `order-delivered-${orderId}-${deliveredAt.getTime()}`;
+
+/** The reminder job's idempotency key: one run per delivery, never per customer or courier. */
+export const RATING_REMINDER_KEY = 'event.data.orderId + "-" + event.data.deliveredAt';

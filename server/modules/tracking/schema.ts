@@ -73,8 +73,27 @@ export const TRACKING_STAGES = ['toKitchen', 'atKitchen', 'delivering'] as const
 export type TrackingStage = (typeof TRACKING_STAGES)[number];
 
 /** P43.1. */
-export const PROBLEM_KINDS = ['no-answer', 'address', 'refused', 'cant-finish', 'other'] as const;
+/**
+ * F10 (B10): "I can't finish" splits into accident, safety and vehicle; the pick-up sheet and the
+ * customer kinds join. `cant-finish` stays readable on older deliveries but is no longer sent.
+ */
+export const PROBLEM_KINDS = [
+  'no-answer',
+  'address',
+  'refused',
+  'cant-finish',
+  'other',
+  'accident',
+  'unsafe',
+  'vehicle',
+  'customer-rude',
+  'cash-not-paid',
+  'food-not-ready',
+  'food-damaged',
+  'items-missing',
+] as const;
 export type ProblemKind = (typeof PROBLEM_KINDS)[number];
+export const REPORTABLE_PROBLEM_KINDS = PROBLEM_KINDS.filter((kind) => kind !== 'cant-finish');
 
 /** A50.1. */
 export const CONFIRM_REASONS = [
@@ -140,7 +159,11 @@ export const handOverInput = z
 export type HandOverInput = z.input<typeof handOverInput>;
 
 /** `POST /api/v1/partner/deliveries/{id}/problem` (P43). */
-export const problemInput = z.object({ kind: z.enum(PROBLEM_KINDS) }).strict();
+export const problemInput = z
+  .object({
+    kind: z.enum(PROBLEM_KINDS).refine((kind) => kind !== 'cant-finish', 'Choose what happened.'),
+  })
+  .strict();
 
 /** `POST /api/v1/partner/deliveries/{id}/no-answer-report` (P43.3). */
 export const noAnswerReportInput = z.object({}).strict();

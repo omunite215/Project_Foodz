@@ -68,3 +68,31 @@ export function promoMessage(code: string, reason: PromoReason, options: PromoTe
       return PROMO_UNAVAILABLE;
   }
 }
+
+const shortDay = (at: Date, timeZone: string) =>
+  new Intl.DateTimeFormat('en-US', { timeZone, month: 'short', day: 'numeric' }).format(at);
+
+/**
+ * F10 (S5.6): the refusal for one of the caller's own store credits. It never names the code.
+ * Null for the reasons a credit shares with every code.
+ */
+export function creditPromoMessage(
+  reason: PromoReason,
+  credit: { cents: number; usedOnOrder: string | null },
+  timeZone: string,
+): string | null {
+  switch (reason.code) {
+    case 'ended':
+      // A credit ends at the start of the day after its last day.
+      return `Your ${formatPrice(credit.cents)} store credit expired on ${shortDay(new Date(Date.parse(reason.endedAt) - 1), timeZone)}, so it can't be used.`;
+    case 'usedUp':
+    case 'alreadyUsed':
+      return credit.usedOnOrder
+        ? `You've already used this store credit on order ${credit.usedOnOrder}.`
+        : "You've already used this store credit.";
+    case 'onHold':
+      return `Your ${formatPrice(credit.cents)} store credit is on hold for your unpaid order ${reason.orderNumber}. It frees up if that order isn't paid within 15 minutes.`;
+    default:
+      return null;
+  }
+}

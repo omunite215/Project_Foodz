@@ -154,13 +154,14 @@ export function countCustomerUses(ctx: DbContext, couponId: string, userId: stri
  */
 export async function takeCouponUse(
   ctx: DbContext,
-  coupon: { id: string; usageLimit: number | null },
+  coupon: { id: string; usageLimit: number | null; isStoreCredit?: boolean },
   now: Date,
 ) {
   const window: Prisma.CouponWhereInput = {
     id: coupon.id,
     isActive: true,
-    startsAt: { lte: now },
+    // F10: a store credit works from its issue, whatever the two clocks say (cart/service.ts).
+    ...(!coupon.isStoreCredit && { startsAt: { lte: now } }),
     OR: [{ endsAt: null }, { endsAt: { gt: now } }],
   };
   if (coupon.usageLimit === null) {
@@ -213,7 +214,15 @@ export function findRedemption(ctx: DbContext, orderId: string) {
     select: {
       couponId: true,
       status: true,
-      coupon: { select: { usageLimit: true, usedCount: true } },
+      discountCents: true,
+      coupon: {
+        select: {
+          usageLimit: true,
+          usedCount: true,
+          isStoreCredit: true,
+          sourceOrder: { select: { number: true } },
+        },
+      },
     },
   });
 }
@@ -573,7 +582,17 @@ const viewFields = {
   prepMinutes: true,
   version: true,
   createdAt: true,
-  coupon: { select: { code: true } },
+  coupon: {
+    select: { code: true, isStoreCredit: true, sourceOrder: { select: { number: true } } },
+  },
+  // F10: a released store credit ("back in your account") and card refunds from requests.
+  redemption: {
+    select: { status: true, coupon: { select: { isStoreCredit: true, value: true } } },
+  },
+  refundPayments: {
+    where: { kind: 'case', status: 'SUCCEEDED' },
+    select: { amountCents: true },
+  },
   items: {
     orderBy: { id: 'asc' },
     select: {
@@ -608,6 +627,15 @@ export async function isDemoRunOrder(ctx: DbContext, orderId: string): Promise<b
   const rows = await db(ctx).$queryRaw<{ hit: boolean }[]>`
     SELECT app_is_demo_run_order(${orderId}::uuid) AS "hit"`;
   return rows[0]?.hit === true;
+}
+
+/** F9 (V6.1): when the order was delivered, which keys its rating reminder. */
+export async function findOrderDeliveredAt(ctx: DbContext, orderId: string): Promise<Date | null> {
+  const row = await db(ctx).order.findUnique({
+    where: { id: orderId },
+    select: { deliveredAt: true },
+  });
+  return row?.deliveredAt ?? null;
 }
 
 export function findOrderChange(ctx: DbContext, orderId: string) {
@@ -865,4 +893,13 @@ export async function findPricingFacts(
     settings,
     address: address[0] ?? null,
   };
+}
+
+/** F10: card refunds support decisions made on this order (pending or done), in cents. */
+export async function caseRefundCents(ctx: DbContext, orderId: string): Promise<number> {
+  const sum = await db(ctx).refundPayment.aggregate({
+    where: { orderId, kind: 'case', status: { in: ['PENDING', 'SUCCEEDED'] } },
+    _sum: { amountCents: true },
+  });
+  return sum._sum.amountCents ?? 0;
 }

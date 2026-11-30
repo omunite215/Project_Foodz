@@ -2,9 +2,11 @@ import 'server-only';
 import { z } from 'zod';
 import { logger } from '@/server/logger';
 import { getInstanceTag } from '@/server/modules/payments/service';
+import { applyRefundObject } from '@/server/modules/support/refunds';
 import {
   chargeObjectSchema,
   disputeObjectSchema,
+  refundObjectSchema,
   HANDLED_EVENTS,
   type HandledEvent,
   intentObjectSchema,
@@ -96,6 +98,17 @@ async function currentIntent(fromEvent: IntentState): Promise<IntentState> {
   }
 }
 
+async function liveRefunded(paymentIntentId: string) {
+  const gateway = paymentGateway();
+  if (!gateway) return null;
+  try {
+    return await gateway.retrieveIntent(paymentIntentId);
+  } catch (error) {
+    logger.warn({ err: error }, 'stripe webhook: using the event total of the refund');
+    return null;
+  }
+}
+
 export async function handleStripeWebhook(
   rawBody: string,
   signature: string | null,
@@ -143,12 +156,34 @@ export async function handleStripeWebhook(
       if (instance && instance !== (await getInstanceTag())) {
         return { status: 200, outcome: 'other-instance' };
       }
+      // F10 (M4): Stripe's total now, which an asynchronous refund failure can lower; the
+      // event's own total (only ever upwards) when Stripe can't be reached.
+      const live = await liveRefunded(charge.data.payment_intent);
       const outcome = await applyRefund({
         paymentIntentId: charge.data.payment_intent,
-        refundedCents: charge.data.amount_refunded,
-        chargedCents: charge.data.amount,
+        refundedCents: live?.refundedCents ?? charge.data.amount_refunded,
+        chargedCents: live?.amountReceivedCents ?? charge.data.amount,
         event,
+        authoritative: live !== null,
       });
+      return { status: 200, outcome };
+    }
+    case 'refund.created':
+    case 'refund.updated':
+    case 'refund.failed':
+    case 'charge.refund.updated': {
+      const refund = refundObjectSchema.safeParse(object);
+      if (!refund.success) return { status: 400, outcome: 'bad-payload' };
+      const outcome = await applyRefundObject(
+        {
+          id: refund.data.id,
+          status: refund.data.status ?? 'pending',
+          refundPaymentId: refund.data.metadata.refundPaymentId ?? null,
+          failureCode: refund.data.failure_reason ?? null,
+          paymentIntentId: refund.data.payment_intent ?? null,
+        },
+        event,
+      );
       return { status: 200, outcome };
     }
     case 'charge.dispute.created':

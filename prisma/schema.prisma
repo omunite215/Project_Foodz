@@ -51,10 +51,8 @@ model User {
   redemptions     CouponRedemption[]
   reviews         Review[]
   partnerRatings  PartnerRating[]
+  supportCases    SupportCase[]      @relation("CaseCustomer")
   reportsFiled    PartnerReport[]    @relation("ReportReporter")
-  reportsResolved PartnerReport[]    @relation("ReportResolver")
-  refundRequests  RefundRequest[]    @relation("RefundRequester")
-  refundsDecided  RefundRequest[]    @relation("RefundDecider")
   notifications   Notification[]
   blogPosts       BlogPost[]
   uploads         Upload[]
@@ -299,6 +297,8 @@ model Order {
   tipChoice             String                                 @default("none") @map("tip_choice")
   totalCents            Int                                    @map("total_cents")
   refundedCents         Int                                    @default(0) @map("refunded_cents")
+  /// F10 (M2): store credit issued against this order, net of removals.
+  creditedCents         Int                                    @default(0) @map("credited_cents")
   couponId              String?                                @map("coupon_id") @db.Uuid
   /// The code as applied, kept if the coupon is later deleted.
   promoCode             String?                                @map("promo_code")
@@ -348,16 +348,22 @@ model Order {
   createdAt             DateTime                               @default(now()) @map("created_at")
   updatedAt             DateTime                               @updatedAt @map("updated_at")
 
-  user           User              @relation(fields: [userId], references: [id], onDelete: Restrict)
-  coupon         Coupon?           @relation(fields: [couponId], references: [id], onDelete: SetNull)
-  items          OrderItem[]
-  events         OrderEvent[]
-  delivery       Delivery?
-  redemption     CouponRedemption?
-  reviews        Review[]
-  partnerRating  PartnerRating?
-  reports        PartnerReport[]
-  refundRequests RefundRequest[]
+  user              User               @relation(fields: [userId], references: [id], onDelete: Restrict)
+  coupon            Coupon?            @relation(fields: [couponId], references: [id], onDelete: SetNull)
+  items             OrderItem[]
+  events            OrderEvent[]
+  delivery          Delivery?
+  redemption        CouponRedemption?
+  reviews           Review[]
+  partnerRating     PartnerRating?
+  supportCases      SupportCase[]
+  refundRequests    RefundRequest[]
+  orderHelpRequests OrderHelpRequest[]
+  partnerReports    PartnerReport[]
+  partnerIncidents  PartnerIncident[]
+  refundPayments    RefundPayment[]
+  creditsIssued     Coupon[]           @relation("CreditSourceOrder")
+  leftoverCredit    Coupon?            @relation("CreditLeftoverOrder")
 
   @@unique([userId, attemptKey])
   @@index([userId, createdAt(sort: Desc), id(sort: Desc)])
@@ -369,16 +375,19 @@ model Order {
 }
 
 model OrderItem {
-  id             String   @id @default(uuid(7)) @db.Uuid
-  orderId        String   @map("order_id") @db.Uuid
-  menuItemId     String   @map("menu_item_id") @db.Uuid
+  id             String              @id @default(uuid(7)) @db.Uuid
+  orderId        String              @map("order_id") @db.Uuid
+  menuItemId     String              @map("menu_item_id") @db.Uuid
   title          String
-  unitPriceCents Int      @map("unit_price_cents")
+  unitPriceCents Int                 @map("unit_price_cents")
   quantity       Int
   flavors        String[]
   note           String?
-  order          Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  menuItem       MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Restrict)
+  /// F10 (M1.1): the code applied to this line when the order was placed (store credit: every line).
+  promoEligible  Boolean             @default(true) @map("promo_eligible")
+  order          Order               @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItem       MenuItem            @relation(fields: [menuItemId], references: [id], onDelete: Restrict)
+  requestLines   RefundRequestLine[]
 
   @@index([orderId])
   @@map("order_items")
@@ -500,7 +509,10 @@ model DeliveryPartner {
   ratingSnapshot         PartnerRatingSnapshot?
   endedDeliveries        Delivery[]                             @relation("DeliveryEndedPartner")
   ratings                PartnerRating[]
-  reports                PartnerReport[]
+  supportCases           SupportCase[]
+  partnerReports         PartnerReport[]
+  incidents              PartnerIncident[]
+  warnings               PartnerWarning[]
   history                PartnerApplicationEvent[]
 
   @@index([status, isOnline])
@@ -592,6 +604,7 @@ model Delivery {
   offers                  DeliveryOffer[]
   locations               DeliveryLocation[]
   earnings                PartnerEarning[]
+  incidents               PartnerIncident[]
 
   @@index([partnerId, status])
   @@map("deliveries")
@@ -800,10 +813,23 @@ model Coupon {
   createdAt        DateTime   @default(now()) @map("created_at")
   updatedAt        DateTime   @updatedAt @map("updated_at")
 
-  orders         Order[]
-  redemptions    CouponRedemption[]
-  campaigns      Campaign[]
-  refundRequests RefundRequest[]
+  orders            Order[]
+  redemptions       CouponRedemption[]
+  campaigns         Campaign[]
+  /// F10 (M5): store credit links to the case and order it came from, and a leftover to its parent.
+  refundCaseId      String?            @unique @map("refund_case_id") @db.Uuid
+  sourceOrderId     String?            @map("source_order_id") @db.Uuid
+  parentCouponId    String?            @map("parent_coupon_id") @db.Uuid
+  leftoverOfOrderId String?            @unique @map("leftover_of_order_id") @db.Uuid
+  removedAt         DateTime?          @map("removed_at")
+  removedReason     String?            @map("removed_reason")
+  removedMessage    String?            @map("removed_message")
+  pool              String             @default("REAL")
+  refundCase        SupportCase?       @relation(fields: [refundCaseId], references: [id], onDelete: Restrict)
+  sourceOrder       Order?             @relation("CreditSourceOrder", fields: [sourceOrderId], references: [id], onDelete: SetNull)
+  parentCoupon      Coupon?            @relation("CreditLeftover", fields: [parentCouponId], references: [id], onDelete: SetNull)
+  leftovers         Coupon[]           @relation("CreditLeftover")
+  leftoverOfOrder   Order?             @relation("CreditLeftoverOrder", fields: [leftoverOfOrderId], references: [id], onDelete: SetNull)
 
   @@map("coupons")
 }
@@ -932,86 +958,334 @@ enum ReportCategory {
   OTHER
 }
 
-enum ReportStatus {
-  OPEN
-  UPHELD
-  DISMISSED
+// F10: support (contract §1). Every write goes through the database functions in migration
+// 20261128120100_f10_support; the app reads these tables only.
+
+model SupportCase {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  number          BigInt    @unique @default(dbgenerated("nextval('support_case_number_seq'::regclass)"))
+  kind            String
+  status          String    @default("SENT")
+  outcome         String?
+  orderId         String    @map("order_id") @db.Uuid
+  customerId      String?   @map("customer_id") @db.Uuid
+  partnerId       String?   @map("partner_id") @db.Uuid
+  filedBy         String    @map("filed_by")
+  reasons         String[]  @default([])
+  askedCents      Int?      @map("asked_cents")
+  paidWith        String    @map("paid_with")
+  photoCount      Int       @default(0) @map("photo_count")
+  urgent          Boolean   @default(false)
+  dueMinutes      Int       @map("due_minutes")
+  amberMinutes    Int       @map("amber_minutes")
+  clockStartedAt  DateTime  @map("clock_started_at")
+  dueAt           DateTime? @map("due_at")
+  pausedReason    String?   @map("paused_reason")
+  reviewedAt      DateTime? @map("reviewed_at")
+  moneyState      String?   @map("money_state")
+  sentAt          DateTime  @map("sent_at")
+  decidedAt       DateTime? @map("decided_at")
+  closedAt        DateTime? @map("closed_at")
+  photosDeletedAt DateTime? @map("photos_deleted_at")
+  version         Int       @default(0)
+  pool            String    @default("REAL")
+  idempotencyKey  String    @unique @map("idempotency_key") @db.Uuid
+  updatedAt       DateTime  @map("updated_at")
+
+  order          Order               @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  customer       User?               @relation("CaseCustomer", fields: [customerId], references: [id], onDelete: SetNull)
+  partner        DeliveryPartner?    @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+  staff          SupportCaseStaff?
+  events         CaseEvent[]
+  messages       CaseMessage[]
+  notes          CaseNote[]
+  photos         CasePhoto[]
+  refundRequest  RefundRequest?
+  requestLines   RefundRequestLine[]
+  orderHelp      OrderHelpRequest?
+  report         PartnerReport?
+  incident       PartnerIncident?
+  warning        PartnerWarning?
+  decision       SupportDecision?
+  refundPayments RefundPayment[]
+  credit         Coupon?
+
+  @@index([pool, status, dueAt])
+  @@index([orderId])
+  @@index([customerId, sentAt])
+  @@index([partnerId, kind, sentAt])
+  @@map("support_cases")
 }
 
-enum ReportAction {
-  NONE
-  WARNED
-  SUSPENDED
-  BANNED
+/// Staff only: who holds a case.
+model SupportCaseStaff {
+  caseId            String      @id @map("case_id") @db.Uuid
+  holderId          String?     @map("holder_id") @db.Uuid
+  holderName        String?     @map("holder_name")
+  heldSince         DateTime?   @map("held_since")
+  holderActiveAt    DateTime?   @map("holder_active_at")
+  needsAdmin        Boolean     @default(false) @map("needs_admin")
+  needsAdminAt      DateTime?   @map("needs_admin_at")
+  customerRepliedAt DateTime?   @map("customer_replied_at")
+  filedByStaffId    String?     @map("filed_by_staff_id") @db.Uuid
+  filedByStaffName  String?     @map("filed_by_staff_name")
+  supportCase       SupportCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@map("support_case_staff")
 }
 
-model PartnerReport {
-  id           String          @id @default(uuid(7)) @db.Uuid
-  reporterId   String          @map("reporter_id") @db.Uuid
-  partnerId    String          @map("partner_id") @db.Uuid
-  orderId      String          @map("order_id") @db.Uuid
-  category     ReportCategory
-  description  String
-  photoKeys    String[]        @map("photo_keys")
-  status       ReportStatus    @default(OPEN)
-  adminAction  ReportAction    @default(NONE) @map("admin_action")
-  adminNote    String?         @map("admin_note")
-  resolvedById String?         @map("resolved_by_id") @db.Uuid
-  resolvedAt   DateTime?       @map("resolved_at")
-  createdAt    DateTime        @default(now()) @map("created_at")
-  reporter     User            @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
-  resolvedBy   User?           @relation("ReportResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
-  partner      DeliveryPartner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
-  order        Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+model CaseEvent {
+  id          String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  caseId      String      @map("case_id") @db.Uuid
+  type        String
+  actorKind   String      @map("actor_kind")
+  actorId     String?     @map("actor_id") @db.Uuid
+  actorName   String?     @map("actor_name")
+  data        Json        @default("{}")
+  createdAt   DateTime    @map("created_at")
+  supportCase SupportCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
 
-  @@unique([reporterId, orderId])
-  @@index([partnerId, status, createdAt])
-  @@map("partner_reports")
+  @@index([caseId, createdAt])
+  @@map("case_events")
 }
 
-enum RefundReason {
-  MISSING_ITEM
-  WRONG_ITEM
-  DAMAGED
-  COLD
-  LATE
-  OTHER
+model CaseMessage {
+  id             String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  caseId         String            @map("case_id") @db.Uuid
+  author         String
+  body           String?
+  isQuestion     Boolean           @default(false) @map("is_question")
+  askedForPhoto  Boolean           @default(false) @map("asked_for_photo")
+  idempotencyKey String?           @unique @map("idempotency_key") @db.Uuid
+  createdAt      DateTime          @map("created_at")
+  supportCase    SupportCase       @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  staff          CaseMessageStaff?
+  photos         CasePhoto[]
+
+  @@index([caseId, createdAt])
+  @@map("case_messages")
 }
 
-enum RefundStatus {
-  REQUESTED
-  APPROVED
-  PARTIAL
-  REJECTED
-  REFUNDED
+/// Staff only: who wrote a staff message.
+model CaseMessageStaff {
+  messageId String      @id @map("message_id") @db.Uuid
+  staffId   String      @map("staff_id") @db.Uuid
+  staffName String      @map("staff_name")
+  staffRole String      @map("staff_role")
+  message   CaseMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@map("case_message_staff")
+}
+
+model CaseNote {
+  id          String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  caseId      String      @map("case_id") @db.Uuid
+  staffId     String      @map("staff_id") @db.Uuid
+  staffName   String      @map("staff_name")
+  staffRole   String      @map("staff_role")
+  body        String
+  createdAt   DateTime    @map("created_at")
+  supportCase SupportCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@index([caseId, createdAt])
+  @@map("case_notes")
+}
+
+model CasePhoto {
+  id            String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  caseId        String       @map("case_id") @db.Uuid
+  messageId     String?      @map("message_id") @db.Uuid
+  uploadId      String?      @unique @map("upload_id") @db.Uuid
+  ownerKind     String       @map("owner_kind")
+  addedAt       DateTime     @map("added_at")
+  deletedAt     DateTime?    @map("deleted_at")
+  deletedReason String?      @map("deleted_reason")
+  supportCase   SupportCase  @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  message       CaseMessage? @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  upload        Upload?      @relation(fields: [uploadId], references: [id], onDelete: SetNull)
+
+  @@index([caseId])
+  @@map("case_photos")
 }
 
 model RefundRequest {
-  id             String       @id @default(uuid(7)) @db.Uuid
-  orderId        String       @map("order_id") @db.Uuid
-  userId         String       @map("user_id") @db.Uuid
-  reason         RefundReason
-  description    String?
-  items          Json?
-  requestedCents Int          @map("requested_cents")
-  approvedCents  Int?         @map("approved_cents")
-  photoKeys      String[]     @map("photo_keys")
-  status         RefundStatus @default(REQUESTED)
-  decisionReason String?      @map("decision_reason")
-  decidedById    String?      @map("decided_by_id") @db.Uuid
-  decidedAt      DateTime?    @map("decided_at")
-  stripeRefundId String?      @unique @map("stripe_refund_id")
-  creditCouponId String?      @map("credit_coupon_id") @db.Uuid
-  createdAt      DateTime     @default(now()) @map("created_at")
-  updatedAt      DateTime     @updatedAt @map("updated_at")
-  order          Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  user           User         @relation("RefundRequester", fields: [userId], references: [id], onDelete: Cascade)
-  decidedBy      User?        @relation("RefundDecider", fields: [decidedById], references: [id], onDelete: SetNull)
-  creditCoupon   Coupon?      @relation(fields: [creditCouponId], references: [id], onDelete: SetNull)
+  caseId      String      @id @map("case_id") @db.Uuid
+  orderId     String      @map("order_id") @db.Uuid
+  requestKind String      @map("request_kind")
+  note        String?
+  paidCourier Boolean?    @map("paid_courier")
+  route       String
+  createdAt   DateTime    @map("created_at")
+  supportCase SupportCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  order       Order       @relation(fields: [orderId], references: [id], onDelete: Restrict)
 
-  @@index([status, createdAt])
-  @@index([orderId])
   @@map("refund_requests")
+}
+
+model RefundRequestLine {
+  id          String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  caseId      String      @map("case_id") @db.Uuid
+  lineNo      Int         @map("line_no")
+  kind        String
+  orderItemId String?     @map("order_item_id") @db.Uuid
+  count       Int         @default(1)
+  problem     String
+  gotInstead  String?     @map("got_instead")
+  figureCents Int         @map("figure_cents")
+  supportCase SupportCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  orderItem   OrderItem?  @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+
+  @@unique([caseId, orderItemId])
+  @@unique([caseId, lineNo])
+  @@map("refund_request_lines")
+}
+
+model OrderHelpRequest {
+  caseId      String      @id @map("case_id") @db.Uuid
+  orderId     String      @map("order_id") @db.Uuid
+  kind        String
+  reason      String?
+  note        String?
+  supportCase SupportCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  order       Order       @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@unique([orderId, kind])
+  @@map("order_help_requests")
+}
+
+model PartnerReport {
+  caseId      String          @id @map("case_id") @db.Uuid
+  reporterId  String?         @map("reporter_id") @db.Uuid
+  partnerId   String          @map("partner_id") @db.Uuid
+  orderId     String          @unique @map("order_id") @db.Uuid
+  category    ReportCategory
+  description String?
+  reviewedAt  DateTime?       @map("reviewed_at")
+  createdAt   DateTime        @map("created_at")
+  pool        String          @default("REAL")
+  supportCase SupportCase     @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  reporter    User?           @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: SetNull)
+  partner     DeliveryPartner @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+  order       Order           @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@index([partnerId, createdAt])
+  @@map("partner_reports")
+}
+
+model PartnerIncident {
+  caseId      String          @id @map("case_id") @db.Uuid
+  partnerId   String          @map("partner_id") @db.Uuid
+  deliveryId  String          @map("delivery_id") @db.Uuid
+  orderId     String          @map("order_id") @db.Uuid
+  kind        String
+  stage       String
+  urgent      Boolean         @default(false)
+  note        String?
+  detailsAt   DateTime?       @map("details_at")
+  payEntryId  String?         @map("pay_entry_id") @db.Uuid
+  createdAt   DateTime        @map("created_at")
+  pool        String          @default("REAL")
+  supportCase SupportCase     @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  partner     DeliveryPartner @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+  delivery    Delivery        @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
+  order       Order           @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@unique([deliveryId, kind, partnerId], map: "partner_incidents_delivery_kind_partner_key")
+  @@index([partnerId, createdAt])
+  @@map("partner_incidents")
+}
+
+model PartnerWarning {
+  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  caseId      String          @unique @map("case_id") @db.Uuid
+  partnerId   String          @map("partner_id") @db.Uuid
+  category    ReportCategory
+  message     String
+  weekOf      DateTime        @map("week_of") @db.Date
+  visibleAt   DateTime        @map("visible_at")
+  notifiedAt  DateTime?       @map("notified_at")
+  createdAt   DateTime        @map("created_at")
+  pool        String          @default("REAL")
+  supportCase SupportCase     @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  partner     DeliveryPartner @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+
+  @@index([partnerId, visibleAt])
+  @@map("partner_warnings")
+}
+
+model SupportDecision {
+  id             String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  caseId         String                @unique @map("case_id") @db.Uuid
+  kind           String
+  outcome        String
+  totalCents     Int                   @default(0) @map("total_cents")
+  route          String                @default("none")
+  reasonCode     String?               @map("reason_code")
+  message        String?
+  reportAction   String?               @map("report_action")
+  byKind         String                @default("staff") @map("by_kind")
+  decidedAt      DateTime              @map("decided_at")
+  idempotencyKey String                @unique @map("idempotency_key") @db.Uuid
+  pool           String                @default("REAL")
+  supportCase    SupportCase           @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  staff          SupportDecisionStaff?
+  lines          SupportDecisionLine[]
+  refundPayments RefundPayment[]
+
+  @@map("support_decisions")
+}
+
+/// Staff only: who decided, their note and whether a code was checked.
+model SupportDecisionStaff {
+  decisionId String          @id @map("decision_id") @db.Uuid
+  staffId    String          @map("staff_id") @db.Uuid
+  staffName  String          @map("staff_name")
+  staffRole  String          @map("staff_role")
+  staffNote  String?         @map("staff_note")
+  stepUp     Boolean         @default(false) @map("step_up")
+  decision   SupportDecision @relation(fields: [decisionId], references: [id], onDelete: Cascade)
+
+  @@map("support_decision_staff")
+}
+
+model SupportDecisionLine {
+  id            String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  decisionId    String          @map("decision_id") @db.Uuid
+  requestLineId String?         @map("request_line_id") @db.Uuid
+  kind          String
+  orderItemId   String?         @map("order_item_id") @db.Uuid
+  choice        String?
+  figureCents   Int             @map("figure_cents")
+  approvedCents Int             @map("approved_cents")
+  addedReason   String?         @map("added_reason")
+  decision      SupportDecision @relation(fields: [decisionId], references: [id], onDelete: Cascade)
+
+  @@index([decisionId])
+  @@map("support_decision_lines")
+}
+
+model RefundPayment {
+  id             String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  caseId         String?          @map("case_id") @db.Uuid
+  orderId        String           @map("order_id") @db.Uuid
+  decisionId     String?          @map("decision_id") @db.Uuid
+  kind           String
+  attempt        Int              @default(1)
+  amountCents    Int              @map("amount_cents")
+  idempotencyKey String           @unique @map("idempotency_key")
+  stripeRefundId String?          @unique @map("stripe_refund_id")
+  status         String           @default("PENDING")
+  failureCode    String?          @map("failure_code")
+  createdAt      DateTime         @map("created_at")
+  submittedAt    DateTime?        @map("submitted_at")
+  settledAt      DateTime?        @map("settled_at")
+  pool           String           @default("REAL")
+  supportCase    SupportCase?     @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  order          Order            @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  decision       SupportDecision? @relation(fields: [decisionId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@map("refund_payments")
 }
 
 // ------------------------------------------------------------------ content
@@ -1138,6 +1412,8 @@ enum UploadStatus {
   PENDING
   READY
   REJECTED
+  /// F10 (G4.1): a support photo deleted after its retention; the row stays for the count.
+  DELETED
 }
 
 enum UploadPurpose {
@@ -1170,6 +1446,7 @@ model Upload {
   owner            User              @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   partnerPhotos    DeliveryPartner[] @relation("PartnerPhoto")
   partnerDocuments DeliveryPartner[] @relation("PartnerDocument")
+  casePhoto        CasePhoto?
 
   @@index([ownerId, purpose])
   @@map("uploads")

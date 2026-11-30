@@ -102,6 +102,21 @@ export const disputeObjectSchema = z.object({
   created: z.int(),
 });
 
+/** F10 (M4): a refund object, from whichever refund event the account's API version sends. */
+export const refundObjectSchema = z.object({
+  id: z.string().regex(/^(re|pyr)_[A-Za-z0-9_]+$/),
+  object: z.literal('refund'),
+  amount: z.int().min(0),
+  status: z.string().nullable(),
+  payment_intent: z
+    .string()
+    .regex(/^pi_[A-Za-z0-9_]+$/)
+    .nullable()
+    .optional(),
+  failure_reason: z.string().nullable().optional(),
+  metadata,
+});
+
 export const HANDLED_EVENTS = [
   'payment_intent.succeeded',
   'payment_intent.payment_failed',
@@ -109,6 +124,10 @@ export const HANDLED_EVENTS = [
   'charge.refunded',
   'charge.dispute.created',
   'charge.dispute.closed',
+  'refund.created',
+  'refund.updated',
+  'refund.failed',
+  'charge.refund.updated',
 ] as const;
 export type HandledEvent = (typeof HANDLED_EVENTS)[number];
 

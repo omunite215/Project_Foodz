@@ -6,6 +6,7 @@ import { SidebarProvider } from '@/components/ui/sidebar';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { useMediaQuery } from '@/lib/use-media-query';
 import { AdminSidebar } from './admin-sidebar';
+import { UrgentSkipLink } from '@/components/support/staff/urgent-banner';
 import { StaffShellProvider, type StaffShellValue } from './staff-shell-context';
 
 /*
@@ -69,6 +70,7 @@ export function AdminShell({
 }) {
   return (
     <StaffShellProvider value={shell}>
+      <UrgentSkipLink />
       <SkipLink />
       {shell.frame === 'sidebar' ? (
         <WithSidebar saved={sidebarOpen}>{children}</WithSidebar>

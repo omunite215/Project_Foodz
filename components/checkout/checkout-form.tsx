@@ -36,6 +36,7 @@ import {
   unpaidOrderMessage,
 } from '@/server/modules/orders/text';
 import { DemoNotice } from '@/components/account/demo-notice';
+import { CreditLeftover } from '@/components/cart/cart-credits';
 import { PromoSection } from '@/components/cart/promo';
 import { UNPAID_ORDER_QUERY_KEY } from '@/components/cart/use-unpaid-order';
 import {
@@ -209,7 +210,7 @@ function focusSoon(target: HTMLElement | null | undefined) {
   requestAnimationFrame(() => target?.focus());
 }
 
-const NO_CART_META = { code: null, addressId: null, placed: null };
+const NO_CART_META = { code: null, creditId: null, addressId: null, placed: null };
 
 const COARSE_NARROW = '(pointer: coarse) and (width < 64rem)';
 const TEXT_TYPES = new Set(['text', 'tel', 'email', 'search', 'number', '']);
@@ -493,7 +494,7 @@ export function Checkout({
   const request: QuoteRequest = {
     lines: lines.map(toQuoteLine),
     delivery: addressId ? { kind: 'saved', addressId } : { kind: 'none' },
-    ...(meta.code ? { code: meta.code } : {}),
+    ...(meta.code ? { code: meta.code } : meta.creditId ? { creditId: meta.creditId } : {}),
     tip,
     method,
   };
@@ -1233,7 +1234,11 @@ export function Checkout({
     const input: PlaceOrderInput = {
       attemptKey,
       lines: request.lines,
-      ...(code ? { code } : {}),
+      ...(code
+        ? { code }
+        : !options.withoutCode && meta.creditId
+          ? { creditId: meta.creditId }
+          : {}),
       addressId,
       tip,
       method,
@@ -1431,17 +1436,21 @@ export function Checkout({
             ) : null
           }
           promo={
-            <PromoSection
-              request={{ lines: request.lines, delivery: request.delivery, tip, method }}
-              quote={quote}
-              storedCode={meta.code}
-              signedIn
-              onCodeEnded={setCodeEnded}
-              onAction={() => setUndo(null)}
-              onNavigate={() => undefined}
-              showOffers={false}
-              className="mt-6"
-            />
+            <>
+              <PromoSection
+                request={{ lines: request.lines, delivery: request.delivery, tip, method }}
+                quote={quote}
+                storedCode={meta.code}
+                signedIn
+                onCodeEnded={setCodeEnded}
+                onAction={() => setUndo(null)}
+                onNavigate={() => undefined}
+                showOffers={false}
+                className="mt-6"
+              />
+              {/* F10 (design 1.20): what's left of a store credit, as in the cart. */}
+              <CreditLeftover credit={quote?.promo?.credit} className="mt-3" />
+            </>
           }
           undoRef={undoRef}
           removeRef={(key, element) => {

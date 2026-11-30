@@ -182,6 +182,45 @@ export default defineConfig({
           },
         ]
       : []),
+    // F10: help requests, store credit, reports and the support queue. `support-setup` puts the
+    // support fixtures back once (`npm run seed:support`); each spec file then keeps to its own
+    // orders and cases, and a test that changes them runs at one width only (the staff decisions in
+    // their own project, last). They need the
+    // seeded staff, partners and board, so they run only with E2E_ADMIN=1.
+    ...(process.env.E2E_ADMIN === '1'
+      ? [
+          {
+            name: 'support-setup',
+            testMatch: /e2e\/support\/setup\.ts/,
+            timeout: 180_000,
+          },
+          ...[
+            { width: 375, height: 812, name: 'support-375', phone: true },
+            { width: 1024, height: 768, name: 'support-1024', phone: false },
+            { width: 1440, height: 900, name: 'support-1440', phone: false },
+          ].map(({ width, height, name, phone }) => ({
+            name,
+            testMatch: /e2e\/support\/.*\.spec\.ts/,
+            testIgnore: /e2e\/support\/decisions\.spec\.ts/,
+            dependencies: ['support-setup'],
+            timeout: 120_000,
+            use: {
+              ...devices['Desktop Chrome'],
+              viewport: { width, height },
+              ...(phone ? { isMobile: true, hasTouch: true } : {}),
+            },
+          })),
+          // Staff decisions change cases 501, 503, 505 and 506 for good: after the read-only
+          // projects above, at 1440 only.
+          {
+            name: 'support-decisions',
+            testMatch: /e2e\/support\/decisions\.spec\.ts/,
+            dependencies: ['support-375', 'support-1024', 'support-1440'],
+            timeout: 120_000,
+            use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+          },
+        ]
+      : []),
   ],
   // Tests run against a production build, the same thing users get.
   webServer: process.env.E2E_BASE_URL

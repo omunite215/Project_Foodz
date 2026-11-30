@@ -261,6 +261,11 @@ export interface MoneyNotice {
 }
 
 /** Refunds, disputes, late payments and mismatches, in that order (design 3.9). */
+/** Every refund on the order came from support's decisions on her requests. */
+const fromRequestsOnly = (view: OrderView) =>
+  (view.refunds.fromRequestsCents ?? 0) > 0 &&
+  (view.refunds.fromRequestsCents ?? 0) >= view.refunds.refundedCents;
+
 export function moneyNotices(view: OrderView, state: OrderState): MoneyNotice[] {
   const notices: MoneyNotice[] = [];
   const total = formatPrice(view.breakdown.totalCents);
@@ -316,6 +321,8 @@ export function moneyNotices(view: OrderView, state: OrderState): MoneyNotice[] 
       variant: 'info',
       text: `Refunded ${formatPrice(view.refunds.refundedCents)} of ${total} to ${cardWords(view)}${refundedOn}.`,
     });
+  } else if (fromRequestsOnly(view)) {
+    // F10 (design conflict 17): a refund from her request is told by the request card only.
   } else if (view.payment.status === 'REFUNDED') {
     notices.push({
       key: 'refunded',
@@ -369,6 +376,22 @@ export function timelineLabel(
       return 'Dispute opened by your bank';
     case 'disputeClosed':
       return 'Dispute closed';
+    case 'helpRequested':
+      return 'You asked for help';
+    case 'refundApproved': {
+      const amount = amountCents === null ? '' : ` · ${formatPrice(amountCents)}`;
+      return view.payment.card
+        ? `Refund approved${amount} to ${view.payment.card.label}`
+        : `Refund approved${amount}`;
+    }
+    case 'creditIssued':
+      return amountCents === null ? 'Foodz credit' : `Foodz credit ${formatPrice(amountCents)}`;
+    case 'notApproved':
+      return 'Request not approved';
+    case 'creditUsed':
+      return amountCents === null
+        ? 'Paid with store credit'
+        : `Paid with store credit · ${formatPrice(amountCents)}`;
     default:
       return '';
   }

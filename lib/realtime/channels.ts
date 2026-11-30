@@ -29,11 +29,15 @@ export const channels = {
   opsMap: 'private-ops-map',
   /** F8: demo couriers' positions, for demo accounts only (L3.2). */
   opsMapDemo: 'private-ops-map-demo',
+  /** F10: the support queue, for non-demo SUPPORT and ADMIN with two-factor (Q4.2). */
+  support: 'private-support',
+  /** F10: demo cases only, for the demo admin (Q4.2). */
+  supportDemo: 'private-support-demo',
 } as const;
 
 export type ParsedChannel =
   | { kind: 'order' | 'user' | 'partner' | 'track'; id: string }
-  | { kind: 'ops' | 'opsDemo' | 'opsMap' | 'opsMapDemo' };
+  | { kind: 'ops' | 'opsDemo' | 'opsMap' | 'opsMapDemo' | 'support' | 'supportDemo' };
 
 /** Returns null for anything that is not exactly one of the channels above. */
 export function parseChannel(name: string): ParsedChannel | null {
@@ -41,6 +45,8 @@ export function parseChannel(name: string): ParsedChannel | null {
   if (name === channels.opsDemo) return { kind: 'opsDemo' };
   if (name === channels.opsMap) return { kind: 'opsMap' };
   if (name === channels.opsMapDemo) return { kind: 'opsMapDemo' };
+  if (name === channels.support) return { kind: 'support' };
+  if (name === channels.supportDemo) return { kind: 'supportDemo' };
   const match = SCOPED.exec(name);
   const kind = match?.[1];
   const id = match?.[2];

@@ -19,8 +19,13 @@ import {
   onOfferEnded,
   openOffer,
   pollCurrent,
+  flushUrgent,
   reportProblem,
+  reportUrgent,
   resetDispatchForTests,
+  SENT_NOTICE_MS,
+  showNotice,
+  URGENT_RETRY_MS,
   tellNobodyAnswered,
 } from './dispatch';
 
@@ -282,6 +287,17 @@ describe('declining and endings', () => {
     expect(dispatchStore.state.notice).toBeNull();
   });
 
+  it("keeps a sent report's notice on screen for 8 s, not the usual 6 (F10 P65.4)", () => {
+    showNotice(
+      { text: 'Sent. Foodz support will look at it.', tone: 'success', icon: 'check' },
+      { durationMs: SENT_NOTICE_MS },
+    );
+    vi.advanceTimersByTime(NOTICE_MS + 1_000);
+    expect(dispatchStore.state.notice?.words.text).toBe('Sent. Foodz support will look at it.');
+    vi.advanceTimersByTime(SENT_NOTICE_MS - NOTICE_MS - 1_000);
+    expect(dispatchStore.state.notice).toBeNull();
+  });
+
   it('closes on offer.ended with the right notice, and none for going offline', () => {
     openOffer(OFFER_ID, EXPIRES, detail);
     onOfferEnded({ offerId: OFFER_ID, why: 'withdrawn-staff' });
@@ -502,7 +518,7 @@ describe('the order he holds', () => {
     dispatchStore.setState((state) => ({ ...state, delivery }));
     routes['GET /api/v1/partner/deliveries/current'] = () => ({
       status: 200,
-      body: { ...delivery, version: 5 },
+      body: { ...delivery, version: 5, orderReady: false },
     });
     onDeliveryChanged({ orderId: 'o1', status: 'ASSIGNED', version: 5, at: '' });
     await flush();
@@ -510,6 +526,26 @@ describe('the order he holds', () => {
       persistent: true,
       words: { text: 'The kitchen needs a few more minutes for order 1042. Keep heading over.' },
     });
+
+    // Picked up after all: the delay notice goes with the pick-up (F10 S7).
+    routes['GET /api/v1/partner/deliveries/current'] = () => ({
+      status: 200,
+      body: { ...delivery, version: 7, status: 'PICKED_UP', orderReady: true },
+    });
+    onDeliveryChanged({ orderId: 'o1', status: 'PICKED_UP', version: 7, at: '' });
+    await flush();
+    expect(dispatchStore.state.notice).toBeNull();
+  });
+
+  it("doesn't call his own problem report a move back (F10 S7)", async () => {
+    dispatchStore.setState((state) => ({ ...state, delivery, notice: null }));
+    routes['GET /api/v1/partner/deliveries/current'] = () => ({
+      status: 200,
+      body: { ...delivery, version: 5, problem: { kind: 'food-not-ready' } },
+    });
+    onDeliveryChanged({ orderId: 'o1', status: 'ASSIGNED', version: 5, at: '' });
+    await flush();
+    expect(dispatchStore.state.notice?.words.text ?? '').not.toContain('Keep heading over');
   });
 
   it('tells him when support took the order off him', async () => {
@@ -553,5 +589,83 @@ describe('an accepted offer on a screen without the map (QA U1)', () => {
     expect(acceptedSince(3, { id: 3, how: 'accepted' })).toBe(false);
     expect(acceptedSince(0, { id: 4, how: 'declined' })).toBe(false);
     expect(acceptedSince(0, null)).toBe(false);
+  });
+});
+
+/** The problem step's answer when the server has the urgent case. */
+const told = () => ({
+  status: 200,
+  body: { since: new Date(NOW).toISOString(), incident: { id: 'c1', urgent: true, told: true } },
+});
+
+describe('urgent reports (F10 P67.2, P67.3)', () => {
+  const problemPath = `POST /api/v1/partner/deliveries/${delivery.deliveryId}/problem`;
+  beforeEach(() => {
+    dispatchStore.setState((state) => ({ ...state, delivery }));
+    routes['GET /api/v1/partner/deliveries/current'] = () => ({ status: 200, body: delivery });
+  });
+
+  it('is told only when the server has the case', async () => {
+    routes[problemPath] = told;
+    expect(await reportUrgent('accident')).toBe('told');
+    expect(dispatchStore.state.urgentLast).toMatchObject({ kind: 'accident', outcome: 'told' });
+  });
+
+  it('never calls a refusal the demo: a limit or a gone delivery fails plainly', async () => {
+    routes[problemPath] = () => ({
+      status: 429,
+      body: { code: 'RATE_LIMITED', message: "You've reported a lot of problems." },
+    });
+    expect(await reportUrgent('accident')).toBe('failed');
+    routes[problemPath] = () => ({ status: 409, body: { code: 'NOT_ASSIGNED', message: 'x' } });
+    expect(await reportUrgent('unsafe')).toBe('failed');
+    expect(dispatchStore.state.urgentLast?.outcome).toBe('failed');
+  });
+
+  it('says demo only when the server says so', async () => {
+    routes[problemPath] = () => ({
+      status: 200,
+      body: { since: new Date(NOW).toISOString(), incident: null, demo: true },
+    });
+    expect(await reportUrgent('accident')).toBe('demo');
+    routes[problemPath] = () => ({
+      status: 403,
+      body: { code: 'DEMO_READ_ONLY', message: "Reports aren't sent in the demo." },
+    });
+    expect(await reportUrgent('accident')).toBe('demo');
+  });
+
+  it('holds a report a dead zone or a 5xx lost, and sends it by itself until confirmed', async () => {
+    // The phone says it's online, but the request never arrives.
+    routes[problemPath] = () => 'network';
+    expect(await reportUrgent('unsafe')).toBe('held');
+    expect(dispatchStore.state.urgentHeld).toMatchObject({
+      deliveryId: delivery.deliveryId,
+      kind: 'unsafe',
+    });
+
+    // Still nothing, then a server error: it tries every 5 s, no sheet needed.
+    await vi.advanceTimersByTimeAsync(URGENT_RETRY_MS);
+    routes[problemPath] = () => ({ status: 503, body: { code: 'UNAVAILABLE' } });
+    for (let index = 0; index < 6; index += 1) await vi.advanceTimersByTimeAsync(URGENT_RETRY_MS);
+    expect(dispatchStore.state.urgentHeld?.kind).toBe('unsafe');
+
+    // Signal after a long outage: the next try, within 5 s, reaches the server (R2-3).
+    routes[problemPath] = told;
+    await vi.advanceTimersByTimeAsync(URGENT_RETRY_MS);
+    await flush();
+    expect(dispatchStore.state.urgentHeld).toBeNull();
+    expect(dispatchStore.state.urgentLast).toMatchObject({ kind: 'unsafe', outcome: 'told' });
+    const sends = calls.filter((call) => `${call.method} ${call.path}` === problemPath);
+    expect(sends.length).toBe(9);
+  });
+
+  it('can be sent at once when signal or the app comes back', async () => {
+    routes[problemPath] = () => 'network';
+    await reportUrgent('accident');
+    routes[problemPath] = told;
+    await flushUrgent();
+    expect(dispatchStore.state.urgentHeld).toBeNull();
+    expect(dispatchStore.state.urgentLast?.outcome).toBe('told');
   });
 });

@@ -345,11 +345,25 @@ export async function insertEvent(
   });
 }
 
-/** Gives the order's code back (migration function); the code, or null when it had none. */
-export async function releaseOrderCode(ctx: DbContext, orderId: string) {
-  const rows = await db(ctx).$queryRaw<{ code: string | null }[]>`
-    SELECT app_release_order_code(${orderId}::uuid) AS code`;
-  return rows[0]?.code ?? null;
+/**
+ * Gives the order's coupon back (migration function). A promo comes back by its code; a store
+ * credit by its amount only, since its code is never shown (F10 S5.5). Both null when it had none.
+ */
+export async function releaseOrderCode(
+  ctx: DbContext,
+  orderId: string,
+): Promise<{ code: string | null; creditCents: number | null }> {
+  const rows = await db(ctx).$queryRaw<{ released: unknown }[]>`
+    SELECT app_release_order_coupon(${orderId}::uuid) AS released`;
+  const released = rows[0]?.released;
+  const field = (key: string): unknown =>
+    typeof released === 'object' && released !== null ? Reflect.get(released, key) : undefined;
+  const code = field('code');
+  const cents = field('storeCreditCents');
+  return {
+    code: typeof code === 'string' ? code : null,
+    creditCents: typeof cents === 'number' ? cents : null,
+  };
 }
 
 /** How many times this person did `action` since `since` (for the alerts, A6.6, A7.11). */

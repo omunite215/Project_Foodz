@@ -675,6 +675,43 @@ const plain = (
   note: string | null = null,
 ): TimelineText => ({ sentence, details, note });
 
+const REFUND_TO_WORDS: Record<string, string> = {
+  card: 'to the card',
+  credit: 'as credit',
+  'credit-instead': 'as credit',
+  sample: 'as sample money',
+};
+
+/** F10 design 3.12: "Refund approved by Morgan Diaz (Support): $25.67 as credit". */
+function supportSentence(
+  entry: Extract<StaffTimelineEntry, { type: 'support' }>,
+  by: string,
+): string {
+  const amount = entry.cents === null ? '' : formatPrice(entry.cents);
+  const onCase = entry.caseNumber === null ? '' : ` · case ${entry.caseNumber}`;
+  switch (entry.event) {
+    case 'help-requested':
+      return `${by.charAt(0).toUpperCase()}${by.slice(1)} asked for help${onCase}`;
+    case 'refund-approved': {
+      const to = entry.to ? (REFUND_TO_WORDS[entry.to] ?? '') : '';
+      return `Refund approved by ${by}: ${[amount, to].filter(Boolean).join(' ')}`;
+    }
+    case 'refund-rejected':
+      return entry.reason
+        ? `Refund rejected by ${by}: ${entry.reason}`
+        : `Refund rejected by ${by}`;
+    case 'credit-issued':
+      return `Credit issued: ${amount}${onCase}`;
+    case 'refund-failed':
+      return `Card refund failed: ${amount}`;
+    case 'credit-used':
+    default:
+      return entry.sourceOrderNumber
+        ? `Paid with store credit: ${amount} from order ${entry.sourceOrderNumber}`
+        : `Paid with store credit: ${amount}`;
+  }
+}
+
 /** One entry of the staff timeline (design 5.3, story B17). */
 export function timelineText(entry: StaffTimelineEntry): TimelineText {
   const by = actorText(entry.by);
@@ -768,6 +805,8 @@ export function timelineText(entry: StaffTimelineEntry): TimelineText {
       return plain(entry.outcome ? `Dispute closed: ${entry.outcome}` : 'Dispute closed');
     case 'courier':
       return plain(entry.words, null, entry.note);
+    case 'support':
+      return plain(supportSentence(entry, by));
     case 'sold-out':
     default:
       return plain(

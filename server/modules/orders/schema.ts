@@ -1,3 +1,4 @@
+import type { OrderSummaryHelp } from '@/server/modules/support/schema';
 import { z } from 'zod';
 import { DEFAULT_PHONE_COUNTRY, parsePhone } from '@/lib/phone';
 import { DisputeStatus, OrderStatus, PaymentStatus } from '@/server/db/enums';
@@ -8,6 +9,7 @@ import {
   promoCodeInput,
   type PromoReason,
   type Quote,
+  CODE_OR_CREDIT,
   quoteInput,
   tipChoiceInput,
 } from '@/server/modules/cart/schema';
@@ -72,6 +74,8 @@ export const placeOrderInput = z
     /** The cart, as for the quote: priced again on the server from the database (S8.1). */
     lines: quoteInput.shape.lines,
     code: promoCodeInput.optional(),
+    /** F10 (S5.2): one of the caller's store credits, applied by id instead of a code. */
+    creditId: z.uuid().optional(),
     /** One of the caller's saved addresses (S2). */
     addressId: z.uuid(),
     tip: tipChoiceInput,
@@ -107,6 +111,9 @@ export const placeOrderInput = z
     }
     if (value.method === 'cash' && value.card) {
       ctx.addIssue({ code: 'custom', path: ['card'], message: 'Cash orders take no card.' });
+    }
+    if (value.code && value.creditId) {
+      ctx.addIssue({ code: 'custom', path: ['creditId'], message: CODE_OR_CREDIT });
     }
   });
 export type PlaceOrderInput = z.input<typeof placeOrderInput>;
@@ -259,6 +266,12 @@ export type TimelineKind =
   | 'refunded'
   | 'disputeOpened'
   | 'disputeClosed'
+  // F10 (S3.8): her request and its outcome, and paying with store credit.
+  | 'helpRequested'
+  | 'refundApproved'
+  | 'creditIssued'
+  | 'notApproved'
+  | 'creditUsed'
   // The kitchen's steps and the hand-over (F5 S6.7). Undone and moved-back steps are left out.
   | 'accepted'
   | 'preparing'
@@ -297,7 +310,16 @@ export interface OrderView {
   kitchenNote: string | null;
   breakdown: {
     subtotalCents: number;
-    promo: { code: string; foodDiscountCents: number; freeDelivery: boolean } | null;
+    /**
+     * F10 (M6): paid with store credit, `code` is empty and the receipt reads "Store credit
+     * (from order 1042)"; its code never reaches the order.
+     */
+    promo: {
+      code: string;
+      foodDiscountCents: number;
+      freeDelivery: boolean;
+      credit?: { sourceOrderNumber: string | null } | null;
+    } | null;
     /** The real fee; deliveryDiscountCents is the free-delivery promo. */
     deliveryFeeCents: number;
     deliveryDiscountCents: number;
@@ -306,7 +328,14 @@ export interface OrderView {
     tipChoice: 'none' | '10' | '15' | '20' | 'amount';
     totalCents: number;
   };
-  refunds: { refundedCents: number; entries: { amountCents: number; at: string }[] };
+  refunds: {
+    refundedCents: number;
+    entries: { amountCents: number; at: string }[];
+    /** F10: the part of `refundedCents` that support's decisions sent to the card (always set by the server). */
+    fromRequestsCents?: number;
+  };
+  /** F10 (S5.5): the store credit this order held came back: "Your $25.67 store credit is back". */
+  creditReleased?: { cents: number } | null;
   dispute: {
     status: DisputeStatus;
     openedAt: string | null;
@@ -374,6 +403,8 @@ export interface OrderSummary extends OrderSummaryProgress {
    * anything is. Optional so older fixtures still type-check; the server always sends it.
    */
   rating?: 'rate' | 'rated' | null;
+  /** F10 (S1.6): the help word beside the total; when set, it replaces `moneyFlag` on the row. */
+  help?: OrderSummaryHelp;
 }
 
 export interface OrdersPage {

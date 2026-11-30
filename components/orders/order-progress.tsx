@@ -28,6 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import Link from 'next/link';
+import { orderPath } from '@/lib/help-text';
 import { gsap } from 'gsap';
 import { type ReactNode, type Ref, type RefObject, useRef, useState } from 'react';
 import type { OrderView } from '@/server/modules/orders/schema';
@@ -46,6 +47,7 @@ import {
   cancellationOpener,
   cancellationReason,
   codeReleasedText,
+  creditReleasedText,
   progressTimelineLabel,
   REFUND_SLOW_TEXT,
   stepSpoken,
@@ -377,6 +379,13 @@ export function ProgressCard({
       courier={courier}
       changed={courierChangedShown(view)}
       animateIn={courierAtLoad !== courier.firstName}
+      reportHref={
+        view.progress.help?.offers.includes('courier') &&
+        !view.progress.help.courierReport &&
+        view.status === 'PICKED_UP'
+          ? orderPath(view.id, '/help?kind=courier')
+          : null
+      }
     />
   ) : null;
   return (
@@ -494,7 +503,12 @@ export function CancellationCard({
           />
           {cancellationMoney(notice, tz)}
         </li>
-        {notice.codeReleased ? (
+        {notice.creditReleasedCents ? (
+          <li className="flex gap-3 text-body-4 text-neutral-1">
+            <TicketPercent className="mt-0.5 size-5 shrink-0 text-neutral-3" aria-hidden />
+            {creditReleasedText(notice.creditReleasedCents)}
+          </li>
+        ) : notice.codeReleased ? (
           <li className="flex gap-3 text-body-4 text-neutral-1">
             <TicketPercent className="mt-0.5 size-5 shrink-0 text-neutral-3" aria-hidden />
             {codeReleasedText(notice.codeReleased)}

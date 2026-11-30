@@ -71,6 +71,21 @@ export async function canSubscribe(subscriber: Subscriber, channelName: string):
         can(subscriber.role, { delivery: ['track-any'] }) &&
         subscriber.isDemo
       );
+    case 'support':
+      // F10 Q4.2: real cases for non-demo support and admin with two-factor; never the kitchen.
+      return (
+        isStaff(subscriber.role) &&
+        can(subscriber.role, { support: ['read-case'] }) &&
+        !subscriber.isDemo &&
+        subscriber.twoFactorEnabled
+      );
+    case 'supportDemo':
+      // F10 Q4.2: demo cases for the demo admin only.
+      return (
+        isStaff(subscriber.role) &&
+        can(subscriber.role, { support: ['read-case'] }) &&
+        subscriber.isDemo
+      );
     default:
       return false;
   }

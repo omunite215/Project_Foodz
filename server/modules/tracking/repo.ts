@@ -35,9 +35,9 @@ export const handOver = (
   outcomeOf(db(ctx).$queryRaw<{ result: unknown }[]>`
     SELECT app_hand_over(${id}::uuid, ${typedHash}, ${cash}, ${far}) AS "result"`);
 
-export const reportProblem = (ctx: DbContext, id: string, kind: string) =>
+export const reportProblem = (ctx: DbContext, id: string, kind: string, incident: unknown) =>
   outcomeOf(db(ctx).$queryRaw<{ result: unknown }[]>`
-    SELECT app_report_problem(${id}::uuid, ${kind}) AS "result"`);
+    SELECT app_report_problem(${id}::uuid, ${kind}, ${incident === null ? null : JSON.stringify(incident)}::jsonb) AS "result"`);
 
 export const reportNoAnswer = (ctx: DbContext, id: string, waitSeconds: number) =>
   outcomeOf(db(ctx).$queryRaw<{ result: unknown }[]>`

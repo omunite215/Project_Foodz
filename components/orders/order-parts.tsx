@@ -3,6 +3,8 @@
 import {
   Banknote,
   Check,
+  CircleCheck,
+  CircleX,
   ClipboardCheck,
   CookingPot,
   PackageCheck,
@@ -12,10 +14,12 @@ import {
   Copy,
   CreditCard,
   Info,
+  LifeBuoy,
   type LucideIcon,
   MapPin,
   MessageSquareText,
   Phone,
+  Ticket,
   TimerOff,
   Undo2,
   UserRound,
@@ -205,6 +209,11 @@ const DOTS: Record<TimelineKind, { icon: LucideIcon; className: string }> = {
   refunded: { icon: Undo2, className: 'bg-neutral-3' },
   disputeOpened: { icon: Info, className: 'bg-tag-6' },
   disputeClosed: { icon: Info, className: 'bg-tag-6' },
+  helpRequested: { icon: LifeBuoy, className: 'bg-neutral-3' },
+  refundApproved: { icon: CircleCheck, className: 'bg-brand-strong' },
+  creditIssued: { icon: Ticket, className: 'bg-brand-strong' },
+  notApproved: { icon: CircleX, className: 'bg-neutral-3' },
+  creditUsed: { icon: Ticket, className: 'bg-brand-strong' },
   accepted: { icon: Check, className: 'bg-brand-strong' },
   preparing: { icon: Check, className: 'bg-brand-strong' },
   ready: { icon: Check, className: 'bg-brand-strong' },
@@ -418,7 +427,11 @@ export function Receipt({ view, state }: { view: OrderView; state: OrderState })
           <Row label="Subtotal" value={formatPrice(breakdown.subtotalCents)} />
           {promo && promo.foodDiscountCents > 0 ? (
             <Row
-              label={`Promo · ${promo.code}`}
+              label={
+                promo.credit
+                  ? `Store credit${promo.credit.sourceOrderNumber ? ` (from order ${promo.credit.sourceOrderNumber})` : ''}`
+                  : `Promo · ${promo.code}`
+              }
               value={
                 <span className="text-brand-strong">{discountText(promo.foodDiscountCents)}</span>
               }

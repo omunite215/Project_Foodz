@@ -4,6 +4,7 @@ import {
   CircleX,
   ClipboardCheck,
   House,
+  LifeBuoy,
   type LucideIcon,
   PackageCheck,
   Star,
@@ -19,6 +20,7 @@ import { useMotion } from '@/lib/motion';
 import {
   dismissNoticeName,
   noticeHiddenOn,
+  noticeReadInPlace,
   type OrderNotice,
   orderNoticesReducer,
   viewOrderName,
@@ -44,6 +46,7 @@ const ICONS: Record<OrderNoticeStatus, LucideIcon> = {
   delivered: House,
   cancelled: CircleX,
   rate: Star,
+  help: LifeBuoy,
 };
 
 const TICK_MS = 500;
@@ -137,8 +140,11 @@ export function OrderNoticeStack({ userId }: { userId: string }) {
 
   useChannelEvent(hydrated ? channels.user(userId) : null, 'notification.created', (event) => {
     if (event.kind !== 'order' || !navigator.onLine) return;
+    const here = window.location.pathname;
+    // The card on her help page (or the order page's summary) reads a support answer itself.
+    if (noticeReadInPlace(here, event)) return;
     dispatch({ type: 'received', event });
-    if (!noticeHiddenOn(window.location.pathname, event.orderId)) {
+    if (!noticeHiddenOn(here, event.orderId, event.status)) {
       announce(`${event.title}. ${event.body}`);
     }
   });
@@ -173,7 +179,9 @@ export function OrderNoticeStack({ userId }: { userId: string }) {
     };
   });
 
-  const shown = notices.filter((notice) => !noticeHiddenOn(pathname, notice.orderId));
+  const shown = notices.filter(
+    (notice) => !noticeHiddenOn(pathname, notice.orderId, notice.status),
+  );
   if (shown.length === 0) return null;
   return (
     <aside

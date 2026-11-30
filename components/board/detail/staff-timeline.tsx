@@ -25,6 +25,7 @@ import {
   DoorClosed,
   Hourglass,
   KeyRound,
+  LifeBuoy,
   LockKeyhole,
   MapPin,
   MessageCircleWarning,
@@ -68,6 +69,7 @@ const DISCS: Record<StaffTimelineType, { icon: LucideIcon; className: string }> 
   'dispute-closed': { icon: CircleDot, className: 'bg-neutral-3' },
   'sold-out': { icon: Ban, className: 'bg-neutral-3' },
   courier: { icon: Truck, className: 'bg-neutral-3' },
+  support: { icon: LifeBuoy, className: 'bg-neutral-3' },
 };
 
 /** F7 design 2.5: the courier milestones' discs. */

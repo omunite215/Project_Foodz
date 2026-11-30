@@ -3,6 +3,7 @@
 import { userAction } from '@/server/action';
 import { requirePermission } from '@/server/auth/session';
 import { forbidden } from '@/server/errors';
+import { enforceRateLimit } from '@/server/security/rate-limit';
 import { UPLOAD_POLICIES } from './policy';
 import { requestUploadInput, uploadIdInput } from './schema';
 import { confirmUpload, getUpload, requestUpload } from './service';
@@ -16,6 +17,10 @@ export const requestUploadAction = userAction
     const actor = permission ? await requirePermission(permission) : ctx.actor;
     // Demo accounts are shared, so they never store files.
     if (actor.isDemo) throw forbidden();
+    // F10 (Q6.1): help and report photos also count 30 an hour.
+    if (parsedInput.purpose === 'REFUND_PHOTO' || parsedInput.purpose === 'REPORT_PHOTO') {
+      await enforceRateLimit('upload.support-photo', `user:${actor.userId}`);
+    }
     return requestUpload(actor, parsedInput);
   });
 

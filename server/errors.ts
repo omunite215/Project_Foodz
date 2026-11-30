@@ -85,6 +85,16 @@ export type AppErrorCode =
   | 'RATING_CHANGED'
   | 'LEDGER_CHANGED'
   | 'BALANCE_NOT_SETTLED'
+  // F10: support. `details`: SupportRefusalDetails in support/schema.ts.
+  | 'HELP_WINDOW_CLOSED'
+  | 'HELP_NOT_OFFERED'
+  | 'HELP_ALREADY_REQUESTED'
+  | 'ORDER_DISPUTED'
+  | 'CASE_CHANGED'
+  | 'CASE_HELD'
+  | 'MONEY_CHANGED'
+  | 'LIMIT_SUPPORT_REFUND'
+  | 'CREDIT_NOT_REMOVABLE'
   // Sign-in and account flows.
   | 'INVALID_CREDENTIALS'
   | 'ACCOUNT_SUSPENDED'

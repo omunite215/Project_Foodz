@@ -66,6 +66,15 @@ export function progressFacts(row: OrderViewRow): ProgressFacts {
     arrivalToMinutes: row.arrivalToMinutes,
     items: row.items.map((item) => ({ id: item.id, title: item.title })),
     events: row.events,
+    storeCredit:
+      row.coupon?.isStoreCredit || row.redemption?.coupon.isStoreCredit
+        ? {
+            releasedCents:
+              row.redemption?.status === 'RELEASED' && row.redemption.coupon.isStoreCredit
+                ? row.redemption.coupon.value
+                : null,
+          }
+        : null,
   };
 }
 
@@ -114,7 +123,19 @@ export function toOrderView(row: OrderViewRow, store: StoreFacts, now: Date): Or
       amountCents: numberOr(asRecord(event.data).amountCents, 0) ?? 0,
       at: event.createdAt.toISOString(),
     }));
-  const code = row.promoCode ?? row.coupon?.code ?? null;
+  // F10 (M5.2): a store credit's code never shows; the receipt names the order it came from.
+  const credit = row.coupon?.isStoreCredit
+    ? { sourceOrderNumber: row.coupon.sourceOrder?.number ?? null }
+    : null;
+  const code = credit ? '' : (row.promoCode ?? row.coupon?.code ?? null);
+  const fromRequestsCents = Math.min(
+    row.refundedCents,
+    row.refundPayments.reduce((sum, payment) => sum + payment.amountCents, 0),
+  );
+  const released =
+    row.redemption?.status === 'RELEASED' && row.redemption.coupon.isStoreCredit
+      ? { cents: row.redemption.coupon.value }
+      : null;
   const tipChoice = TIP_CHOICES.find((choice) => choice === row.tipChoice) ?? 'none';
 
   return {
@@ -153,11 +174,12 @@ export function toOrderView(row: OrderViewRow, store: StoreFacts, now: Date): Or
     breakdown: {
       subtotalCents: row.subtotalCents,
       promo:
-        code && (row.discountCents > 0 || row.deliveryDiscountCents > 0)
+        code !== null && (row.discountCents > 0 || row.deliveryDiscountCents > 0)
           ? {
               code,
               foodDiscountCents: row.discountCents,
               freeDelivery: row.deliveryDiscountCents > 0,
+              credit,
             }
           : null,
       deliveryFeeCents: row.deliveryFeeCents,
@@ -167,7 +189,8 @@ export function toOrderView(row: OrderViewRow, store: StoreFacts, now: Date): Or
       tipChoice,
       totalCents: row.totalCents,
     },
-    refunds: { refundedCents: row.refundedCents, entries: refunds },
+    refunds: { refundedCents: row.refundedCents, entries: refunds, fromRequestsCents },
+    creditReleased: released,
     dispute: {
       status: row.disputeStatus,
       openedAt: row.disputeOpenedAt?.toISOString() ?? null,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cardTiming } from '@/server/modules/board/timing';
+import type { StaffTimelineEntry } from '@/server/modules/board/schema';
 import {
   at,
   fullCard,
@@ -399,6 +400,45 @@ describe('the detail (design 5)', () => {
       timelineText({ ...TIMELINE[11]!, type: 'refunded', amountCents: null, cardLabel: null })
         .sentence,
     ).toBe('Refunded to the customer');
+  });
+});
+
+const support = (
+  fields: Partial<Extract<StaffTimelineEntry, { type: 'support' }>>,
+): StaffTimelineEntry => ({
+  id: 'e1',
+  at: '2026-11-21T01:00:00.000Z',
+  by: { kind: 'staff', name: 'Morgan Diaz', role: 'support' },
+  fromStatus: null,
+  toStatus: null,
+  type: 'support',
+  event: 'refund-approved',
+  cents: 2567,
+  to: 'credit',
+  caseNumber: 501,
+  reason: null,
+  sourceOrderNumber: null,
+  ...fields,
+});
+
+describe("support's timeline sentences (F10 design 3.12)", () => {
+  it('words each support event as the design does', () => {
+    const sentences = [
+      support({ event: 'help-requested', by: { kind: 'customer' }, cents: null, to: null }),
+      support({}),
+      support({ event: 'refund-rejected', reason: 'The photos show the dish as ordered.' }),
+      support({ event: 'credit-issued', by: { kind: 'system' } }),
+      support({ event: 'refund-failed', cents: 1390, by: { kind: 'system' } }),
+      support({ event: 'credit-used', sourceOrderNumber: '1042', by: { kind: 'customer' } }),
+    ].map((entry) => timelineText(entry).sentence);
+    expect(sentences).toEqual([
+      'The customer asked for help · case 501',
+      'Refund approved by Morgan Diaz (Support): $25.67 as credit',
+      'Refund rejected by Morgan Diaz (Support): The photos show the dish as ordered.',
+      'Credit issued: $25.67 · case 501',
+      'Card refund failed: $13.90',
+      'Paid with store credit: $25.67 from order 1042',
+    ]);
   });
 });
 

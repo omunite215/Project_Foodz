@@ -43,6 +43,12 @@ const SENSITIVE_KEYS = [
   'excludedNote',
   'partnerMessage',
   'reference',
+  // F10 (T13): a report's description, "got instead", staff questions, warnings and rejections.
+  'description',
+  'gotInstead',
+  'question',
+  'warning',
+  'rejectMessage',
   // The delivery address and notes kept on an order.
   'addressLabel',
   'addressLine1',
@@ -90,7 +96,13 @@ export const REDACT_PATHS = [
   'code',
   ...INPUT_CONTAINERS.map((container) => `${container}.code`),
   // A reviewer's message or reason (F6): only in input, since errors carry a `message` of their own.
-  ...INPUT_CONTAINERS.flatMap((container) => [`${container}.message`, `${container}.reason`]),
+  // F10's replies, notes and messages travel as `text` or `body`, also only in input.
+  ...INPUT_CONTAINERS.flatMap((container) => [
+    `${container}.message`,
+    `${container}.reason`,
+    `${container}.text`,
+    `${container}.body`,
+  ]),
   'headers.cookie',
   'headers.authorization',
   'req.headers.cookie',

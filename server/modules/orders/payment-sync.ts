@@ -11,12 +11,14 @@ import {
 } from '@/server/modules/payments/service';
 import type { WebhookOutcome } from '@/server/modules/payments/schema';
 import { type IntentState, paymentGateway } from '@/server/payments/stripe';
+import { alertDisputeAfterMoney, restartDisputeClocks } from '@/server/modules/support/live';
 import { redis, waitUntilReady } from '@/server/redis';
 import { type OrderEffect, runEffects } from './effects';
 import type { OrderEmailKind } from './emails';
 import {
   addEvent,
   allDishesAvailable,
+  caseRefundCents,
   attemptKeyTaken,
   countCustomerUses,
   findCustomer,
@@ -81,7 +83,26 @@ async function startStep(
 
 async function redeemCode(ctx: DbContext, orderId: string) {
   const redemption = await findRedemption(ctx, orderId);
-  if (redemption?.status === 'RESERVED') await setRedemptionStatus(ctx, orderId, 'REDEEMED');
+  if (redemption?.status !== 'RESERVED') return;
+  await setRedemptionStatus(ctx, orderId, 'REDEEMED');
+  await noteCreditUse(ctx, orderId, redemption);
+}
+
+/** F10 (Q7.2): the order that spends a store credit says so on its timeline (staff and her). */
+async function noteCreditUse(
+  ctx: DbContext,
+  orderId: string,
+  redemption: NonNullable<Awaited<ReturnType<typeof findRedemption>>>,
+) {
+  if (!redemption.coupon.isStoreCredit) return;
+  await addEvent(ctx, {
+    orderId,
+    type: 'credit-used',
+    data: {
+      cents: redemption.discountCents,
+      sourceOrderNumber: redemption.coupon.sourceOrder?.number ?? null,
+    },
+  });
 }
 
 async function releaseCode(ctx: DbContext, orderId: string) {
@@ -122,7 +143,10 @@ async function honourCode(ctx: DbContext, orderId: string) {
       logger.warn({ orderId }, 'late payment kept its code past the usage limit');
     }
   }
-  if (redemption.status !== 'REDEEMED') await setRedemptionStatus(ctx, orderId, 'REDEEMED');
+  if (redemption.status !== 'REDEEMED') {
+    await setRedemptionStatus(ctx, orderId, 'REDEEMED');
+    await noteCreditUse(ctx, orderId, redemption);
+  }
 }
 
 // ------------------------------------------------------------------ PaymentIntents
@@ -361,6 +385,11 @@ export async function applyRefund(input: {
   chargedCents: number;
   event?: { id: string; type: string };
   now?: Date;
+  /**
+   * F10 (M4.2): the total was read from Stripe just now, so it may also go down: a refund Stripe
+   * accepted can fail later, and then it no longer counts. Event totals only ever go up.
+   */
+  authoritative?: boolean;
 }): Promise<WebhookOutcome> {
   const now = input.now ?? new Date();
   const found = await runAsSystem('stripe refund', (ctx) =>
@@ -381,7 +410,15 @@ export async function applyRefund(input: {
   const result = await runAsSystem('stripe refund', async (ctx): Promise<StepResult> => {
     if (!(await startStep(ctx, input.event))) return { outcome: 'duplicate', effects: [] };
     const order = await lockOrder(ctx, found.id);
-    if (!order || input.refundedCents <= order.refundedCents) return UNCHANGED;
+    if (!order || input.refundedCents === order.refundedCents) return UNCHANGED;
+    if (input.refundedCents < order.refundedCents) {
+      if (!input.authoritative) return UNCHANGED;
+      await updateOrder(ctx, order.id, order.version, {
+        refundedCents: input.refundedCents,
+        paymentStatus: input.refundedCents === 0 ? 'PAID' : 'PARTIALLY_REFUNDED',
+      });
+      return { outcome: 'applied', effects: [published(order.id, now)] };
+    }
     const delta = input.refundedCents - order.refundedCents;
     await updateOrder(ctx, order.id, order.version, {
       refundedCents: input.refundedCents,
@@ -399,7 +436,9 @@ export async function applyRefund(input: {
     const announced = cancellations.some(
       (event) => announcedSchema.safeParse(event.data).data?.refundAnnounced === true,
     );
-    const email = refundEmail(order.autoRefundReason, announced);
+    // F10 (S4.1): a support decision already emailed the customer about its card refund.
+    const fromCase = (await caseRefundCents(ctx, order.id)) > 0;
+    const email = fromCase ? null : refundEmail(order.autoRefundReason, announced);
     const effects: OrderEffect[] = email
       ? [
           {
@@ -460,6 +499,13 @@ export async function applyDispute(input: {
     return { outcome: 'applied', effects: [published(order.id, now)] };
   });
   await runEffects(result.effects);
+  // F10 (M8.3): staff hear when a dispute follows a support refund or credit.
+  if (result.outcome === 'applied' && input.phase === 'created')
+    await alertDisputeAfterMoney(found.id);
+  // F10 (M8.2): held requests come back with a fresh clock counted in open time.
+  if (result.outcome === 'applied' && input.phase === 'closed' && input.status === 'won') {
+    await restartDisputeClocks(found.id);
+  }
   return result.outcome;
 }
 

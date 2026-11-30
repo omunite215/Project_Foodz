@@ -4,7 +4,7 @@ import type { z } from 'zod';
 import { displayPhone } from '@/lib/phone';
 import { can, type Permission } from '@/server/auth/roles';
 import { requirePermission, type UserActor } from '@/server/auth/session';
-import { runAs } from '@/server/db/context';
+import { type DbContext, runAs } from '@/server/db/context';
 import type { PartnerStatus } from '@/server/db/enums';
 import { AppError, forbidden } from '@/server/errors';
 import { logger } from '@/server/logger';
@@ -902,12 +902,16 @@ function writeFor(
   }
 }
 
+/** F10 (A79.3): more work that must commit with the decision, in its transaction. */
+export type WithinDecision = (ctx: DbContext) => Promise<void>;
+
 async function decide(
   decision: Decision,
   actor: UserActor,
   permission: Permission,
   input: DecisionInput,
   now = new Date(),
+  within?: WithinDecision,
 ): Promise<DecisionResult> {
   const role = await requireReviewer(actor, permission, true);
   const { today } = await storeTime(now);
@@ -1006,6 +1010,7 @@ async function decide(
         ...(codeChecked && { stepUp: true }),
       },
     });
+    if (within) await within(ctx);
     const next = ['approve', 'sendBack', 'reject'].includes(decision)
       ? await findNextToReview(ctx, row.id)
       : null;
@@ -1184,6 +1189,7 @@ export async function rejectPartner(
 export async function suspendPartner(
   actor: UserActor,
   input: z.output<typeof suspendInput>,
+  within?: WithinDecision,
 ): Promise<DecisionResult> {
   return decide(
     'suspend',
@@ -1196,6 +1202,8 @@ export async function suspendPartner(
       staffNote: input.staffNote,
       stepUp: input.stepUp,
     },
+    new Date(),
+    within,
   );
 }
 

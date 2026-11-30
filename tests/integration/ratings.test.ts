@@ -10,6 +10,7 @@ import {
   approvedPartner,
   customerAccount,
   quietDispatch,
+  readyOrder,
   type TestPartner,
 } from './support/dispatch';
 import { type StaffMember, staffMember } from './support/staff';
@@ -577,6 +578,62 @@ describe('the reminder (S4, V6)', () => {
   });
 });
 
+describe('a reminder for every delivery (V6.1)', () => {
+  it('starts one per delivered order, two from one courier to one customer included', async () => {
+    const effects = await import('@/server/modules/orders/effects');
+    const { RATING_REMINDER_KEY } = await import('@/server/jobs/earnings-events');
+    const first = await deliveredOrder(maya.userId, { courier: luis });
+    const second = await deliveredOrder(maya.userId, { courier: luis });
+    const deliveredEvents = () =>
+      mocks.send.mock.calls
+        .map(([event]) => event)
+        .filter((event) => Reflect.get(Object(event), 'name') === 'order.delivered')
+        .map((event) => ({
+          id: String(Reflect.get(Object(event), 'id')),
+          data: Object(Reflect.get(Object(event), 'data')) as {
+            orderId: string;
+            deliveredAt: string;
+          },
+        }));
+
+    mocks.send.mockClear();
+    await effects.runEffects([
+      { kind: 'notice', orderId: first.id, step: 'delivered' },
+      { kind: 'notice', orderId: second.id, step: 'delivered' },
+    ]);
+    const sent = deliveredEvents();
+    expect(sent.map((event) => event.data.orderId)).toEqual([first.id, second.id]);
+    expect(new Set(sent.map((event) => event.id)).size).toBe(2);
+    const rows = await migrator.order.findMany({
+      where: { id: { in: [first.id, second.id] } },
+      select: { id: true, deliveredAt: true },
+    });
+    for (const event of sent) {
+      expect(event.data.deliveredAt).toBe(
+        rows.find((row) => row.id === event.data.orderId)?.deliveredAt?.toISOString(),
+      );
+    }
+    // The job's key is the delivery, never the customer or courier.
+    expect(RATING_REMINDER_KEY).toContain('event.data.orderId');
+    expect(RATING_REMINDER_KEY).toContain('event.data.deliveredAt');
+
+    // Fixtures put back reuse an order's id: its new delivery gets a new event, not a dropped one.
+    await migrator.order.update({
+      where: { id: first.id },
+      data: { deliveredAt: new Date(Date.now() - 60_000), ratingRemindedAt: null },
+    });
+    mocks.send.mockClear();
+    await effects.runEffects([{ kind: 'notice', orderId: first.id, step: 'delivered' }]);
+    const again = deliveredEvents();
+    expect(again).toHaveLength(1);
+    expect(again[0]?.id).not.toBe(sent[0]?.id);
+
+    // Each order gets its own reminder.
+    expect(await ratings.sendRatingReminder(first.id)).toBe('sent');
+    expect(await ratings.sendRatingReminder(second.id)).toBe('sent');
+  });
+});
+
 describe('hooks on other screens (S6, A65, V9)', () => {
   it('flags Orders list rows, gives SUPPORT the feedback and the kitchen nothing', async () => {
     const page = await asBrowser(priya.browser, () => orders.listMyOrders(priya.actor, {}));
@@ -642,5 +699,54 @@ describe('the earnings fixtures (E11, story fixtures)', () => {
         FROM partner_ledger_days WHERE partner_id = ${people.luis}::uuid AND day BETWEEN '2026-11-16' AND '2026-11-22'`,
     );
     expect(week[0]).toEqual({ deliveries: 17, pay: 8_388, tips: 3_450 });
+  }, 120_000);
+
+  it('run again while one of the couriers still holds another order, and leave that order alone', async () => {
+    const people = {
+      luis: (await approvedPartner(migrator, 'Luis Holding')).partnerId,
+      diego: (await approvedPartner(migrator, 'Diego Holding')).partnerId,
+      grace: (await approvedPartner(migrator, 'Grace Holding')).partnerId,
+      morgan: morgan.userId,
+      admin: demoAdmin.userId,
+    };
+    const at = new Date('2026-11-21T00:46:00Z');
+    // A partner e2e run that stopped mid-delivery: Luis still holds a board order.
+    const customer = await customerAccount(migrator, 'Owen Price');
+    const order = await readyOrder(migrator, customer.userId);
+    const held = await migrator.delivery.create({
+      data: {
+        orderId: order.id,
+        status: 'PICKED_UP',
+        partnerId: people.luis,
+        assignedAt: new Date(Date.now() - 20 * 60_000),
+        pickedUpAt: new Date(Date.now() - 5 * 60_000),
+      },
+      select: { id: true },
+    });
+    try {
+      await migrator.$transaction((tx) => resetEarningsFixtures(tx, people, at), {
+        timeout: 120_000,
+      });
+      // That order belongs to the board or the partner suite, which put it back themselves.
+      expect(
+        await migrator.delivery.findUniqueOrThrow({
+          where: { id: held.id },
+          select: { status: true, partnerId: true, endedAt: true },
+        }),
+      ).toEqual({ status: 'PICKED_UP', partnerId: people.luis, endedAt: null });
+      // His figures are the story's, as when he holds nothing.
+      const ledger = await migrator.partnerLedger.findUniqueOrThrow({
+        where: { partnerId: people.luis },
+      });
+      expect(Number(ledger.balanceCents)).toBe(11_838);
+      const ended = await migrator.$queryRaw<{ notByHolder: number }[]>`
+        SELECT count(*)::int AS "notByHolder" FROM deliveries d JOIN orders o ON o.id = d.order_id
+        WHERE o.number LIKE 'S2%' AND d.partner_id = ANY (${[people.luis, people.diego, people.grace]}::uuid[])
+          AND (d.status <> 'DELIVERED' OR d.ended_partner_id IS DISTINCT FROM d.partner_id)`;
+      expect(ended[0]!.notByHolder).toBe(0);
+    } finally {
+      await migrator.delivery.delete({ where: { id: held.id } });
+      await migrator.order.delete({ where: { id: order.id } });
+    }
   }, 120_000);
 });
