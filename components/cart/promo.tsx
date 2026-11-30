@@ -2,7 +2,7 @@
 
 import { useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, TicketPercent } from 'lucide-react';
-import { usePathname, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   isPossibleCode,
@@ -138,6 +138,9 @@ export function PromoSection({
   const [checking, setChecking] = useState(false);
   const [blockedUntil, setBlockedUntil] = useState<number | null>(null);
   const [compare, setCompare] = useState<CompareState | null>(null);
+  /** F12 S5.6: an offer's own Apply that was refused, said in its row. */
+  const [offerRefusal, setOfferRefusal] = useState<{ code: string; text: string } | null>(null);
+  const router = useRouter();
   const slowChecking = useSlowPending(checking);
 
   const requestId = useRef(0);
@@ -210,6 +213,12 @@ export function PromoSection({
         return;
       }
       case 'refused':
+        if (!fromField && quote?.offers.some((offer) => offer.code === promo.code)) {
+          const text = promo.message ?? PROMO_UNAVAILABLE;
+          setOfferRefusal({ code: promo.code, text });
+          announce(text);
+          return;
+        }
         say(
           noteFor(
             {
@@ -254,6 +263,7 @@ export function PromoSection({
     if (fromField) inputRef.current?.focus();
     onAction();
     setCompare(null);
+    setOfferRefusal(null);
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       waitingOnline.current = code;
       sayFixed({ tone: 'offline', text: PROMO_OFFLINE });
@@ -349,7 +359,10 @@ export function PromoSection({
       // Never sent again: a refused code would spend a guessing point on every quote.
       cart.setCode(null);
       const ended = promo.reason?.code === 'ended' || promo.reason?.code === 'notFound';
-      if (before === 'applied' && ended) {
+      // F12 (S7.1, S7.2): ended, switched off or run out, with the quote's own new total.
+      if (before === 'applied' && promo.takenOffMessage) {
+        onCodeEnded(promo.takenOffMessage);
+      } else if (before === 'applied' && ended) {
         onCodeEnded(
           codeEndedText(
             promo.code,
@@ -595,6 +608,18 @@ export function PromoSection({
         <CartOffers
           offers={quote?.offers ?? []}
           appliedCode={storedPromo?.status === 'applied' ? storedCode : null}
+          signedIn={signedIn}
+          refusal={offerRefusal}
+          onSignIn={(code) => {
+            // Checked as her when she's back (F3 S4.8, F12 S6.1).
+            writePendingPromo(code);
+            requestCartReopen();
+            onNavigate();
+            router.replace(signInHref);
+          }}
+          onEnded={() => {
+            void queryClient.invalidateQueries({ queryKey: ['cart-quote'] });
+          }}
           onApply={(code) => {
             // Below md the field, its answer, "Checking…" and the compare card are folded away
             // until opened: an offer's Apply opens them (2.14).

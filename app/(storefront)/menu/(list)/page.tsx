@@ -5,16 +5,11 @@ import { MenuIntro } from '@/components/menu/menu-intro';
 import { MenuSkeleton } from '@/components/menu/menu-skeleton';
 import { MenuSpecials } from '@/components/menu/menu-specials';
 import { HoldSkeleton } from '@/components/states/loading-region';
-import {
-  countDishesByCuisine,
-  listActiveCampaigns,
-  listMenu,
-  searchMenu,
-} from '@/server/modules/menu/service';
+import { countDishesByCuisine, listMenu, searchMenu } from '@/server/modules/menu/service';
 import { requestInfo } from '@/server/request';
 import { enforceRateLimit } from '@/server/security/rate-limit';
 import { parseMenuQuery, priceBounds } from '@/lib/menu-query';
-import { loadStoreStatus, readOrNull } from '@/lib/storefront-data';
+import { loadStoreStatus, loadStorefrontPromotions, readOrNull } from '@/lib/storefront-data';
 
 export const metadata: Metadata = { title: 'Menu' };
 
@@ -27,11 +22,11 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
  * menu cannot be read, error.tsx offers "Try again".
  */
 export default async function MenuPage({ searchParams }: { searchParams: SearchParams }) {
-  const [params, dishes, counts, specials, status] = await Promise.all([
+  const [params, dishes, counts, promotions, status] = await Promise.all([
     searchParams,
     listMenu(),
     countDishesByCuisine(),
-    listActiveCampaigns('MENU_TOP'),
+    loadStorefrontPromotions(),
     loadStoreStatus(),
   ]);
   const bounds = priceBounds(dishes);
@@ -45,7 +40,7 @@ export default async function MenuPage({ searchParams }: { searchParams: SearchP
         return searchMenu({ q: query.q });
       })
     : null;
-  const campaign = specials[0] ?? null;
+  const campaign = promotions?.menuTop ?? null;
 
   return (
     <HoldSkeleton skeleton={<MenuSkeleton />}>

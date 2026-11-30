@@ -83,6 +83,10 @@ describe('offer countdown', () => {
     [HOUR, 'Ends in 1 h'],
     [42 * 60_000, 'Ends in 42 min'],
     [10_000, 'Ends in 1 min'],
+    // F12 S2.1: never "60 min" and never "24 h".
+    [HOUR - 1, 'Ends in 59 min'],
+    [59 * 60_000 + 30_000, 'Ends in 59 min'],
+    [24 * HOUR - 1, 'Ends in 23 h'],
   ])('%i ms left reads %s', (ms, text) => {
     expect(offerTimeLeft(later(ms), now)).toBe(text);
   });

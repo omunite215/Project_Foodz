@@ -30,10 +30,10 @@ export const KoreanBbqWeekend: Story = {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole('heading', { name: 'Korean BBQ weekend' })).toBeVisible();
     await expect(canvas.getByText('KBBQ5')).toBeVisible();
-    await expect(canvas.getByRole('link', { name: 'Order now' })).toHaveAttribute(
-      'href',
-      '/menu?cuisine=korean',
-    );
+    // S4.5: the visible words first, then the offer it is for.
+    await expect(
+      canvas.getByRole('link', { name: 'Order now, Korean BBQ weekend' }),
+    ).toHaveAttribute('href', '/menu?cuisine=korean');
     await expect(canvas.getByRole('link', { name: 'Bulgogi, $22.99' })).toHaveAttribute(
       'href',
       '/menu/bulgogi',
@@ -46,6 +46,48 @@ export const CodeNotInSubtitle: Story = {
   args: { campaign: { ...koreanBbqCampaign, subtitle: '$5 off Korean dishes over $25' } },
   play: async ({ canvasElement }) => {
     await expect(within(canvasElement).getByText('KBBQ5')).toBeVisible();
+  },
+};
+
+/** F12 U12: a described picture after the actions on phones, in the right column from lg. */
+export const WithPicture: Story = {
+  args: {
+    campaign: {
+      ...koreanBbqCampaign,
+      picture: {
+        src: '/Blog/blog1.png',
+        alt: 'A table of Korean barbecue dishes',
+      },
+    },
+  },
+};
+
+/** A decorative picture with no dishes: 4:3 in the right column from lg. */
+export const DecorativePictureNoDishes: Story = {
+  args: {
+    campaign: {
+      ...koreanBbqCampaign,
+      dishes: [],
+      picture: { src: '/Blog/blog1.png', alt: '' },
+    },
+  },
+};
+
+/**
+ * F12 design 8.5: at its known end "Offer ended" replaces the countdown and a sentence replaces
+ * "Copy code"; the title, button and dishes stay.
+ */
+export const Ended: Story = {
+  args: {
+    campaign: { ...koreanBbqCampaign, endsAt: new Date(Date.now() - 60_000).toISOString() },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText('Offer ended')).toBeVisible();
+    await expect(
+      canvas.getByText(/^KBBQ5 ended at .+, so it can't be used any more\.$/),
+    ).toBeVisible();
+    await expect(canvas.queryByRole('button', { name: 'Copy code' })).toBeNull();
   },
 };
 

@@ -65,15 +65,16 @@ const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 
 /**
- * Time left on an offer: "Ends in 29 days", "Ends in 5 h", "Ends in 42 min". Null once the
- * offer has ended, so the badge disappears instead of counting below zero.
+ * Time left on an offer: "Ends in 29 days", "Ends in 5 h", "Ends in 42 min". Days and hours
+ * round down, minutes up, and never "60 min" or "24 h" (F12 S2.1). Null once the offer has
+ * ended, so the badge disappears instead of counting below zero.
  */
 export function offerTimeLeft(endsAt: string, now: Date | number): string | null {
   const left = Date.parse(endsAt) - (typeof now === 'number' ? now : now.getTime());
   if (!Number.isFinite(left) || left <= 0) return null;
   if (left >= DAY_MS) return `Ends in ${plural(Math.floor(left / DAY_MS), 'day')}`;
-  if (left >= HOUR_MS) return `Ends in ${Math.floor(left / HOUR_MS)} h`;
-  return `Ends in ${Math.ceil(left / MINUTE_MS)} min`;
+  if (left >= HOUR_MS) return `Ends in ${Math.min(23, Math.floor(left / HOUR_MS))} h`;
+  return `Ends in ${Math.min(59, Math.ceil(left / MINUTE_MS))} min`;
 }
 
 /** "21:00" gives "9 pm", "11:30" gives "11:30 am", "00:00" gives "12 am". */

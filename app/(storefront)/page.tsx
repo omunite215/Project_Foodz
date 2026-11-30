@@ -4,17 +4,18 @@ import { HowWeWork } from '@/components/home/how-we-work';
 import { KitchenSection } from '@/components/home/kitchen-section';
 import { SpecialOffers } from '@/components/home/special-offers';
 import { TasteSection } from '@/components/home/taste-section';
+import { listAvailableDishes, listSpecials } from '@/server/modules/menu/service';
 import {
-  listActiveCampaigns,
-  listAvailableDishes,
-  listSpecials,
-} from '@/server/modules/menu/service';
-import { loadDish, loadStoreStatus, readOrNull } from '@/lib/storefront-data';
+  loadDish,
+  loadStoreStatus,
+  loadStorefrontPromotions,
+  readOrNull,
+} from '@/lib/storefront-data';
 
 export default async function HomePage() {
-  const [status, campaigns, specials, available] = await Promise.all([
+  const [status, promotions, specials, available] = await Promise.all([
     loadStoreStatus(),
-    readOrNull('home campaigns', () => listActiveCampaigns('HOME_CAROUSEL')),
+    loadStorefrontPromotions(),
     readOrNull('specials', () => listSpecials()),
     readOrNull('available dishes', () => listAvailableDishes()),
   ]);
@@ -28,7 +29,7 @@ export default async function HomePage() {
   return (
     <>
       <HomeHero status={status} />
-      <CampaignSection campaigns={campaigns ?? []} />
+      <CampaignSection campaigns={promotions?.home ?? []} />
       <SpecialOffers specials={specials} featuredFlavors={featuredFlavors} />
       <KitchenSection />
       <HowWeWork />

@@ -1,11 +1,16 @@
 'use client';
 
-import { X } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { TimerOff, X } from 'lucide-react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { gsap } from 'gsap';
+import { useCrossfade } from '@/components/dish/offer-countdown';
 import { Button } from '@/components/ui/button';
+import { closeBar } from '@/lib/closed-bars';
 import { splitByCode } from '@/lib/format';
 import { prefersReducedMotion } from '@/lib/motion';
+import { barEndedWords, hasEnded } from '@/lib/offer-time';
+import { useServerClock, useStoreZone } from '@/lib/server-clock';
+import { cn } from '@/lib/utils';
 import { PageContainer } from './page-container';
 import { ANNOUNCEMENT_COOKIE } from './announcement';
 
@@ -14,32 +19,94 @@ export interface AnnouncementBarProps {
   title: string;
   subtitle: string | null;
   code: string | null;
+  /** The earlier of the campaign's and its code's end: the bar ends in place then (S3.3). */
+  endsAt?: string | null;
+  /** The builder's preview: closing does nothing and nothing is written. */
+  preview?: boolean;
 }
 
-function CodeChip({ code }: { code: string }) {
-  return <span className="font-semibold tracking-wider text-brand select-all">{code}</span>;
-}
-
-function WithCode({ text, code }: { text: string; code: string | null }) {
-  if (!code) return text;
-  return splitByCode(text, code).map((part) =>
-    part.isCode ? <CodeChip key={part.start} code={part.text} /> : part.text,
+function CodeChip({ code, live }: { code: string; live: boolean }) {
+  return (
+    <span
+      className={cn(
+        'font-semibold tracking-wider whitespace-nowrap',
+        live ? 'text-brand select-all' : 'text-neutral-8',
+      )}
+    >
+      {code}
+    </span>
   );
 }
 
+/** A line with its code: the code is a chip where the line names it, else " Code THAI20" follows. */
+function WithCode({ text, code }: { text: string; code: string | null }) {
+  if (!code) return text;
+  const parts = splitByCode(text, code);
+  const named = parts.some((part) => part.isCode);
+  return (
+    <>
+      {parts.map((part) =>
+        part.isCode ? <CodeChip key={part.start} code={part.text} live /> : part.text,
+      )}
+      {named ? null : (
+        <>
+          {' '}
+          Code <CodeChip code={code} live />
+        </>
+      )}
+    </>
+  );
+}
+
+/** The visitor's closed bars this visit (a session cookie of ids, newest 20). */
+function rememberClosed(campaignId: string) {
+  const current = document.cookie
+    .split('; ')
+    .find((part) => part.startsWith(`${ANNOUNCEMENT_COOKIE}=`))
+    ?.slice(ANNOUNCEMENT_COOKIE.length + 1);
+  const value = closeBar(current ? decodeURIComponent(current) : null, campaignId);
+  const secure = window.location.protocol === 'https:' ? '; secure' : '';
+  document.cookie = `${ANNOUNCEMENT_COOKIE}=${encodeURIComponent(value)}; path=/; samesite=lax${secure}`;
+}
+
 /**
- * The site-wide offer strip. Rendered on the server with the page, so it never pushes content
- * down after load. Closing it sets a session cookie, so it stays closed for the rest of the visit.
+ * The site-wide offer strip (F1 1.2, F12 design 8.1). Rendered on the server with the page, so it
+ * never pushes content down after load. Phones show the subtitle with its code (U16); wider
+ * screens the title and the subtitle. Nothing is clamped and the code never splits. At its known
+ * end it reads "Thai Friday flash ended at 9:00 pm." at the same height (U14). Closing it keeps
+ * it closed for the visit, along with any other bar closed before.
  */
-export function AnnouncementBar({ campaignId, title, subtitle, code }: AnnouncementBarProps) {
+export function AnnouncementBar({
+  campaignId,
+  title,
+  subtitle,
+  code,
+  endsAt = null,
+  preview = false,
+}: AnnouncementBarProps) {
   const [open, setOpen] = useState(true);
   const barRef = useRef<HTMLElement>(null);
+  const lineRef = useRef<HTMLParagraphElement>(null);
+  const liveHeight = useRef<number | null>(null);
+  const now = useServerClock(endsAt);
+  const zone = useStoreZone();
+  const ended = hasEnded(endsAt, now);
+  useCrossfade(lineRef, ended);
+
+  // Its live height becomes its least height once it ends, so nothing below it moves (8.5).
+  const [lockedHeight, setLockedHeight] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    if (!ended && barRef.current) liveHeight.current = barRef.current.offsetHeight;
+  });
+  useLayoutEffect(() => {
+    if (ended && liveHeight.current) setLockedHeight(liveHeight.current);
+  }, [ended]);
 
   if (!open) return null;
 
   const close = () => {
-    const secure = window.location.protocol === 'https:' ? '; secure' : '';
-    document.cookie = `${ANNOUNCEMENT_COOKIE}=${encodeURIComponent(campaignId)}; path=/; samesite=lax${secure}`;
+    if (preview) return;
+    rememberClosed(campaignId);
     // Focus would otherwise fall back to the top of the page.
     document.querySelector<HTMLElement>('header a')?.focus();
     const bar = barRef.current;
@@ -55,37 +122,38 @@ export function AnnouncementBar({ campaignId, title, subtitle, code }: Announcem
     });
   };
 
-  const showsCodeInSubtitle = Boolean(code && subtitle && splitByCode(subtitle, code).length > 1);
-
+  const phoneLine = subtitle ?? title;
   return (
-    <section ref={barRef} aria-label="Announcement" className="bg-neutral-1 text-neutral-8">
+    <section
+      ref={barRef}
+      aria-label="Announcement"
+      className="bg-neutral-1 text-neutral-8"
+      style={ended && lockedHeight ? { minHeight: lockedHeight } : undefined}
+    >
       <PageContainer className="flex min-h-10 items-center gap-2 py-2">
-        <p className="line-clamp-2 flex-1 text-body-5 md:line-clamp-1 md:text-center">
-          <span className="md:hidden">
-            {title}
-            {code ? (
-              <>
-                {' '}
-                <CodeChip code={code} />
-              </>
-            ) : null}
-          </span>
-          <span className="hidden md:inline">
-            {title}
-            {subtitle ? (
-              <>
-                {' · '}
-                <WithCode text={subtitle} code={code} />
-              </>
-            ) : null}
-            {code && !showsCodeInSubtitle ? (
-              <>
-                {' '}
-                <CodeChip code={code} />
-              </>
-            ) : null}
-          </span>
-        </p>
+        {ended && endsAt ? (
+          <p ref={lineRef} className="flex flex-1 items-center gap-2 text-body-5 md:justify-center">
+            <TimerOff className="size-4 shrink-0 text-neutral-5" aria-hidden />
+            {barEndedWords(title, endsAt, zone, now)}
+          </p>
+        ) : (
+          <p ref={lineRef} className="flex-1 text-body-5 md:text-center">
+            <span className="md:hidden">
+              <WithCode text={phoneLine} code={code} />
+            </span>
+            <span className="hidden md:inline">
+              {subtitle ? (
+                <>
+                  {title}
+                  {' · '}
+                  <WithCode text={subtitle} code={code} />
+                </>
+              ) : (
+                <WithCode text={title} code={code} />
+              )}
+            </span>
+          </p>
+        )}
         <Button
           type="button"
           variant="ghost"
