@@ -1,0 +1,122 @@
+/*
+ * The one link checker (F12 §2.1, Z2.3): a campaign's button, and later blog and footer links
+ * (F13, F15), are paths on this site; pictures are a site path or an https address on a host the
+ * page's CSP allows. Pure and import-free, so the builder's typed-path hint and the server use
+ * the same rule and the same words. What syntax can't know (whether a dish exists) is the
+ * server's (`server/modules/menu/links.ts`).
+ */
+
+export const SITE_LINK_MAX = 200;
+export const PICTURE_URL_MAX = 2048;
+
+export type SiteCuisine = 'KOREAN' | 'THAI' | 'VIETNAMESE';
+
+export type SiteLink =
+  | { kind: 'menu' }
+  | { kind: 'menuTab'; cuisine: SiteCuisine }
+  | { kind: 'dish'; slug: string }
+  | { kind: 'page'; path: string };
+
+export type SiteLinkProblem =
+  | 'not-site-path'
+  | 'too-long'
+  | 'dish-slug-invalid'
+  | 'unknown-cuisine';
+
+export type PictureLink = { kind: 'site-path' | 'https'; href: string };
+
+// The menu routes' own slug rule (`dishSlugSchema`): lowercase, digits, single hyphens, ≤ 100.
+const DISH_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const DISH_SLUG_MAX = 100;
+// Any whitespace (Unicode spaces included), control or invisible format character anywhere.
+const HIDDEN_OR_SPACE = /[\s\p{Cc}\p{Cf}\p{Zs}]/u;
+const CUISINES: Record<string, SiteCuisine> = {
+  korean: 'KOREAN',
+  thai: 'THAI',
+  vietnamese: 'VIETNAMESE',
+};
+
+/** A path on this site, exactly one leading `/`, read as the menu, a menu tab, a dish or a page. */
+export function parseSiteLink(
+  raw: string,
+): { ok: true; href: string; link: SiteLink } | { ok: false; problem: SiteLinkProblem } {
+  const href = raw.trim();
+  if (!href.startsWith('/') || href.startsWith('//') || href.startsWith('/\\')) {
+    return { ok: false, problem: 'not-site-path' };
+  }
+  if (HIDDEN_OR_SPACE.test(href)) return { ok: false, problem: 'not-site-path' };
+  if (href.length > SITE_LINK_MAX) return { ok: false, problem: 'too-long' };
+
+  const hashAt = href.indexOf('#');
+  const beforeHash = hashAt === -1 ? href : href.slice(0, hashAt);
+  const queryAt = beforeHash.indexOf('?');
+  const path = queryAt === -1 ? beforeHash : beforeHash.slice(0, queryAt);
+  const query = queryAt === -1 ? null : beforeHash.slice(queryAt + 1);
+
+  if (path === '/menu') {
+    if (query === null || query === '') return { ok: true, href, link: { kind: 'menu' } };
+    const match = /^cuisine=([a-z]+)$/.exec(query);
+    const cuisine = match?.[1] ? CUISINES[match[1]] : undefined;
+    if (!cuisine) return { ok: false, problem: 'unknown-cuisine' };
+    return { ok: true, href, link: { kind: 'menuTab', cuisine } };
+  }
+  if (path.startsWith('/menu/')) {
+    const slug = path.slice('/menu/'.length);
+    // Deeper paths under /menu/ are the legacy redirects, never a link target.
+    if (slug.includes('/')) return { ok: false, problem: 'not-site-path' };
+    if (!DISH_SLUG.test(slug) || slug.length > DISH_SLUG_MAX) {
+      return { ok: false, problem: 'dish-slug-invalid' };
+    }
+    return { ok: true, href, link: { kind: 'dish', slug } };
+  }
+  return { ok: true, href, link: { kind: 'page', path } };
+}
+
+/**
+ * A picture: a site path by the same rule, or an `https:` address with a host, no user or
+ * password, nothing hidden, ≤ 2048 characters, on one of `allowedHosts` (the CSP's image hosts).
+ */
+export function parsePictureLink(
+  raw: string,
+  allowedHosts: readonly string[],
+): { ok: true; link: PictureLink } | { ok: false } {
+  const href = raw.trim();
+  if (href.length === 0 || href.length > PICTURE_URL_MAX || HIDDEN_OR_SPACE.test(href)) {
+    return { ok: false };
+  }
+  if (href.startsWith('/')) {
+    const site = parseSiteLink(href);
+    return site.ok ? { ok: true, link: { kind: 'site-path', href } } : { ok: false };
+  }
+  if (!href.toLowerCase().startsWith('https://')) return { ok: false };
+  let url: URL;
+  try {
+    url = new URL(href);
+  } catch {
+    return { ok: false };
+  }
+  if (url.protocol !== 'https:' || !url.hostname || url.username || url.password) {
+    return { ok: false };
+  }
+  const host = url.host.toLowerCase();
+  if (!allowedHosts.some((allowed) => allowed.toLowerCase() === host)) return { ok: false };
+  return { ok: true, link: { kind: 'https', href } };
+}
+
+/** The builder's refusal words (design 2.8). */
+export const SITE_LINK_WORDS: Record<SiteLinkProblem, (href: string) => string> = {
+  'not-site-path': () =>
+    'Links must be a page on this site, starting with /. For example /menu?cuisine=thai.',
+  'too-long': () => `Keep the link to ${SITE_LINK_MAX} characters.`,
+  'dish-slug-invalid': () =>
+    'Dish addresses use lowercase letters, numbers and hyphens, like /menu/pad-thai.',
+  'unknown-cuisine': (href) =>
+    `${href} isn't a tab on the menu. Choose Korean, Thai or Vietnamese.`,
+};
+
+/** "/menu/bulgogi-xl isn't a dish on the menu." */
+export const dishNotFoundWords = (href: string) => `${href} isn't a dish on the menu.`;
+
+/** The picture refusal (open question 4's words). */
+export const PICTURE_LINK_WORDS =
+  'Pictures must be uploaded here or come from an address we allow.';
