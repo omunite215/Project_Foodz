@@ -536,6 +536,91 @@ describe('app_save_campaign', () => {
   });
 });
 
+describe('app_save_campaign history fields (S4)', () => {
+  it('takes the version kind only as created, saved or duplicated', async () => {
+    const seeded = await saveCampaign(taylor.actor, draftPayload({ kind: 'seeded' }));
+    expect(seeded.outcome).toBe('invalid-history');
+    const duplicated = await saveCampaign(taylor.actor, draftPayload({ kind: 'duplicated' }));
+    expect(duplicated.outcome).toBe('invalid-history');
+    expect(
+      await migrator.campaignVersion.count({ where: { kind: 'seeded', actorId: taylor.id } }),
+    ).toBe(0);
+  });
+
+  it('names only a version of this campaign as restored, and only a campaign as duplicated', async () => {
+    const made = await saveCampaign(taylor.actor, draftPayload({ title: 'Restore me' }));
+    expect(made.outcome).toBe('done');
+    const campaignId = String(made.campaignId);
+    const missing = await saveCampaign(
+      taylor.actor,
+      draftPayload({
+        campaignId,
+        expectedVersion: 1,
+        title: 'Restore me again',
+        kind: 'saved',
+        restoredFrom: 9,
+      }),
+    );
+    expect(missing.outcome).toBe('not-found');
+    const restored = await saveCampaign(
+      taylor.actor,
+      draftPayload({
+        campaignId,
+        expectedVersion: 1,
+        title: 'Restore me again',
+        kind: 'saved',
+        restoredFrom: 1,
+      }),
+    );
+    expect(restored.outcome).toBe('done');
+
+    const nowhere = await saveCampaign(
+      taylor.actor,
+      draftPayload({ kind: 'duplicated', duplicatedFrom: uuid() }),
+    );
+    expect(nowhere.outcome).toBe('not-found');
+    const copy = await saveCampaign(
+      taylor.actor,
+      draftPayload({ kind: 'duplicated', duplicatedFrom: campaignId }),
+    );
+    expect(copy.outcome).toBe('done');
+  });
+});
+
+describe('pictures on this site (S6)', () => {
+  it('refuses a site path that is not an image file under the image folders', async () => {
+    const picture = { imageAlt: 'Noodles', imageDecorative: false };
+    const api = await saveCampaign(
+      taylor.actor,
+      draftPayload({ ...picture, imageUrl: '/api/auth/get-session' }),
+    );
+    expect(api).toMatchObject({
+      outcome: 'invalid',
+      problems: [{ field: 'picture', code: 'IMAGE_LINK_INVALID' }],
+    });
+    const image = await saveCampaign(
+      taylor.actor,
+      draftPayload({ ...picture, imageUrl: '/images/x.webp' }),
+    );
+    expect(image.outcome).toBe('done');
+    await expect(
+      migrator.$executeRaw`UPDATE campaigns SET image_url = '/api/health' WHERE id = ${String(image.campaignId)}::uuid`,
+    ).rejects.toThrow(/campaigns_image_url/);
+  });
+});
+
+describe('app_staff_names (S3)', () => {
+  it('names staff only, never a customer', async () => {
+    const rows = await runAs(
+      taylor.actor,
+      (ctx) =>
+        db(ctx).$queryRaw<{ id: string }[]>`
+        SELECT id::text AS id FROM app_staff_names(${[mila.id, daniel.id]}::uuid[])`,
+    );
+    expect(rows.map((row) => row.id)).toEqual([daniel.id]);
+  });
+});
+
 describe('deleting campaigns', () => {
   it('deletes a draft and refuses a scheduled or ever-live campaign', async () => {
     const draft = await saveCampaign(taylor.actor, draftPayload({ title: 'To delete' }));
