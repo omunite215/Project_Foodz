@@ -261,36 +261,39 @@ describe('free delivery and the courier (Z10.4)', () => {
   });
 });
 
+/**
+ * The customer's card attempt with `code` was declined: the order started ten minutes ago, failed
+ * since and gave its code back. The code then ended a minute ago.
+ */
+async function declinedThenEnded(who: Customer, code: string, couponId: string) {
+  const card = await placeWith(who, code, 'card');
+  const orderId = card.data!.orderId;
+  await migrator.order.update({
+    where: { id: orderId },
+    data: { status: 'FAILED', createdAt: new Date(Date.now() - 10 * 60_000) },
+  });
+  await migrator.orderEvent.create({
+    data: {
+      orderId,
+      type: 'payment-failed',
+      fromStatus: 'PENDING_PAYMENT',
+      toStatus: 'FAILED',
+      data: {},
+    },
+  });
+  await migrator.couponRedemption.updateMany({ where: { orderId }, data: { status: 'RELEASED' } });
+  await migrator.coupon.update({
+    where: { id: couponId },
+    data: { usedCount: { decrement: 1 }, endsAt: new Date(Date.now() - 60_000) },
+  });
+}
+
 describe('the retry grace after a declined card (U15, T9)', () => {
-  it('keeps an ended code for the customer whose card attempt failed before the end, unless switched off', async () => {
+  it('keeps an ended code for one retry by the customer whose card attempt failed before the end, unless switched off', async () => {
     const code = `GRACE-${TAG}`;
     const { id } = await addCoupon(code, { endsAt: new Date(Date.now() + 60 * 60_000) });
     const mila = await customer(migrator, { tag: 'grace' });
-    const card = await placeWith(mila, code, 'card');
-    const orderId = card.data!.orderId;
-    // The card was declined: the order failed and gave its code back.
-    // It was started ten minutes ago, before the code's end a minute ago, and failed since.
-    await migrator.order.update({
-      where: { id: orderId },
-      data: { status: 'FAILED', createdAt: new Date(Date.now() - 10 * 60_000) },
-    });
-    await migrator.orderEvent.create({
-      data: {
-        orderId,
-        type: 'payment-failed',
-        fromStatus: 'PENDING_PAYMENT',
-        toStatus: 'FAILED',
-        data: {},
-      },
-    });
-    await migrator.couponRedemption.updateMany({
-      where: { orderId },
-      data: { status: 'RELEASED' },
-    });
-    await migrator.coupon.update({
-      where: { id },
-      data: { usedCount: { decrement: 1 }, endsAt: new Date(Date.now() - 60_000) },
-    });
+    await declinedThenEnded(mila, code, id);
 
     expect((await quote(mila, code)).promo).toMatchObject({ status: 'applied' });
     const other = await customer(migrator, { tag: 'nograce' });
@@ -299,11 +302,38 @@ describe('the retry grace after a declined card (U15, T9)', () => {
     const retried = await placeWith(mila, code);
     expect(retried?.serverError).toBeUndefined();
 
+    // The retry spent the grace: the code reads as ended again, and another order can't use it.
+    expect((await quote(mila, code)).promo).toMatchObject({ reason: { code: 'ended' } });
+    const again = await placeWith(mila, code, 'cash', [line(dish, 'gimbap', 2)]);
+    expect(again?.serverError?.code).toBe('PROMO_REFUSED');
+    expect(again?.serverError?.details?.reason).toMatchObject({ code: 'ended', rule: 'R3' });
+    expect(await migrator.order.count({ where: { couponId: id, status: { not: 'FAILED' } } })).toBe(
+      1,
+    );
+
     await migrator.coupon.update({ where: { id }, data: { isActive: false } });
     const off = await quote(mila, code);
     expect(off.promo).toMatchObject({ reason: { code: 'switchedOff' } });
     expect(off.promo?.takenOffMessage).toBe(
       `${code} isn't available any more, so we took it off. Your total is now $${(off.totalCents / 100).toFixed(2)}.`,
+    );
+  });
+
+  it('lets only one of two presses at once use the grace', async () => {
+    const code = `GRACE2-${TAG}`;
+    const { id } = await addCoupon(code, { endsAt: new Date(Date.now() + 60 * 60_000) });
+    const omar = await customer(migrator, { tag: 'grace-race' });
+    await declinedThenEnded(omar, code, id);
+    const both = await Promise.all([
+      placeWith(omar, code),
+      placeWith(omar, code, 'cash', [line(dish, 'gimbap', 3)]),
+    ]);
+    expect(both.filter((r) => r?.serverError === undefined)).toHaveLength(1);
+    const refused = both.find((r) => r?.serverError);
+    expect(refused?.serverError?.code).toBe('PROMO_REFUSED');
+    expect(refused?.serverError?.details?.reason).toMatchObject({ code: 'ended' });
+    expect(await migrator.order.count({ where: { couponId: id, status: { not: 'FAILED' } } })).toBe(
+      1,
     );
   });
 });

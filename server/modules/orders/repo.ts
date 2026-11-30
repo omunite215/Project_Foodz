@@ -227,6 +227,23 @@ export async function hasCountedOrder(ctx: DbContext, userId: string): Promise<b
   return row !== null;
 }
 
+/**
+ * F12 (U15): whether the retry grace from the failed attempt started at `attemptStartedAt` is
+ * spent: a later order of this customer's with this code that didn't fail.
+ */
+export async function graceSpent(
+  ctx: DbContext,
+  userId: string,
+  couponId: string,
+  attemptStartedAt: Date,
+): Promise<boolean> {
+  const row = await db(ctx).order.findFirst({
+    where: { userId, couponId, createdAt: { gt: attemptStartedAt }, status: { not: 'FAILED' } },
+    select: { id: true },
+  });
+  return row !== null;
+}
+
 /** F12 (S6.6): the customer's unpaid order holding this code, if that is what fills the limit. */
 export async function findHoldingOrder(ctx: DbContext, couponId: string, userId: string) {
   const row = await db(ctx).couponRedemption.findFirst({

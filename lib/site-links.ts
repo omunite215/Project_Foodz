@@ -73,8 +73,16 @@ export function parseSiteLink(
 }
 
 /**
- * A picture: a site path by the same rule, or an `https:` address with a host, no user or
- * password, nothing hidden, ≤ 2048 characters, on one of `allowedHosts` (the CSP's image hosts).
+ * A picture on this site: an image file under the public image folders, never a page or an API
+ * route a visitor's browser would call with its cookies. The migration's CHECK holds the same rule.
+ */
+const SITE_PICTURE =
+  /^\/(?:images|Menu|Home|Blog|illustrations|Icons|Logo)\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_.-]+\.(?:webp|png|jpe?g|gif|svg|avif)$/;
+
+/**
+ * A picture: an image file on this site (`SITE_PICTURE`), or an `https:` address with a host, no
+ * user or password, nothing hidden, ≤ 2048 characters, on one of `allowedHosts` (the CSP's image
+ * hosts).
  */
 export function parsePictureLink(
   raw: string,
@@ -85,8 +93,9 @@ export function parsePictureLink(
     return { ok: false };
   }
   if (href.startsWith('/')) {
-    const site = parseSiteLink(href);
-    return site.ok ? { ok: true, link: { kind: 'site-path', href } } : { ok: false };
+    return SITE_PICTURE.test(href)
+      ? { ok: true, link: { kind: 'site-path', href } }
+      : { ok: false };
   }
   if (!href.toLowerCase().startsWith('https://')) return { ok: false };
   let url: URL;

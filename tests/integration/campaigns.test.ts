@@ -241,6 +241,31 @@ describe('saving (§5.2)', () => {
     ]);
   });
 
+  it('records a draft whose dates alone moved as campaign.updated (schedule)', async () => {
+    const title = `Draft dates ${uuid().slice(-4)}`;
+    const first = await save(taylor, {
+      content: content({ title }),
+      schedule: scheduleOf(60 * MINUTE, 4 * 60 * MINUTE),
+    });
+    expect(first?.serverError).toBeUndefined();
+    const id = first.data!.campaign.id;
+    const moved = await save(taylor, {
+      campaignId: id,
+      expectedVersion: 1,
+      content: content({ title }),
+      schedule: scheduleOf(2 * 60 * MINUTE, 5 * 60 * MINUTE),
+    });
+    expect(moved?.serverError).toBeUndefined();
+    expect(moved.data?.campaign).toMatchObject({ status: 'draft', version: 2 });
+    const audits = await migrator.auditLog.findMany({
+      where: { targetId: id },
+      orderBy: { createdAt: 'asc' },
+      select: { action: true, data: true },
+    });
+    expect(audits.map((a) => a.action)).toEqual(['campaign.created', 'campaign.updated']);
+    expect(audits[1]?.data).toMatchObject({ fields: ['schedule'] });
+  });
+
   it('answers every problem at once, with its code', async () => {
     const result = await save(taylor, {
       placement: 'ANNOUNCEMENT_BAR',
@@ -445,6 +470,40 @@ describe('duplicate and restore (§5.3, §5.6)', () => {
       select: { title: true, publishedAt: true, couponId: true },
     });
     expect(row).toEqual({ title: 'Copy of Korean feast', publishedAt: null, couponId: null });
+  });
+
+  it('leaves out its own picture uploaded more than a day ago, with a note', async () => {
+    const upload = await migrator.upload.create({
+      data: {
+        key: `banners/${uuid()}.webp`,
+        bucket: 'PUBLIC',
+        purpose: 'BANNER',
+        status: 'READY',
+        ownerId: taylor.userId,
+        contentType: 'image/webp',
+        sizeBytes: 1000,
+      },
+      select: { id: true },
+    });
+    const picture = { kind: 'upload', uploadId: upload.id, alt: 'Noodles', decorative: false };
+    const source = await save(taylor, { content: content({ picture }) });
+    expect(source?.serverError).toBeUndefined();
+    await migrator.upload.update({
+      where: { id: upload.id },
+      data: { createdAt: new Date(Date.now() - 25 * 60 * MINUTE) },
+    });
+    switchBrowser(taylor.browser);
+    const copy = await actions.duplicateCampaignAction({
+      campaignId: source.data!.campaign.id,
+      idempotencyKey: uuid(),
+    });
+    expect(copy?.serverError).toBeUndefined();
+    expect(copy?.data?.notes).toEqual(['The picture was left out: upload it again for the copy.']);
+    const row = await migrator.campaign.findUniqueOrThrow({
+      where: { id: copy.data!.campaignId },
+      select: { imageUploadId: true, imageUrl: true, imageAlt: true },
+    });
+    expect(row).toEqual({ imageUploadId: null, imageUrl: null, imageAlt: null });
   });
 
   it('restores an earlier version as a new one, and history reads it', async () => {

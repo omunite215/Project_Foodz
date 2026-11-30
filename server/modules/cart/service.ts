@@ -403,6 +403,7 @@ export interface CheckoutPricing {
     isStoreCredit: boolean;
     /** F12 (Z8): checked again under the customer's order lock. */
     firstOrderOnly: boolean;
+    endsAt: Date | null;
     /**
      * F12 (U15): set when an ended code applies through the retry grace: the failed attempt's
      * start, which the code must have ended after.
@@ -623,6 +624,7 @@ async function priceCart(
           ownerUserId: facts.coupon.ownerUserId,
           isStoreCredit: facts.coupon.isStoreCredit,
           firstOrderOnly: facts.coupon.firstOrderOnly,
+          endsAt: facts.coupon.endsAt,
           graceFrom:
             facts.coupon.endsAt && facts.coupon.endsAt <= now && facts.declined
               ? facts.declined.startedAt

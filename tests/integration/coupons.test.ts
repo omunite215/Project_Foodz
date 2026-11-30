@@ -96,6 +96,65 @@ async function update(
   });
 }
 
+/** A customer of the given kind with one order that used `couponId` (held, for `held`). */
+async function useBy(
+  couponId: string,
+  promoCode: string,
+  options: { sample?: boolean; held?: boolean } = {},
+) {
+  const userId = uuid();
+  const number = `T${uuid().replaceAll('-', '').slice(-7).toUpperCase()}`;
+  await migrator.user.create({
+    data: {
+      id: userId,
+      name: options.sample ? 'Sample Customer' : 'Real Customer',
+      email: `use-${userId}@test.dev`,
+      role: 'customer',
+      isSample: options.sample ?? false,
+      emailVerified: true,
+    },
+  });
+  const placedAt = new Date(Date.now() - 60 * 60_000);
+  const order = await migrator.order.create({
+    data: {
+      number,
+      userId,
+      status: options.held ? 'PENDING_PAYMENT' : 'DELIVERED',
+      paymentMethod: options.held ? 'CARD' : 'CASH',
+      paymentStatus: options.held ? 'UNPAID' : 'PAID',
+      contactName: 'Customer',
+      contactPhone: '+16175550144',
+      addressText: '30 Tremont Street, Boston, MA 02108',
+      addressCity: 'Boston, MA 02108',
+      addressLat: 42.3584,
+      addressLng: -71.0598,
+      distanceKm: 1.3,
+      subtotalCents: 3000,
+      discountCents: 500,
+      deliveryFeeCents: 264,
+      taxCents: 175,
+      taxRateBps: 700,
+      totalCents: 2939,
+      couponId,
+      promoCode,
+      placedAt: options.held ? null : placedAt,
+      createdAt: placedAt,
+    },
+    select: { id: true },
+  });
+  await migrator.couponRedemption.create({
+    data: {
+      couponId,
+      userId,
+      orderId: order.id,
+      status: options.held ? 'RESERVED' : 'REDEEMED',
+      discountCents: 500,
+      createdAt: placedAt,
+    },
+  });
+  return { orderId: order.id, number };
+}
+
 beforeAll(async () => {
   migrator = new PrismaClient({
     adapter: new PrismaPg({ connectionString: inject('migratorUrl') }),
@@ -353,5 +412,46 @@ describe('uses and figures (§10.3)', () => {
     expect((await actions.couponUsesAction({ couponId: first100.id }))?.serverError?.code).toBe(
       'FORBIDDEN',
     );
+  });
+
+  it('shows the demo admin only sample and demo customers’ uses, never a real order', async () => {
+    const coupon = (await create(daniel, { usageLimit: 100 })).data!.coupon;
+    const real = await useBy(coupon.id, coupon.code);
+    const realHeld = await useBy(coupon.id, coupon.code, { held: true });
+    const sample = await useBy(coupon.id, coupon.code, { sample: true });
+
+    switchBrowser(daniel.browser);
+    const all = await actions.couponUsesAction({ couponId: coupon.id });
+    expect(all?.data?.rows.map((r) => r.orderNumber).toSorted()).toEqual(
+      [real.number, realHeld.number, sample.number].toSorted(),
+    );
+
+    switchBrowser(demoAdmin.browser);
+    const uses = await actions.couponUsesAction({ couponId: coupon.id });
+    expect(uses?.data?.rows).toHaveLength(1);
+    expect(uses?.data?.rows[0]).toMatchObject({
+      orderId: sample.orderId,
+      orderNumber: sample.number,
+      customer: { name: 'Sample Customer', masked: false },
+    });
+    const shown = JSON.stringify(uses?.data);
+    for (const hidden of [real, realHeld]) {
+      expect(shown).not.toContain(hidden.orderId);
+      expect(shown).not.toContain(hidden.number);
+    }
+    const figures = await actions.couponFiguresAction({ couponId: coupon.id });
+    expect(figures?.data).toMatchObject({ usedCount: 1, onHold: 0, countedWords: null });
+
+    // The switch-off preview names the orders holding the code: never a real one for the demo.
+    const preview = await actions.previewSwitchOffAction({ couponId: coupon.id });
+    expect(JSON.stringify(preview?.data ?? preview?.serverError)).not.toContain(realHeld.number);
+    switchBrowser(daniel.browser);
+    const adminPreview = await actions.previewSwitchOffAction({ couponId: coupon.id });
+    expect(JSON.stringify(adminPreview?.data)).toContain(realHeld.number);
+
+    // The demo admin is told why the list is short; nobody else is.
+    expect(uses?.data?.demoWords).toBe("Only sample and demo customers' uses show in the demo.");
+    expect(figures?.data?.demoWords).toBe("Only sample and demo customers' uses show in the demo.");
+    expect(all?.data?.demoWords).toBeNull();
   });
 });

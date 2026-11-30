@@ -72,6 +72,7 @@ import {
   releaseAttemptKey,
   returnCouponUse,
   findHoldingOrder,
+  graceSpent,
   hasCountedOrder,
   setPaymentIntent,
   setRedemptionStatus,
@@ -630,6 +631,15 @@ async function placeOrderOnce(
       // use a first-order code (T9).
       if (coupon.firstOrderOnly && (await hasCountedOrder(ctx, actor.userId))) {
         throw refuse({ code: 'notFirstOrder', rule: 'R10' });
+      }
+      // F12 (U15): the grace is one retry. Read again under the lock, so another press that
+      // used it first leaves this one with an ended code.
+      if (coupon.graceFrom && (await graceSpent(ctx, actor.userId, coupon.id, coupon.graceFrom))) {
+        throw refuse({
+          code: 'ended',
+          rule: 'R3',
+          endedAt: (coupon.endsAt ?? now).toISOString(),
+        });
       }
       const ownerOk = coupon.ownerUserId === null || coupon.ownerUserId === actor.userId;
       const uses =

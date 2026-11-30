@@ -23,12 +23,13 @@ import {
   USE_STATUS_WORDS,
   usesCaption,
   usesCountWords,
+  USES_DEMO_WORDS,
 } from './text';
 
 /*
  * A code's uses and figures (contract §10.3, Z11): one row per redemption from the masking view,
- * never an email, phone, address or card. The demo admin reads real customers masked, with no
- * link and no flags.
+ * never an email, phone, address or card. The demo admin, a shared login, reads only sample and
+ * demo customers' uses (the view keeps the rest out), so its figures count those alone.
  */
 
 const dayStart = (date: string) => new Date(`${date}T00:00:00Z`);
@@ -118,6 +119,7 @@ export async function getCouponUses(
       captionWords: usesCaption(coupon.code, total),
       countWords: usesCountWords(total),
       emptyWords: total === 0 ? (filtered ? 'No uses match these filters.' : 'No uses yet.') : null,
+      demoWords: actor.isDemo ? USES_DEMO_WORDS : null,
     };
   });
 }
@@ -149,10 +151,16 @@ export async function getCouponFigures(actor: UserActor, input: unknown): Promis
         orderTotalCents: row.total_cents,
         firstOrder: row.first_order,
       })),
-      coupon.usedCount,
+      // The demo admin's rows are only some of the uses: count those, so nothing reads as set
+      // directly.
+      actor.isDemo
+        ? rows.filter((row) => row.redemption_status !== 'RELEASED').length
+        : coupon.usedCount,
     );
     const keptByLatePayment =
-      coupon.usageLimit !== null ? Math.max(0, coupon.usedCount - coupon.usageLimit) : 0;
+      coupon.usageLimit !== null && !actor.isDemo
+        ? Math.max(0, coupon.usedCount - coupon.usageLimit)
+        : 0;
     if (figures.countedDirectly > 0 && process.env.FOODZ_DEPLOYMENT === 'production') {
       logger.warn(
         { alert: 'coupon-uses-counted-directly', couponId: coupon.id },
@@ -163,8 +171,9 @@ export async function getCouponFigures(actor: UserActor, input: unknown): Promis
       ...figures,
       keptByLatePayment,
       tiles: figuresTiles(figures),
-      countedWords: countedWords(coupon.usedCount, figures.usedCount + figures.onHold),
+      countedWords: countedWords(figures.counted, figures.usedCount + figures.onHold),
       refundsWords: REFUNDS_WORDS,
+      demoWords: actor.isDemo ? USES_DEMO_WORDS : null,
     };
   });
 }

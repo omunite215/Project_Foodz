@@ -90,6 +90,11 @@ describe('parsePictureLink', () => {
       ok: true,
       link: { kind: 'site-path', href: '/Blog/blog1.png' },
     });
+    expect(parsePictureLink('/images/x.webp', hosts)).toEqual({
+      ok: true,
+      link: { kind: 'site-path', href: '/images/x.webp' },
+    });
+    expect(parsePictureLink('/Menu/Korean/gimbap.svg', hosts)).toMatchObject({ ok: true });
     expect(parsePictureLink('https://images.unsplash.com/photo-1.jpg', hosts)).toEqual({
       ok: true,
       link: { kind: 'https', href: 'https://images.unsplash.com/photo-1.jpg' },
@@ -97,6 +102,15 @@ describe('parsePictureLink', () => {
   });
 
   it.each([
+    // A site path only under the image folders, to an image file (S6).
+    '/api/auth/get-session',
+    '/api/health',
+    '/menu?cuisine=thai',
+    '/account',
+    '/images/x.webp?v=1',
+    '/images/../api/x.png',
+    '/images/',
+    '/images/x.html',
     'http://images.unsplash.com/a.jpg',
     'data:image/png;base64,AAAA',
     '//images.unsplash.com/a.jpg',
