@@ -59,8 +59,9 @@ export const statements = {
   ],
   // `update-availability` is "86 it" from the board: sold out or back on, nothing else.
   menu: ['create', 'update', 'delete', 'update-availability'],
-  coupon: ['create', 'update', 'delete'],
-  campaign: ['create', 'update', 'delete'],
+  // F12: `read-uses` is the uses list and figures; `pick` is the campaign builder's code picker.
+  coupon: ['read', 'read-uses', 'pick', 'create', 'update', 'delete'],
+  campaign: ['read', 'create', 'update', 'delete'],
   blog: ['create', 'update', 'publish', 'delete'],
   content: ['update', 'publish'],
   settings: ['update'],
@@ -140,12 +141,16 @@ const support = ac.newRole({
   contact: ['read', 'update'],
   review: ['moderate'],
   earnings: ['read', 'record-cash'],
+  // F12: support looks codes and their uses up; only an admin changes them (A118.2).
+  coupon: ['read', 'read-uses'],
 });
 
 const contentEditor = ac.newRole({
   ...selfService,
   menu: ['create', 'update'],
-  campaign: ['create', 'update', 'delete'],
+  campaign: ['read', 'create', 'update', 'delete'],
+  // F12 (A118.1): public codes that are on or scheduled, for the builder; nothing else of coupons.
+  coupon: ['pick'],
   blog: ['create', 'update', 'publish', 'delete'],
   content: ['update', 'publish'],
 });
@@ -173,8 +178,8 @@ const admin = ac.newRole({
   // No `refuse`: ADMIN cancels New orders as a staff cancellation (design D14).
   order: ['read-any', 'update-status', 'move-back', 'hand-over', 'cancel', 'refund'],
   menu: ['create', 'update', 'delete', 'update-availability'],
-  coupon: ['create', 'update', 'delete'],
-  campaign: ['create', 'update', 'delete'],
+  coupon: ['read', 'read-uses', 'pick', 'create', 'update', 'delete'],
+  campaign: ['read', 'create', 'update', 'delete'],
   blog: ['create', 'update', 'publish', 'delete'],
   content: ['update', 'publish'],
   settings: ['update'],

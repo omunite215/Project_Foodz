@@ -222,6 +222,23 @@ export interface RealtimeEvents {
   'session.ended': { at: string };
   /** F11, on `private-users` or `private-users-staff`: one account's row changed; lists refetch it. */
   'users.changed': { id: string; at: string };
+  /**
+   * F12, on `private-campaigns`: a campaign was saved, scheduled, started, ended, paused, resumed
+   * or deleted. Ids, kinds and instants only (Z17); open lists and the builder refetch.
+   */
+  'campaigns.changed': {
+    id: string;
+    kind: 'saved' | 'scheduled' | 'started' | 'ended' | 'paused' | 'resumed' | 'deleted';
+    version: number;
+    at: string;
+  };
+  /** F12, on `private-coupons`: a coupon was saved, switched, deleted or used up. */
+  'coupons.changed': {
+    id: string;
+    kind: 'saved' | 'switched' | 'deleted' | 'used-up';
+    version: number;
+    at: string;
+  };
 }
 
 export type RealtimeEventName = keyof RealtimeEvents;

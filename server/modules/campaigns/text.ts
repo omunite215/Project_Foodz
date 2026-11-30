@@ -250,6 +250,10 @@ export function shownMetaWords(
 export const comesSecondWords = (title: string, untilAt: Date, now: Date, zone: string) =>
   `${title} comes second until ${whenOrClock(untilAt, now, zone)}.`;
 
+/** The timeline list's line: "comes second until 9:00 pm". */
+export const comesSecondShortWords = (untilAt: Date, now: Date, zone: string) =>
+  `comes second until ${whenOrClock(untilAt, now, zone)}`;
+
 export const hiddenCardWords = (title: string, sentence: string) =>
   `${title} · Hidden: ${sentence}`;
 

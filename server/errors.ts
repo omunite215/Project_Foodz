@@ -111,6 +111,19 @@ export type AppErrorCode =
   | 'PASSWORD_REQUIRED'
   | 'STAFF_TWO_FACTOR_REQUIRED'
   | 'PARTNER_UNAVAILABLE'
+  // F12: campaigns and coupons. `details`: CampaignRefusalDetails in campaigns/schema.ts and
+  // CouponRefusalDetails in coupons/schema.ts.
+  | 'CAMPAIGN_ALREADY_LIVE'
+  | 'CAMPAIGN_ENDED'
+  | 'CAMPAIGN_WAS_LIVE'
+  | 'CAMPAIGN_NOT_DRAFT'
+  | 'OVERLAP_CHANGED'
+  | 'CODE_TAKEN'
+  | 'CODE_LOCKED_AFTER_USE'
+  | 'LIMIT_BELOW_USES'
+  | 'COUPON_IN_USE'
+  | 'COUPON_ENDED'
+  | 'STORE_CREDIT_READ_ONLY'
   // Sign-in and account flows.
   | 'INVALID_CREDENTIALS'
   | 'ACCOUNT_SUSPENDED'
