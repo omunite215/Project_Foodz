@@ -2,6 +2,7 @@ import 'server-only';
 import { db } from '@/server/db/client';
 import type { DbContext } from '@/server/db/context';
 import type { CampaignPlacement, Cuisine } from '@/server/db/enums';
+import { liveCampaignWhere } from '@/server/modules/campaigns/live-filter';
 
 /*
  * The menu, campaigns and store settings are public catalog data: these tables have no
@@ -100,7 +101,7 @@ export async function findBestSellerIds(ctx: DbContext): Promise<string[]> {
 /** Campaigns switched on whose schedule includes the instant, highest priority first. */
 export function findActiveCampaigns(ctx: DbContext, placement: CampaignPlacement, at: Date) {
   return db(ctx).campaign.findMany({
-    where: { placement, isActive: true, startsAt: { lte: at }, endsAt: { gt: at } },
+    where: { placement, ...liveCampaignWhere(at) },
     orderBy: [{ priority: 'desc' }, { endsAt: 'asc' }, { id: 'asc' }],
     take: 10,
     select: {
@@ -108,7 +109,7 @@ export function findActiveCampaigns(ctx: DbContext, placement: CampaignPlacement
       placement: true,
       title: true,
       subtitle: true,
-      imageKey: true,
+      imageUrl: true,
       ctaLabel: true,
       ctaHref: true,
       startsAt: true,
@@ -127,7 +128,7 @@ export function findActiveCampaigns(ctx: DbContext, placement: CampaignPlacement
 /** Running campaigns that carry a coupon, with the dishes they feature, soonest to end first. */
 export function findCouponCampaigns(ctx: DbContext, at: Date) {
   return db(ctx).campaign.findMany({
-    where: { isActive: true, startsAt: { lte: at }, endsAt: { gt: at }, couponId: { not: null } },
+    where: { ...liveCampaignWhere(at), couponId: { not: null } },
     orderBy: [{ endsAt: 'asc' }, { id: 'asc' }],
     take: 50,
     select: {

@@ -1,6 +1,7 @@
 import 'server-only';
 import { db } from '@/server/db/client';
 import type { DbContext } from '@/server/db/context';
+import { liveCampaignWhere } from '@/server/modules/campaigns/live-filter';
 
 /*
  * Reads for a price breakdown, made as the caller:
@@ -70,7 +71,7 @@ export function findCouponByCode(ctx: DbContext, code: string) {
 /** Running campaigns that promote a code, with that code (S4.10). */
 export function findOfferCampaigns(ctx: DbContext, at: Date) {
   return db(ctx).campaign.findMany({
-    where: { isActive: true, startsAt: { lte: at }, endsAt: { gt: at }, couponId: { not: null } },
+    where: { ...liveCampaignWhere(at), couponId: { not: null } },
     orderBy: [{ endsAt: 'asc' }, { id: 'asc' }],
     take: 20,
     select: { title: true, endsAt: true, coupon: { select: couponFields } },

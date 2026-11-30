@@ -94,7 +94,7 @@ function toCoupon(coupon: CouponRow): CampaignCoupon {
 async function offersByDish(ctx: DbContext, at: Date) {
   const offers = new Map<string, DishOffer>();
   for (const campaign of await findCouponCampaigns(ctx, at)) {
-    if (!campaign.coupon || !isCouponLive(campaign.coupon, at)) continue;
+    if (!campaign.coupon || !campaign.endsAt || !isCouponLive(campaign.coupon, at)) continue;
     const offer = {
       campaignId: campaign.id,
       title: campaign.title,
@@ -323,10 +323,10 @@ export async function listActiveCampaigns(
             placement: row.placement,
             title: row.title,
             subtitle: row.subtitle,
-            image: row.imageKey && isSafeLink(row.imageKey) ? row.imageKey : null,
+            image: row.imageUrl && isSafeLink(row.imageUrl) ? row.imageUrl : null,
             cta,
-            startsAt: row.startsAt.toISOString(),
-            endsAt: row.endsAt.toISOString(),
+            startsAt: (row.startsAt ?? at).toISOString(),
+            endsAt: (row.endsAt ?? at).toISOString(),
             coupon: row.coupon ? toCoupon(row.coupon) : null,
             dishes: row.menuItems.map((dish) => toCard(dish, context)),
           };

@@ -493,7 +493,7 @@ async function priceCart(
   const offers = new Map<string, QuoteOffer>();
   for (const campaign of facts.campaigns) {
     const row = campaign.coupon;
-    if (!row || !isOfferLive(row, now)) continue;
+    if (!row || !campaign.endsAt || !isOfferLive(row, now)) continue;
     const existing = offers.get(row.code);
     const campaignEnd = campaign.endsAt.getTime();
     const endsAt = new Date(
