@@ -86,15 +86,23 @@ function CodeEndedLine({
   );
 }
 
+type Layout = 'phone' | 'desktop' | undefined;
+
+/** The builder's preview draws one width whatever the screen; the site follows the viewport. */
+const pick = (layout: Layout, auto: string, phone: string, desktop: string) =>
+  layout === 'phone' ? phone : layout === 'desktop' ? desktop : auto;
+
 /** The banner's own picture (U12): its space is reserved; one that fails is left out. */
 function Picture({
   picture,
   eager,
   withDishes,
+  layout,
 }: {
   picture: { src: string; alt: string };
   eager: boolean;
   withDishes: boolean;
+  layout: Layout;
 }) {
   const [failed, setFailed] = useState(false);
   if (failed) return null;
@@ -109,8 +117,9 @@ function Picture({
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
       className={cn(
-        'mt-6 aspect-video w-full rounded-xl bg-white/60 object-cover lg:mt-0 lg:rounded-2xl',
-        !withDishes && 'lg:aspect-[4/3]',
+        'aspect-video w-full bg-white/60 object-cover',
+        pick(layout, 'mt-6 rounded-xl lg:mt-0 lg:rounded-2xl', 'mt-6 rounded-xl', 'rounded-2xl'),
+        !withDishes && pick(layout, 'lg:aspect-[4/3]', '', 'aspect-[4/3]'),
       )}
     />
   );
@@ -127,14 +136,18 @@ export function CampaignBanner({
   campaign,
   headingLevel: Heading = 'h2',
   eagerPicture = true,
+  layout,
 }: {
   campaign: Campaign;
   headingLevel?: 'h2' | 'h3';
   /** The first slide's picture loads at once; the others lazily. */
   eagerPicture?: boolean;
+  /** The builder's preview: one width whatever the screen. */
+  layout?: 'phone' | 'desktop';
 }) {
   const code = campaign.coupon?.code ?? null;
-  const cta = campaign.cta && isSitePath(campaign.cta.href) ? campaign.cta : null;
+  const ctaHref = campaign.cta && isSitePath(campaign.cta.href) ? campaign.cta.href : null;
+  const cta = campaign.cta && ctaHref ? { label: campaign.cta.label, href: ctaHref } : null;
   const now = useServerClock(campaign.endsAt);
   const ended = hasEnded(campaign.endsAt, now);
   // S9.3: whether focus is on "Copy code" when the offer ends.
@@ -145,8 +158,14 @@ export function CampaignBanner({
   const dishes = hasDishes ? (
     <ul
       className={cn(
-        'grid grid-cols-2 gap-4 md:grid-cols-4 md:gap-6 lg:grid-cols-2 xl:grid-cols-4',
-        picture ? 'mt-6' : 'mt-8 lg:mt-0',
+        'grid',
+        pick(
+          layout,
+          'grid-cols-2 gap-4 md:grid-cols-4 md:gap-6 lg:grid-cols-2 xl:grid-cols-4',
+          'grid-cols-2 gap-4',
+          'grid-cols-4 gap-6',
+        ),
+        picture ? 'mt-6' : pick(layout, 'mt-8 lg:mt-0', 'mt-8', ''),
       )}
     >
       {campaign.dishes.map((dish) => (
@@ -155,11 +174,18 @@ export function CampaignBanner({
             href={dishHref(dish.slug)}
             className="flex min-h-11 flex-col items-center gap-2 rounded-xl p-1 text-center outline-offset-2 hover:bg-white/60"
           >
-            <DishPlate src={dish.image} sizes="120px" className="w-22 max-w-full md:w-24 xl:w-30" />
+            <DishPlate
+              src={dish.image}
+              sizes="120px"
+              className={cn('max-w-full', pick(layout, 'w-22 md:w-24 xl:w-30', 'w-22', 'w-30'))}
+            />
             <span className="sr-only">{`${dish.title}, ${formatPrice(dish.priceCents)}`}</span>
             <span
               aria-hidden
-              className="line-clamp-2 text-body-5 font-medium text-neutral-1 md:text-body-4"
+              className={cn(
+                'line-clamp-2 font-medium text-neutral-1',
+                pick(layout, 'text-body-5 md:text-body-4', 'text-body-5', 'text-body-4'),
+              )}
             >
               {dish.title}
             </span>
@@ -177,13 +203,34 @@ export function CampaignBanner({
   ) : null;
 
   return (
-    <div className="w-full rounded-2xl bg-brand-soft p-6 md:rounded-3xl md:p-8 lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:items-center lg:gap-12 xl:p-12">
+    <div
+      className={cn(
+        'w-full bg-brand-soft',
+        pick(
+          layout,
+          'rounded-2xl p-6 md:rounded-3xl md:p-8 lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:items-center lg:gap-12 xl:p-12',
+          'rounded-2xl p-6',
+          'grid grid-cols-[minmax(0,5fr)_minmax(0,6fr)] items-center gap-12 rounded-3xl p-12',
+        ),
+      )}
+    >
       <div>
         <OfferCountdown endsAt={campaign.endsAt} variant="white" endedChip />
-        <Heading className="mt-4 font-heading text-h4 text-balance text-neutral-1 [overflow-wrap:anywhere] md:text-h3">
+        <Heading
+          data-banner-title=""
+          className={cn(
+            'mt-4 font-heading text-balance text-neutral-1 [overflow-wrap:anywhere]',
+            pick(layout, 'text-h4 md:text-h3', 'text-h4', 'text-h3'),
+          )}
+        >
           {campaign.title}
         </Heading>
-        <p className="mt-3 text-body-4 leading-loose text-neutral-2 [overflow-wrap:anywhere] md:text-body-2">
+        <p
+          className={cn(
+            'mt-3 leading-loose text-neutral-2 [overflow-wrap:anywhere]',
+            pick(layout, 'text-body-4 md:text-body-2', 'text-body-4', 'text-body-2'),
+          )}
+        >
           <Subtitle text={campaign.subtitle} code={code} ended={ended} />
         </p>
         {cta || code ? (
@@ -215,8 +262,8 @@ export function CampaignBanner({
       </div>
       {/* Base and md: after the actions; lg: the right column (design 8.2). */}
       {picture ? (
-        <div className="lg:self-start">
-          <Picture picture={picture} eager={eagerPicture} withDishes={hasDishes} />
+        <div className={pick(layout, 'lg:self-start', '', 'self-start')}>
+          <Picture picture={picture} eager={eagerPicture} withDishes={hasDishes} layout={layout} />
           {dishes}
         </div>
       ) : (

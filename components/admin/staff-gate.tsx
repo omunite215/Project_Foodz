@@ -66,6 +66,26 @@ function BackButton() {
   );
 }
 
+/** F12 1.1, 5.1: the kitchen goes back to its board; others go back (Taylor to campaigns). */
+function PromotionsGateAction({ to }: { to: 'back' | 'campaigns' }) {
+  const shell = useStaffShell();
+  if (shell.user.role === 'kitchen') {
+    return (
+      <Button asChild size="touch">
+        <Link href={BOARD_HREF}>Back to the board</Link>
+      </Button>
+    );
+  }
+  if (to === 'campaigns') {
+    return (
+      <Button asChild variant="outline" size="touch">
+        <Link href="/admin/campaigns">Back to campaigns</Link>
+      </Button>
+    );
+  }
+  return <BackButton />;
+}
+
 /** F11 1.1: the kitchen goes back to its board; a content editor just goes back. */
 function UsersGateAction() {
   const shell = useStaffShell();
@@ -171,6 +191,42 @@ export function StaffGate({
       ),
       description: "You don't have access to users. Ask an admin if you need it.",
       action: <UsersGateAction />,
+    },
+    campaignsNoAccess: {
+      media: (
+        <Disc tone="grey">
+          <Lock className="size-8" />
+        </Disc>
+      ),
+      description: "You don't have access to campaigns. Ask an admin if you need it.",
+      action: <PromotionsGateAction to="back" />,
+    },
+    couponsNoAccess: {
+      media: (
+        <Disc tone="grey">
+          <Lock className="size-8" />
+        </Disc>
+      ),
+      description: "You don't have access to coupons. Ask an admin if you need it.",
+      action: <PromotionsGateAction to="campaigns" />,
+    },
+    campaignNotFound: {
+      illustration: 'pageEaten' as const,
+      description: 'It may have been deleted, or the address is wrong.',
+      action: (
+        <Button asChild size="touch">
+          <Link href="/admin/campaigns">Back to campaigns</Link>
+        </Button>
+      ),
+    },
+    couponNotFound: {
+      illustration: 'pageEaten' as const,
+      description: 'It may have been deleted, or the address is wrong.',
+      action: (
+        <Button asChild size="touch">
+          <Link href="/admin/coupons">Back to coupons</Link>
+        </Button>
+      ),
     },
     accountNotFound: {
       illustration: 'pageEaten' as const,

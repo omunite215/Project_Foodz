@@ -1,0 +1,192 @@
+import { describe, expect, it } from 'vitest';
+import {
+  type BuilderValues,
+  buildSave,
+  buttonHref,
+  changePlacement,
+  counterOf,
+  EMPTY_VALUES,
+  formFieldOf,
+  movedWords,
+  NEW_ID,
+  notesInputOf,
+  primaryOf,
+} from './campaign-form';
+
+const KEY = '0196a1b2-0000-7000-8000-0000000000aa';
+const ID = '0196a1b2-0000-7000-8000-000000000103';
+const OTHER = '0196a1b2-0000-7000-8000-000000000104';
+const DISH = '0196a1b2-0000-7000-8000-000000000201';
+const dishes = [{ id: DISH, slug: 'pad-thai' }];
+
+const bar: BuilderValues = {
+  ...EMPTY_VALUES,
+  placement: 'ANNOUNCEMENT_BAR',
+  title: 'Thai Friday flash',
+  subtitle: '20% off Thai dishes until 9 pm with code THAI20',
+  startDate: '2026-12-04',
+  startTime: '18:00',
+  endDate: '2026-12-04',
+  endTime: '21:00',
+};
+
+const context = (over: Partial<Parameters<typeof buildSave>[2]> = {}) => ({
+  campaignId: null,
+  version: null,
+  idempotencyKey: KEY,
+  save: 'new' as const,
+  dishes,
+  seen: null,
+  ...over,
+});
+
+describe('the builder save', () => {
+  it('schedules a bar at a Boston date and time', () => {
+    const result = buildSave(bar, 'schedule', context());
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.input.schedule).toEqual({
+      start: { kind: 'at', date: '2026-12-04', time: '18:00' },
+      end: { date: '2026-12-04', time: '21:00' },
+    });
+    expect(result.input.content.picture).toBeNull();
+    expect(result.input.content.dishIds).toEqual([]);
+  });
+
+  it('names every problem before asking the server, in the form order', () => {
+    const result = buildSave({ ...bar, title: '', endDate: '' }, 'schedule', context());
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.problems.fields).toMatchObject({
+      end: 'Enter an end date.',
+      title: 'Enter a title.',
+    });
+    expect(result.problems.list.map((item) => item.field)).toEqual(['title', 'end']);
+  });
+
+  it('refuses a bar subtitle over 100 characters', () => {
+    const result = buildSave({ ...bar, subtitle: 'x'.repeat(101) }, 'schedule', context());
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.problems.fields.subtitle).toBe('Keep the subtitle to 100 characters.');
+  });
+
+  it('asks for a description or "decorative" once a picture is set', () => {
+    const home: BuilderValues = {
+      ...bar,
+      placement: 'HOME_CAROUSEL',
+      picture: { kind: 'url', url: 'https://images.example/a.webp' },
+    };
+    const result = buildSave(home, 'schedule', context());
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.problems.fields.pictureAlt).toBe(
+      'Describe the picture, or mark it as decorative.',
+    );
+    expect(buildSave({ ...home, pictureDecorative: true }, 'schedule', context()).ok).toBe(true);
+  });
+
+  it('checks the button link with the shared rule', () => {
+    const home: BuilderValues = {
+      ...bar,
+      placement: 'HOME_CAROUSEL',
+      buttonOn: true,
+      linkKind: 'path',
+      linkPath: 'https://evil.example',
+    };
+    const result = buildSave(home, 'schedule', context());
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.problems.fields.button).toBe(
+      'Links must be a page on this site, starting with /. For example /menu?cuisine=thai.',
+    );
+    expect(buttonHref({ ...home, linkKind: 'dish', linkDish: DISH }, dishes)).toBe(
+      '/menu/pad-thai',
+    );
+    expect(buttonHref({ ...home, linkKind: 'tab', linkTab: 'THAI' }, dishes)).toBe(
+      '/menu?cuisine=thai',
+    );
+  });
+
+  it('keeps a live start and sends the order as neighbours', () => {
+    const result = buildSave(
+      { ...bar, startKind: 'keep', order: [OTHER, ID] },
+      'save',
+      context({ campaignId: ID, version: 6, save: 'save-live', seen: [OTHER, ID] }),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.input).toMatchObject({ campaignId: ID, expectedVersion: 6, mode: 'save' });
+    expect(result.input.schedule?.start).toEqual({ kind: 'keep' });
+    expect(result.input.order).toEqual({ aboveId: OTHER, belowId: null, seen: [OTHER] });
+  });
+
+  it('saves a draft without a schedule', () => {
+    const result = buildSave(
+      { ...bar, startDate: '', startTime: '', endDate: '', endTime: '' },
+      'draft',
+      context(),
+    );
+    expect(result.ok ? result.input.schedule : 'refused').toBeNull();
+  });
+
+  it('places a new campaign in the order by its stand-in id', () => {
+    const result = buildSave({ ...bar, order: [NEW_ID, OTHER] }, 'schedule', context());
+    expect(result.ok && result.input.order).toEqual({
+      aboveId: null,
+      belowId: OTHER,
+      seen: [OTHER],
+    });
+  });
+});
+
+describe('the builder words', () => {
+  it("drops what the new placement doesn't use, and says so", () => {
+    const home: BuilderValues = {
+      ...bar,
+      placement: 'HOME_CAROUSEL',
+      picture: { kind: 'url', url: 'https://images.example/a.webp' },
+      buttonOn: true,
+    };
+    const moved = changePlacement(home, 'ANNOUNCEMENT_BAR');
+    expect(moved.note).toBe(
+      'The picture and button were removed: the announcement bar has neither.',
+    );
+    expect(moved.values.picture).toBeNull();
+    expect(changePlacement({ ...bar, couponId: ID }, 'MENU_TOP').note).toBe(
+      'The code was removed: the top of the menu shows no code.',
+    );
+    expect(changePlacement({ ...EMPTY_VALUES }, 'MENU_TOP').note).toBeNull();
+  });
+
+  it('words the primary button by the start', () => {
+    expect(primaryOf('new', bar).label).toBe('Save and schedule');
+    expect(primaryOf('new', { ...bar, startKind: 'now' })).toMatchObject({
+      mode: 'live-now',
+      label: 'Save and go live now',
+    });
+    expect(primaryOf('save-live', { ...bar, startKind: 'keep' }).label).toBe('Save changes (live)');
+    expect(primaryOf('save', bar).label).toBe('Save changes');
+  });
+
+  it('maps the server fields to the form', () => {
+    expect(formFieldOf('schedule.start')).toBe('start');
+    expect(formFieldOf('content.dishIds')).toBe('dishes');
+    expect(formFieldOf('button')).toBe('button');
+    expect(formFieldOf('content.button.label')).toBe('buttonLabel');
+    expect(formFieldOf('content.picture.alt')).toBe('pictureAlt');
+  });
+
+  it('counts, moves and asks for notes', () => {
+    expect(counterOf('Korean BBQ weekend', 60)).toEqual({ words: '18/60', over: false });
+    expect(counterOf('x'.repeat(61), 60).over).toBe(true);
+    expect(movedWords('Thai Friday flash', 1, 2)).toBe('Thai Friday flash is now 1st of 2.');
+    expect(movedWords('Noodle night', 12, 12)).toBe('Noodle night is now 12th of 12.');
+    expect(notesInputOf(EMPTY_VALUES, null, dishes)).toBeNull();
+    expect(notesInputOf(bar, ID, dishes)).toMatchObject({
+      campaignId: ID,
+      placement: 'ANNOUNCEMENT_BAR',
+      schedule: { start: { kind: 'at', date: '2026-12-04', time: '18:00' } },
+    });
+  });
+});

@@ -4,9 +4,11 @@ import {
   Bike,
   LogOut,
   Map as MapIcon,
+  Megaphone,
   Settings,
   SquareKanban,
   Store,
+  TicketPercent,
   Wallet,
   LifeBuoy,
   UsersRound,
@@ -35,6 +37,7 @@ import {
   SidebarMenuItem,
   SidebarMenuSub,
   SidebarMenuSubItem,
+  SidebarSeparator,
   useSidebar,
 } from '@/components/ui/sidebar';
 import { usePartnerBadge } from '@/components/partner-review/queries';
@@ -61,7 +64,13 @@ const SCREENS = {
   users: { label: 'Users', href: '/admin/users' satisfies Route, icon: UsersRound },
   liveMap: { label: 'Live map', href: '/admin/map' satisfies Route, icon: MapIcon },
   partners: { label: 'Partners', href: '/admin/partners' satisfies Route, icon: Bike },
+  // F12 1.1, 5.1: promotions after a separator, no count badge (nothing here is a work queue).
+  campaigns: { label: 'Campaigns', href: '/admin/campaigns' satisfies Route, icon: Megaphone },
+  coupons: { label: 'Coupons', href: '/admin/coupons' satisfies Route, icon: TicketPercent },
 } as const;
+
+/** The day's operations come first; promotions follow a separator when there is anything above. */
+const PROMOTIONS = new Set<string>(['campaigns', 'coupons']);
 
 /** Screens the sidebar links to; one the server lists before its page exists stays out. */
 const isListed = (screen: string): screen is keyof typeof SCREENS => screen in SCREENS;
@@ -177,14 +186,21 @@ export function AdminSidebar() {
         <nav aria-label="Staff">
           <SidebarGroup>
             <SidebarMenu className="gap-1">
-              {shell.screens.filter(isListed).map((screen) => {
+              {shell.screens.filter(isListed).map((screen, index, listed) => {
                 const item = SCREENS[screen];
+                const firstPromotion =
+                  PROMOTIONS.has(screen) &&
+                  index > 0 &&
+                  !PROMOTIONS.has(listed[index - 1] ?? 'campaigns');
                 const Icon = item.icon;
                 const current = isCurrent(item.href, pathname);
                 const count =
                   screen === 'partners' ? toReview : screen === 'support' ? supportCount : 0;
                 return (
                   <SidebarMenuItem key={screen}>
+                    {firstPromotion ? (
+                      <SidebarSeparator decorative className="mx-3 mt-1 mb-2" />
+                    ) : null}
                     <SidebarMenuButton
                       asChild
                       tooltip={

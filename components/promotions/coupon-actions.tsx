@@ -1,0 +1,302 @@
+'use client';
+
+import { useQueryClient } from '@tanstack/react-query';
+import { useRouter } from 'next/navigation';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import {
+  deleteCouponAction,
+  previewSwitchOffAction,
+  switchCouponAction,
+  undoCouponSwitchAction,
+} from '@/server/modules/coupons/actions';
+import type { CouponSwitchResult } from '@/server/modules/coupons/schema';
+import { showBoardNotice } from '@/components/admin/board-notices';
+import { ActionDialog } from '@/components/board/dialogs/action-dialog';
+import { OutcomeBox } from '@/components/board/dialogs/dialog-fields';
+import { type StepUpMethod, StepUpField } from '@/components/board/dialogs/step-up-field';
+import { FormAlert } from '@/components/forms/form-alert';
+import { type ActionFailure, callAction } from '@/lib/action-result';
+import { COUPONS_PATH, newCouponHref } from '@/lib/admin/promotions-url';
+import { promotionKeys } from './queries';
+import { toLocalMs } from './server-time';
+
+/*
+ * Switch off, switch on, delete and the 10-second Undo for coupons (F12 design 6.5, 3.1). Switching
+ * off gives nothing away, so it never asks for a code; switching on asks when the server says the
+ * last code is over 10 minutes old. The answer is applied first, then the notice.
+ */
+
+export interface CouponRef {
+  id: string;
+  code: string;
+  version: number;
+  /** "20% off the food", for the switch-on line. */
+  givesWords: string;
+  campaigns: { title: string; placementWords: string }[];
+}
+
+const newKey = () => crypto.randomUUID();
+const refusalText = (failure: ActionFailure) => {
+  const words = failure.details?.words;
+  return typeof words === 'string' ? words : failure.message;
+};
+
+export const CODE_STEP_HINT =
+  'We ask for a code before changes that give money away, at most every 10 minutes.';
+const CODE_PROMPT = 'Enter a code from your authenticator app to continue.';
+
+/** The code step's state inside a dialog (F5 3.3's field). */
+export function useStepUp() {
+  const [shown, setShown] = useState(false);
+  const [method, setMethod] = useState<StepUpMethod>('totp');
+  const [value, setValue] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [locked, setLocked] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  return {
+    shown,
+    input: shown && value ? { method, code: value } : undefined,
+    reset: () => {
+      setShown(false);
+      setValue('');
+      setError(null);
+      setLocked(false);
+    },
+    /** Reads a refusal; true when it was the code step's. */
+    handle: (failure: ActionFailure) => {
+      if (failure.code === 'STEP_UP_REQUIRED') {
+        setShown(true);
+        setError(value ? CODE_PROMPT : null);
+        requestAnimationFrame(() => inputRef.current?.focus());
+        return true;
+      }
+      if (failure.code === 'STEP_UP_INVALID') {
+        setShown(true);
+        setError(failure.fieldErrors?.stepUp?.[0] ?? failure.message);
+        requestAnimationFrame(() => inputRef.current?.focus());
+        return true;
+      }
+      if (failure.code === 'STEP_UP_LOCKED') {
+        setShown(true);
+        setLocked(true);
+        setError(failure.message);
+        return true;
+      }
+      return false;
+    },
+    field: shown ? (
+      <StepUpField
+        method={method}
+        value={value}
+        error={error}
+        disabled={locked}
+        inputRef={inputRef}
+        hint={CODE_STEP_HINT}
+        onChange={(next) => {
+          setValue(next);
+          setError(null);
+        }}
+        onSwap={() => {
+          setMethod((current) => (current === 'totp' ? 'backup' : 'totp'));
+          setValue('');
+        }}
+      />
+    ) : null,
+  };
+}
+
+type Dialog = { kind: 'off' | 'on' | 'delete'; coupon: CouponRef; opener: HTMLElement | null };
+
+export function useCouponActions({
+  onChanged,
+  focusAfterUndo,
+}: {
+  onChanged?: (result: CouponSwitchResult | null) => void | Promise<void>;
+  focusAfterUndo?: (couponId: string) => void;
+} = {}) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [pending, setPending] = useState(false);
+  const [refusal, setRefusal] = useState<{ text: string; closeOnly: boolean } | null>(null);
+  const [lines, setLines] = useState<string[] | null>(null);
+  const stepUp = useStepUp();
+  const key = useRef(newKey());
+
+  // The switch-off dialog's four lines come from the server when it opens.
+  useEffect(() => {
+    if (dialog?.kind !== 'off') return undefined;
+    let cancelled = false;
+    const read = async () => {
+      const outcome = await callAction(() =>
+        previewSwitchOffAction({ couponId: dialog.coupon.id }),
+      );
+      if (!cancelled) setLines(outcome.ok ? outcome.data.lines : []);
+    };
+    void read();
+    return () => {
+      cancelled = true;
+    };
+  }, [dialog]);
+
+  const refresh = async (result: CouponSwitchResult | null) => {
+    await onChanged?.(result);
+    await queryClient.invalidateQueries({ queryKey: promotionKeys.coupons });
+  };
+
+  const undo = async (coupon: { id: string; code: string }, eventId: string) => {
+    const outcome = await callAction(() => undoCouponSwitchAction({ eventId }));
+    if (!outcome.ok) {
+      showBoardNotice(refusalText(outcome.error), { variant: 'error' });
+      return;
+    }
+    await refresh(outcome.data);
+    focusAfterUndo?.(coupon.id);
+    showBoardNotice(outcome.data.noticeWords);
+  };
+
+  const close = () => {
+    setDialog(null);
+    setRefusal(null);
+    setLines(null);
+    stepUp.reset();
+    key.current = newKey();
+  };
+
+  const submit = async () => {
+    if (!dialog || pending) return;
+    const { coupon, kind } = dialog;
+    setPending(true);
+    setRefusal(null);
+    if (kind === 'delete') {
+      const outcome = await callAction(() =>
+        deleteCouponAction({ couponId: coupon.id, expectedVersion: coupon.version }),
+      );
+      setPending(false);
+      if (!outcome.ok) {
+        setRefusal({ text: refusalText(outcome.error), closeOnly: true });
+        return;
+      }
+      close();
+      await queryClient.invalidateQueries({ queryKey: promotionKeys.coupons });
+      router.push(COUPONS_PATH);
+      showBoardNotice(outcome.data.noticeWords);
+      return;
+    }
+    const on = kind === 'on';
+    const outcome = await callAction(() =>
+      switchCouponAction({
+        couponId: coupon.id,
+        expectedVersion: coupon.version,
+        idempotencyKey: key.current,
+        on,
+        ...(stepUp.input ? { stepUp: stepUp.input } : {}),
+      }),
+    );
+    setPending(false);
+    if (!outcome.ok) {
+      if (stepUp.handle(outcome.error)) return;
+      setRefusal({
+        text: refusalText(outcome.error),
+        closeOnly: outcome.error.details?.closeOnly === true,
+      });
+      return;
+    }
+    close();
+    await refresh(outcome.data);
+    const result = outcome.data;
+    const until = result.undo?.until;
+    showBoardNotice(
+      result.noticeWords,
+      result.undo && until
+        ? {
+            until: toLocalMs(until),
+            action: {
+              label: 'Undo',
+              name: `Undo switching off ${coupon.code}`,
+              onSelect: () => void undo(coupon, result.undo?.eventId ?? ''),
+            },
+          }
+        : {},
+    );
+  };
+
+  let dialogs: ReactNode = null;
+  if (dialog) {
+    const { coupon, kind } = dialog;
+    const title =
+      kind === 'off'
+        ? `Switch off ${coupon.code}?`
+        : kind === 'on'
+          ? `Switch on ${coupon.code}?`
+          : `Delete ${coupon.code}?`;
+    dialogs = (
+      <ActionDialog
+        key={`${kind}-${coupon.id}`}
+        open
+        title={title}
+        pending={pending}
+        irreversible={kind === 'delete'}
+        safeLabel={kind === 'off' ? 'Keep it on' : kind === 'on' ? 'Keep it off' : 'Keep coupon'}
+        actionLabel={kind === 'off' ? 'Switch off' : kind === 'on' ? 'Switch on' : 'Delete coupon'}
+        pendingLabel={
+          kind === 'off' ? 'Switching off…' : kind === 'on' ? 'Switching on…' : 'Deleting…'
+        }
+        danger={kind !== 'on'}
+        closeOnly={refusal?.closeOnly ?? false}
+        onClose={close}
+        onCloseFocus={() => {
+          const opener = dialog.opener;
+          if (opener?.isConnected) {
+            opener.focus();
+            return true;
+          }
+          return false;
+        }}
+        onSubmit={() => void submit()}
+      >
+        {refusal ? <FormAlert variant="error">{refusal.text}</FormAlert> : null}
+        {kind === 'off' ? (
+          <div>
+            <h3 className="text-body-4 font-semibold text-neutral-1">What happens</h3>
+            <div className="mt-2">
+              {lines === null ? (
+                <p className="text-body-5 text-neutral-3">Checking…</p>
+              ) : (
+                <OutcomeBox lines={lines} />
+              )}
+            </div>
+          </div>
+        ) : kind === 'on' ? (
+          <>
+            <OutcomeBox
+              lines={[
+                `Customers can use ${coupon.code} from now: ${coupon.givesWords}.`,
+                ...coupon.campaigns.map(
+                  (campaign) =>
+                    `${campaign.title} (${campaign.placementWords}) shows this code. It comes back on the site on the next page load.`,
+                ),
+              ]}
+            />
+            {stepUp.field}
+          </>
+        ) : (
+          <p className="text-body-4 text-neutral-1">It has never been used.</p>
+        )}
+      </ActionDialog>
+    );
+  }
+
+  return {
+    undo,
+    openSwitch: (coupon: CouponRef, on: boolean, opener: HTMLElement | null) => {
+      key.current = newKey();
+      setLines(null);
+      setDialog({ kind: on ? 'on' : 'off', coupon, opener });
+    },
+    openDelete: (coupon: CouponRef, opener: HTMLElement | null) =>
+      setDialog({ kind: 'delete', coupon, opener }),
+    duplicate: (couponId: string) => router.push(newCouponHref(couponId)),
+    dialogs,
+  };
+}

@@ -1,6 +1,8 @@
 'use client';
 
 import { X } from 'lucide-react';
+import type { Route } from 'next';
+import Link from 'next/link';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { FormAlert } from '@/components/forms/form-alert';
 import { Button } from '@/components/ui/button';
@@ -19,7 +21,18 @@ export interface BoardNotice {
   text: string;
   variant: 'info' | 'error' | 'warning';
   /** F11 3.2.4: "Mila Novak is banned." with "Undo". */
-  action?: { label: string; onSelect: () => void };
+  action?: {
+    label: string;
+    onSelect: () => void;
+    /** "Undo pausing Korean BBQ weekend" */ name?: string;
+  };
+  /** F12 3.2: "Switch it off in Coupons", after the text. */
+  link?: { href: Route; words: string };
+  /**
+   * F12 3.1: the Undo's deadline (this device's ms, from the server's `undoUntil`). The notice
+   * stays until then, longer while hovered or focused, but its action goes at the deadline.
+   */
+  until?: number;
 }
 
 export const NOTICE_MS = 8_000;
@@ -38,11 +51,27 @@ export function showBoardNotice(
     variant = 'info',
     assertive = false,
     action,
-  }: { variant?: BoardNotice['variant']; assertive?: boolean; action?: BoardNotice['action'] } = {},
+    link,
+    until,
+  }: {
+    variant?: BoardNotice['variant'];
+    assertive?: boolean;
+    action?: BoardNotice['action'];
+    link?: BoardNotice['link'];
+    until?: number;
+  } = {},
 ): void {
-  notices = [...notices, { id: nextId++, text, variant, ...(action ? { action } : {}) }].slice(
-    -MAX_NOTICES,
-  );
+  notices = [
+    ...notices,
+    {
+      id: nextId++,
+      text,
+      variant,
+      ...(action ? { action } : {}),
+      ...(link ? { link } : {}),
+      ...(until ? { until } : {}),
+    },
+  ].slice(-MAX_NOTICES);
   emit();
   announce(text, { assertive });
 }
@@ -62,7 +91,16 @@ const EMPTY: BoardNotice[] = [];
 
 function Notice({ notice }: { notice: BoardNotice }) {
   const ref = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
   const [held, setHeld] = useState(false);
+  const [expired, setExpired] = useState(false);
+
+  // The Undo goes at its deadline whatever happens (the server refuses after it).
+  useEffect(() => {
+    if (!notice.until) return undefined;
+    const timer = setTimeout(() => setExpired(true), Math.max(0, notice.until - Date.now()));
+    return () => clearTimeout(timer);
+  }, [notice.until]);
 
   // Held while hovered or focused (design 1.6): the timer waits.
   useEffect(() => {
@@ -88,9 +126,11 @@ function Notice({ notice }: { notice: BoardNotice }) {
 
   useEffect(() => {
     if (held) return undefined;
-    const timer = setTimeout(() => dismissBoardNotice(notice.id), NOTICE_MS);
+    // With an Undo it stays until the deadline; otherwise 8 s.
+    const wait = notice.until && !expired ? Math.max(0, notice.until - Date.now()) : NOTICE_MS;
+    const timer = setTimeout(() => dismissBoardNotice(notice.id), expired ? 0 : wait);
     return () => clearTimeout(timer);
-  }, [held, notice.id]);
+  }, [held, expired, notice.id, notice.until]);
 
   useMotion(
     (motion) => {
@@ -101,9 +141,23 @@ function Notice({ notice }: { notice: BoardNotice }) {
         duration: motion.reduced ? 0.12 : 0.2,
         ease: 'power2.out',
       });
+      // The undo bar shrinks over the time left (decoration; none under reduced motion).
+      if (barRef.current && notice.until && !motion.reduced) {
+        motion.fromTo(
+          barRef.current,
+          { scaleX: 1 },
+          {
+            scaleX: 0,
+            duration: Math.max(0, notice.until - Date.now()) / 1000,
+            ease: 'none',
+            transformOrigin: 'left center',
+          },
+        );
+      }
     },
     { scope: ref },
   );
+  const action = notice.action && !(notice.until && expired) ? notice.action : null;
 
   return (
     <div ref={ref} className="relative">
@@ -111,24 +165,44 @@ function Notice({ notice }: { notice: BoardNotice }) {
         variant={notice.variant}
         className="pr-14 shadow-raised"
         action={
-          notice.action ? (
+          action ? (
             <Button
               type="button"
               variant="outline"
               size="touch"
               className="bg-white"
+              aria-label={action.name}
               onClick={() => {
                 dismissBoardNotice(notice.id);
-                notice.action?.onSelect();
+                action.onSelect();
               }}
             >
-              {notice.action.label}
+              {action.label}
             </Button>
           ) : undefined
         }
       >
         {notice.text}
+        {notice.link ? (
+          <>
+            {' '}
+            <Link
+              href={notice.link.href}
+              className="-my-3 inline-block py-3 font-medium underline underline-offset-4"
+            >
+              {notice.link.words}
+            </Link>
+          </>
+        ) : null}
       </FormAlert>
+      {notice.until && !expired ? (
+        <div
+          aria-hidden
+          className="absolute inset-x-3 bottom-0 h-0.5 overflow-hidden rounded-full motion-reduce:hidden"
+        >
+          <div ref={barRef} className="h-full w-full bg-brand-strong" />
+        </div>
+      ) : null}
       <Button
         type="button"
         variant="ghost"

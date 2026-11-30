@@ -23,6 +23,8 @@ export interface AnnouncementBarProps {
   endsAt?: string | null;
   /** The builder's preview: closing does nothing and nothing is written. */
   preview?: boolean;
+  /** The builder's preview draws one width whatever the screen (its stage isn't the viewport). */
+  layout?: 'phone' | 'desktop';
 }
 
 function CodeChip({ code, live }: { code: string; live: boolean }) {
@@ -83,6 +85,7 @@ export function AnnouncementBar({
   code,
   endsAt = null,
   preview = false,
+  layout,
 }: AnnouncementBarProps) {
   const [open, setOpen] = useState(true);
   const barRef = useRef<HTMLElement>(null);
@@ -123,6 +126,16 @@ export function AnnouncementBar({
   };
 
   const phoneLine = subtitle ?? title;
+  const desktopLine = subtitle ? (
+    <>
+      {title}
+      {' · '}
+      <WithCode text={subtitle} code={code} />
+    </>
+  ) : (
+    <WithCode text={title} code={code} />
+  );
+  const Frame = layout ? 'div' : PageContainer;
   return (
     <section
       ref={barRef}
@@ -130,28 +143,45 @@ export function AnnouncementBar({
       className="bg-neutral-1 text-neutral-8"
       style={ended && lockedHeight ? { minHeight: lockedHeight } : undefined}
     >
-      <PageContainer className="flex min-h-10 items-center gap-2 py-2">
+      <Frame
+        className={cn(
+          'flex min-h-10 items-center gap-2 py-2',
+          layout === 'phone' && 'px-6',
+          layout === 'desktop' && 'mx-auto w-full max-w-[1440px] px-[72px]',
+        )}
+      >
         {ended && endsAt ? (
-          <p ref={lineRef} className="flex flex-1 items-center gap-2 text-body-5 md:justify-center">
+          <p
+            ref={lineRef}
+            className={cn(
+              'flex flex-1 items-center gap-2 text-body-5',
+              layout === 'desktop' ? 'justify-center' : !layout && 'md:justify-center',
+            )}
+          >
             <TimerOff className="size-4 shrink-0 text-neutral-5" aria-hidden />
             {barEndedWords(title, endsAt, zone, now)}
           </p>
         ) : (
-          <p ref={lineRef} className="flex-1 text-body-5 md:text-center">
-            <span className="md:hidden">
+          <p
+            ref={lineRef}
+            data-bar-line=""
+            className={cn(
+              'flex-1 text-body-5',
+              layout === 'desktop' ? 'text-center' : !layout && 'md:text-center',
+            )}
+          >
+            {layout === 'phone' ? (
               <WithCode text={phoneLine} code={code} />
-            </span>
-            <span className="hidden md:inline">
-              {subtitle ? (
-                <>
-                  {title}
-                  {' · '}
-                  <WithCode text={subtitle} code={code} />
-                </>
-              ) : (
-                <WithCode text={title} code={code} />
-              )}
-            </span>
+            ) : layout === 'desktop' ? (
+              desktopLine
+            ) : (
+              <>
+                <span className="md:hidden">
+                  <WithCode text={phoneLine} code={code} />
+                </span>
+                <span className="hidden md:inline">{desktopLine}</span>
+              </>
+            )}
           </p>
         )}
         <Button
@@ -164,7 +194,7 @@ export function AnnouncementBar({
         >
           <X className="size-5" aria-hidden />
         </Button>
-      </PageContainer>
+      </Frame>
     </section>
   );
 }
