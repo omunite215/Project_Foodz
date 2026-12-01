@@ -1,0 +1,96 @@
+import { expectNoSidewaysScroll, open } from '../account/support';
+import { STAFF } from '../admin/support';
+import { expectAccessibleBothThemes } from '../support/support';
+import { expect, isPhone, itemFor, signInStaff, test } from './support';
+
+/*
+ * F12's coupon screens for support, read-only (design 5, 6, 7): the list by status in the
+ * address, a code found typed loosely, the coupon's terms without inputs, its Uses with the
+ * figures and customers, its History, and the Store credit tab with last fours only. At 375, 1024
+ * and 1440, with axe in both colour schemes.
+ */
+
+test('Morgan finds KBBQ5, reads its terms, uses and history, and changes nothing', async ({
+  page,
+}, testInfo) => {
+  await signInStaff(page, STAFF.support, '/admin/coupons');
+  await expect(page).toHaveTitle('Coupons | Foodz Admin');
+  await expect(
+    page.getByText('You can look up codes and their uses. Only an admin can change them.'),
+  ).toBeVisible();
+  await expect(page.getByRole('link', { name: 'New coupon' })).toHaveCount(0);
+  if (!isPhone(testInfo)) {
+    await expect(page.getByRole('link', { name: /^On, \d+ coupons?$/ })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  }
+  // Support has no row menus (A118.2).
+  await expect(page.getByRole('button', { name: /^More actions for/ })).toHaveCount(0);
+  await expectNoSidewaysScroll(page);
+  await expectAccessibleBothThemes(page);
+
+  await page.getByLabel('Search code or description').fill('kbbq 5');
+  await expect(page).toHaveURL(/q=kbbq/);
+  const kbbq = itemFor(page, testInfo, 'KBBQ5');
+  await expect(kbbq).toBeVisible();
+  await kbbq.getByRole('link', { name: 'KBBQ5' }).click();
+
+  await expect(page).toHaveTitle('KBBQ5 | Foodz Admin');
+  await expect(page.getByRole('heading', { level: 1, name: 'KBBQ5' })).toBeVisible();
+  await expect(
+    page.getByText('Support can look up codes and their uses. Only an admin can change them.'),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Switch off' })).toHaveCount(0);
+  await expect(page.getByRole('textbox')).toHaveCount(0);
+  await expect(page.getByRole('complementary', { name: 'What customers see' })).toBeVisible();
+  await expectNoSidewaysScroll(page);
+  await expectAccessibleBothThemes(page);
+
+  const sections = page.getByRole('navigation', { name: 'Coupon sections' });
+  await sections.getByRole('link', { name: 'Uses' }).click();
+  await expect(page).toHaveURL(/view=uses/);
+  await expect(page).toHaveTitle('KBBQ5 uses | Foodz Admin');
+  await expect(page.getByText('Gave away')).toBeVisible();
+  await expect(page.getByText("Refunds aren't subtracted.")).toBeVisible();
+  await expect(
+    page
+      .getByText(/^Used$|Used ·|Given back/)
+      .filter({ visible: true })
+      .first(),
+  ).toBeVisible();
+  // Never an email or a phone number (A115.6).
+  await expect(page.getByText(/@foodz\.example/)).toHaveCount(0);
+  await expectNoSidewaysScroll(page);
+  await expectAccessibleBothThemes(page);
+
+  await sections.getByRole('link', { name: 'History' }).click();
+  await expect(page).toHaveTitle('KBBQ5 history | Foodz Admin');
+  await expect(page.getByRole('heading', { level: 2, name: 'History' })).toBeVisible();
+});
+
+test('store credit is read-only, with last fours only', async ({ page }) => {
+  await signInStaff(page, STAFF.support, '/admin/coupons?tab=credit');
+  await expect(
+    page.getByText('Store credit is read-only here. To remove a credit, open its case or order.'),
+  ).toBeVisible();
+  // A store credit's code is never shown beyond its last four (A116.1).
+  await expect(page.getByText(/CREDIT-[A-Z0-9]{5,}/)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Filters' })).toHaveCount(0);
+  await expectNoSidewaysScroll(page);
+  await expectAccessibleBothThemes(page);
+});
+
+test('filters live in the address and a chip removes one', async ({ page }) => {
+  await signInStaff(page, STAFF.support, '/admin/coupons');
+  await page.getByRole('button', { name: 'Filters' }).click();
+  await expect(page.getByRole('heading', { name: 'Filters' })).toBeFocused();
+  await page.getByLabel('First order only').check();
+  await page.getByRole('button', { name: 'Show coupons' }).click();
+  await expect(page).toHaveURL(/first=1/);
+  await expect(page.getByText('FIRSTBITE').filter({ visible: true }).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Remove filter: First order only' }).click();
+  await expect(page).not.toHaveURL(/first=1/);
+  await open(page, '/admin/coupons?tab=ended');
+  await expect(page.getByText('SUMMER25').filter({ visible: true }).first()).toBeVisible();
+});

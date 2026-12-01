@@ -1,0 +1,212 @@
+import { expectNoSidewaysScroll, open } from '../account/support';
+import { STAFF } from '../admin/support';
+import { expectAccessibleBothThemes } from '../support/support';
+import { expect, isPhone, itemFor, signInStaff, test } from './support';
+
+/*
+ * F12's campaign screens, read-only (design 1, 2, 4, 7): Taylor's home and sidebar, "On the site
+ * now", the list by status in the address, the timeline and its list, the builder with its preview
+ * and its own checks before any save, history, and the gates for support and content editors. At
+ * 375, 1024 and 1440, with axe in both colour schemes.
+ */
+
+test('Taylor lands on campaigns and reads what the site shows now', async ({ page }, testInfo) => {
+  await signInStaff(page, STAFF.editor, '/admin');
+  await expect(page).toHaveURL(/\/admin\/campaigns$/);
+  await expect(page).toHaveTitle('Campaigns | Foodz Admin');
+  const now = page.getByRole('region', { name: 'On the site now' });
+  await expect(now.getByRole('article', { name: 'Announcement bar' })).toBeVisible();
+  await expect(now.getByRole('article', { name: 'Home carousel' })).toBeVisible();
+  await expect(now.getByRole('article', { name: 'Top of the menu' })).toBeVisible();
+  // A hidden live campaign says why, in words (A103.4).
+  await expect(now.getByText(/Hidden: FIRST100 has run out/)).toBeVisible();
+
+  if (!isPhone(testInfo)) {
+    await expect(page.getByRole('link', { name: 'Campaigns', exact: true })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    await expect(page.getByRole('link', { name: /^Live, \d+ campaigns?$/ })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  }
+  // Every live row says whether it's on the site, hidden or outranked (design 1.4).
+  const first100 = itemFor(page, testInfo, 'First 100 orders');
+  await expect(first100.getByText('Hidden', { exact: true })).toBeVisible();
+  await expect(first100.getByText(/FIRST100 has run out/)).toBeVisible();
+  await expectNoSidewaysScroll(page);
+  await expectAccessibleBothThemes(page);
+
+  // Search lives in the address; a code is found typed loosely.
+  await page.getByLabel('Search title or code').fill('kbbq 5');
+  await expect(page).toHaveURL(/q=kbbq/);
+  await expect(itemFor(page, testInfo, 'Korean BBQ weekend')).toBeVisible();
+
+  // Another tab keeps its own order; Drafts holds Lunar New Year feast.
+  await open(page, '/admin/campaigns?tab=drafts');
+  await expect(itemFor(page, testInfo, 'Lunar New Year feast')).toBeVisible();
+  await expectAccessibleBothThemes(page);
+});
+
+test('the timeline lists each placement with exact times', async ({ page }) => {
+  await signInStaff(page, STAFF.editor, '/admin/campaigns?view=timeline');
+  await expect(page.getByRole('link', { name: 'Timeline' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  const weeks = page.getByRole('navigation', { name: 'Timeline weeks' });
+  await expect(weeks.getByRole('button', { name: 'Earlier' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+  const all = page.getByRole('region', { name: 'All campaigns' });
+  for (const lane of ['Announcement bar', 'Home carousel', 'Top of the menu']) {
+    await expect(all.getByRole('heading', { level: 3, name: lane })).toBeVisible();
+  }
+  await expect(all.getByRole('link', { name: 'Thai Friday flash' }).first()).toBeVisible();
+  await expectNoSidewaysScroll(page);
+  await expectAccessibleBothThemes(page);
+
+  // "Later" moves the window by four weeks, in the address.
+  await weeks.getByRole('link', { name: 'Later' }).click();
+  await expect(page).toHaveURL(/view=timeline&from=\d{4}-\d{2}-\d{2}/);
+  await expect(weeks.getByRole('link', { name: 'Earlier' })).toBeVisible();
+});
+
+test('the builder previews the bar and names every problem before saving', async ({
+  page,
+}, testInfo) => {
+  await signInStaff(page, STAFF.editor, '/admin/campaigns/new');
+  await expect(page).toHaveTitle('New campaign | Foodz Admin');
+  await expect(page.getByRole('heading', { level: 1, name: 'New campaign' })).toBeVisible();
+
+  await page.getByText('Announcement bar', { exact: true }).click();
+  await expect(page.getByLabel('Title', { exact: true })).toBeVisible();
+  // The bar has no picture, button or dishes (A107.1).
+  await expect(page.getByRole('heading', { name: 'Picture (optional)' })).toHaveCount(0);
+  await page.getByLabel('Title', { exact: true }).fill('Thai Friday flash');
+  await page.getByLabel('Subtitle (optional)').fill('x'.repeat(101));
+  await expect(page.getByText('101/100')).toBeVisible();
+
+  // Below xl the preview is its own tab.
+  const tabs = testInfo.project.name !== 'promotions-1440';
+  if (tabs) await page.getByRole('tab', { name: 'Preview' }).click();
+  const preview = page.getByRole('complementary', { name: 'Preview' });
+  await expect(preview.getByRole('radiogroup', { name: 'Preview width' })).toBeVisible();
+  await expect(preview.getByRole('region', { name: 'Preview, phone width' })).toBeVisible();
+  // The stage is a picture: nothing in it can be reached.
+  await expect(preview.getByRole('button', { name: 'Close announcement' })).toHaveCount(0);
+  if (tabs) await page.getByRole('tab', { name: 'Edit' }).click();
+
+  // Nothing is sent until every field passes; the summary links to each (A104.5).
+  await page.getByRole('button', { name: 'Save and schedule' }).click();
+  await expect(page.getByText(/^Fix \d+ things? to save$/)).toBeVisible();
+  await expect(
+    page.getByRole('link', { name: 'Subtitle: Keep the subtitle to 100 characters.' }),
+  ).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Start: Enter a start date.' })).toBeVisible();
+  await expect(page.getByLabel('Subtitle (optional)')).toHaveAttribute('aria-invalid', 'true');
+  await expectNoSidewaysScroll(page);
+  await expectAccessibleBothThemes(page);
+});
+
+test("a live campaign's builder: placement and start locked, then its history", async ({
+  page,
+}, testInfo) => {
+  await signInStaff(page, STAFF.editor, '/admin/campaigns?q=Korean');
+  await itemFor(page, testInfo, 'Korean BBQ weekend')
+    .getByRole('link', { name: 'Korean BBQ weekend' })
+    .click();
+  await expect(page).toHaveTitle('Korean BBQ weekend | Foodz Admin');
+  await expect(page.getByRole('heading', { level: 1, name: 'Korean BBQ weekend' })).toBeVisible();
+  await expect(
+    page.getByText(/The placement can't change after it's been published/),
+  ).toBeVisible();
+  await expect(page.getByText(/so the start can't change/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'End now' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save changes (live)' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+  await expectNoSidewaysScroll(page);
+  await expectAccessibleBothThemes(page);
+
+  await page
+    .getByRole('navigation', { name: 'Campaign sections' })
+    .getByRole('link', { name: 'History' })
+    .click();
+  await expect(page).toHaveURL(/view=history/);
+  await expect(page).toHaveTitle('Korean BBQ weekend history | Foodz Admin');
+  await expect(page.getByRole('heading', { level: 2, name: 'History' })).toBeVisible();
+  const compare = page.getByRole('button', { name: 'Compare with now' }).first();
+  await compare.click();
+  await expect(compare).toHaveAttribute('aria-expanded', 'true');
+  await expectAccessibleBothThemes(page);
+});
+
+test('support gets the gate at campaigns, with no campaign data', async ({ page }) => {
+  await signInStaff(page, STAFF.support, '/admin/campaigns');
+  await expect(
+    page.getByRole('heading', { level: 1, name: "You don't have access to this page" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("You don't have access to campaigns. Ask an admin if you need it."),
+  ).toBeVisible();
+  await expect(page.getByText('Korean BBQ weekend')).toHaveCount(0);
+  await expect(page).toHaveTitle('No access | Foodz Admin');
+});
+
+test('the kitchen tablet gets no campaign or coupon data and hears none of their changes', async ({
+  page,
+  baseURL,
+}, testInfo) => {
+  test.skip(!testInfo.project.name.endsWith('-1024'), 'The kitchen tablet is 1024 wide.');
+  const site = new URL(baseURL ?? '');
+  const bodies: Promise<string>[] = [];
+  page.on('response', (response) => {
+    const url = new URL(response.url());
+    if (url.origin !== site.origin || url.pathname.startsWith('/_next/static')) return;
+    // A body still streaming after 5 s (a live connection) is left out rather than waited for.
+    const late = new Promise<string>((resolve) => setTimeout(() => resolve(''), 5_000));
+    bodies.push(Promise.race([response.text().catch(() => ''), late]));
+  });
+  await signInStaff(page, STAFF.kitchen, '/admin/orders');
+  await expect(page.getByRole('heading', { level: 1, name: 'Order board' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /^(Campaigns|Coupons)$/ })).toHaveCount(0);
+  await open(page, '/admin/campaigns');
+  await expect(
+    page.getByRole('heading', { level: 1, name: "You don't have access to this page" }),
+  ).toBeVisible();
+  await open(page, '/admin/coupons');
+  await expect(
+    page.getByRole('heading', { level: 1, name: "You don't have access to this page" }),
+  ).toBeVisible();
+  // No page or answer the kitchen read carries a campaign (design, open item 10).
+  const read = (await Promise.all(bodies)).join('\n');
+  for (const title of ['Korean BBQ weekend', 'Thai Friday flash', 'Lunar New Year feast']) {
+    expect(read).not.toContain(title);
+  }
+  // Nor may it listen for their changes.
+  const period = Math.floor(Date.now() / 30_000);
+  for (const channel of ['private-campaigns', 'private-coupons']) {
+    const answer = await page.request.post('/api/realtime/auth', {
+      headers: {
+        origin: site.origin,
+        'content-type': 'application/x-www-form-urlencoded',
+      },
+      data: `socket_id=1234.5678&channel_name=${channel}.e${period}`,
+    });
+    expect(answer.status()).toBe(403);
+  }
+});
+
+test('a content editor at coupons is sent back to campaigns', async ({ page }) => {
+  await signInStaff(page, STAFF.editor, '/admin/coupons');
+  await expect(
+    page.getByText("You don't have access to coupons. Ask an admin if you need it."),
+  ).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Back to campaigns' })).toBeVisible();
+  await expect(page.getByText('KBBQ5')).toHaveCount(0);
+});
