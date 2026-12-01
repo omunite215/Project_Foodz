@@ -33,14 +33,19 @@ test('the bar keeps its code whole and stays closed across pages (U16, S1.4)', a
   if (isPhone(testInfo)) await expectNoSidewaysScroll(page);
   await expectAccessible(page);
 
+  // The bar closed here is the one that must stay away: when the promotions suites reseed their
+  // fixtures meanwhile, another campaign can rightly take the bar.
+  const words = (await bar.locator('[data-bar-line]').textContent()) ?? '';
+  expect(words).not.toBe('');
+  const closed = page.getByRole('region', { name: 'Announcement' }).filter({ hasText: words });
   await bar.getByRole('button', { name: 'Close announcement' }).click();
   await expect(bar).toHaveCount(0);
   const cookie = (await page.context().cookies()).find((item) => item.name === 'foodz_bar');
   expect(decodeURIComponent(cookie?.value ?? '')).toMatch(/^[0-9a-f-]{36}(,[0-9a-f-]{36})*$/);
   await page.reload();
-  await expect(page.getByRole('region', { name: 'Announcement' })).toHaveCount(0);
+  await expect(closed).toHaveCount(0);
   await open(page, '/menu');
-  await expect(page.getByRole('region', { name: 'Announcement' })).toHaveCount(0);
+  await expect(closed).toHaveCount(0);
 });
 
 test("Home's offer names itself in its button and ends in place at its end (S4.5, U14)", async ({
