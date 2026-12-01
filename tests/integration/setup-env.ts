@@ -5,6 +5,9 @@ import { inject } from 'vitest';
 process.env.DATABASE_URL = inject('databaseUrl');
 process.env.REDIS_URL = inject('redisUrl');
 process.env.LOG_LEVEL = 'silent';
+// No mail server here, as in CI: a test whose code sends email records it with a mock of
+// `@/server/notifications/email` instead of reaching the local dev stack's Mailpit.
+process.env.SMTP_URL = 'smtp://127.0.0.1:1';
 
 process.env.S3_ENDPOINT = inject('s3Endpoint');
 process.env.S3_REGION = 'auto';

@@ -75,6 +75,9 @@ const NEEDS_CHECK = 'We need to check delivery before saving.';
 const SESSION_ENDED = "You've been signed out. Sign in again to save your changes.";
 const DRAFT_RESTORED = 'We kept your changes. Press Save to keep them.';
 
+/** How a delivery check ended: its verdict, a failure, or 'stale' when a newer one replaced it. */
+type CheckAnswer = 'inside' | 'outside' | 'failed' | 'stale';
+
 const fields = z
   .object({
     query: z.string(),
@@ -248,6 +251,8 @@ export function AddressForm({
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const checkRef = useRef(0);
+  /** The delivery check under way, if any. It settles to its answer, or 'stale' once replaced. */
+  const checkInFlight = useRef<Promise<CheckAnswer> | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
 
   const editingDefault = Boolean(address?.isDefault);
@@ -293,21 +298,31 @@ export function AddressForm({
     };
   }, [pin, MapView, mapState]);
 
-  async function runCheck(point: Point, place: string, prefix?: string) {
+  function runCheck(point: Point, place: string, prefix?: string) {
+    const run: Promise<CheckAnswer> = checkDelivery(point, place, prefix).finally(() => {
+      if (checkInFlight.current === run) checkInFlight.current = null;
+    });
+    checkInFlight.current = run;
+    return run;
+  }
+
+  async function checkDelivery(point: Point, place: string, prefix?: string) {
     const request = ++checkRef.current;
     setDelivery({ kind: 'checking', check: request });
     const outcome = await callAction(() =>
       checkDeliveryAreaAction({ lat: point.lat, lng: point.lng, line1: place.slice(0, 200) }),
     );
-    if (request !== checkRef.current) return;
+    if (request !== checkRef.current) return 'stale';
     if (!outcome.ok) {
       setDelivery({ kind: 'failed' });
       announce(prefix ? `${prefix} ${CHECK_FAILED_TEXT}` : CHECK_FAILED_TEXT);
-      return;
+      return 'failed';
     }
     const text = deliveryText(outcome.data, place);
-    setDelivery({ kind: outcome.data.deliverable ? 'inside' : 'outside', text });
+    const kind = outcome.data.deliverable ? 'inside' : 'outside';
+    setDelivery({ kind, text });
     announce(prefix ? `${prefix} ${text}` : text);
+    return kind;
   }
 
   // Back from signing in after the session ended (S2.12): what was typed comes back, for the
@@ -413,13 +428,27 @@ export function AddressForm({
       focusThenAnnounce(ids.houseNumber);
       return;
     }
-    if (!deliverable) {
-      announce(delivery.kind === 'outside' ? delivery.text : NEEDS_CHECK);
-      return;
-    }
 
     busyRef.current = true;
     setBusy(true);
+    // A pin moved just before Save may still have its delivery check waiting or under way
+    // (S4.5): run it now and save on its answer, never on the answer for where the pin was.
+    pinCheck.flush();
+    const running = checkInFlight.current;
+    if (running) {
+      const answer = await running;
+      if (answer !== 'inside') {
+        // That check has announced its answer; a 'stale' one gave way to a newer pick.
+        busyRef.current = false;
+        setBusy(false);
+        return;
+      }
+    } else if (!deliverable) {
+      busyRef.current = false;
+      setBusy(false);
+      announce(delivery.kind === 'outside' ? delivery.text : NEEDS_CHECK);
+      return;
+    }
     setFailure(null);
     const payload = {
       kind: value.kind,

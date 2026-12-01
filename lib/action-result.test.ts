@@ -77,6 +77,10 @@ describe('fieldErrorsFrom', () => {
   });
 });
 
+/** An action that answers `{ data }` after `ms`, as Next's queue would hand it back. */
+const answerAfter = (ms: number, data: number) => () =>
+  new Promise<{ data: number }>((resolve) => setTimeout(() => resolve({ data }), ms));
+
 describe('callAction', () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -110,6 +114,45 @@ describe('callAction', () => {
 
   it('returns the data of a quick answer', async () => {
     expect(await callAction(async () => ({ data: 1 }))).toEqual({ ok: true, data: 1 });
+  });
+
+  it("counts an action's time from when the ones called before it have answered", async () => {
+    vi.useFakeTimers();
+    // Next sends a page's actions one at a time: a slow total, then a quick check behind it.
+    const total = callAction(answerAfter(12_000, 1), { timeoutMs: 15_000 });
+    const check = callAction(answerAfter(16_000, 2), { timeoutMs: 15_000 });
+    await vi.advanceTimersByTimeAsync(16_000);
+    expect(await total).toEqual({ ok: true, data: 1 });
+    // 16 s after it was called, but only 4 s of its own: not too long.
+    expect(await check).toEqual({ ok: true, data: 2 });
+  });
+
+  it('still gives up on an action that is slow on its own, once the line ahead has cleared', async () => {
+    vi.useFakeTimers();
+    const total = callAction(answerAfter(2_000, 1), { timeoutMs: 15_000 });
+    let checkOutcome: unknown;
+    const check = callAction(() => new Promise<never>(() => {}), { timeoutMs: 15_000 }).then(
+      (outcome) => (checkOutcome = outcome),
+    );
+    await vi.advanceTimersByTimeAsync(16_000);
+    expect(await total).toEqual({ ok: true, data: 1 });
+    expect(checkOutcome).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await check;
+    expect(checkOutcome).toEqual({
+      ok: false,
+      error: { code: 'TIMEOUT', message: TIMEOUT_MESSAGE },
+    });
+  });
+
+  it('lets the line move on when an action ahead is given up on', async () => {
+    vi.useFakeTimers();
+    const stuck = callAction(() => new Promise<never>(() => {}), { timeoutMs: 15_000 });
+    const next = callAction(() => new Promise<never>(() => {}), { timeoutMs: 15_000 });
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(await stuck).toMatchObject({ ok: false, error: { code: 'TIMEOUT' } });
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(await next).toMatchObject({ ok: false, error: { code: 'TIMEOUT' } });
   });
 });
 

@@ -45,6 +45,7 @@ import {
   orderTabTitle,
   stepLine,
 } from '@/lib/order-progress';
+import { oneAtATime } from '@/lib/one-at-a-time';
 import { tracksLive } from '@/lib/order-tracking';
 import { channels } from '@/lib/realtime/channels';
 import { useChannelEvent } from '@/lib/realtime/client';
@@ -199,12 +200,13 @@ export function OrderPage({ view: initial, payment }: OrderPageProps) {
   useEffect(() => {
     if (!confirming || confirmingSince === null) return undefined;
     let stopped = false;
-    const tick = async () => {
+    // One check out at a time: queued behind a slow one, each would time out and be dropped.
+    const tick = oneAtATime(async () => {
       const outcome = await callAction(() =>
         orderStatusAction({ orderId: latest.current.view.id, confirmed: true }),
       );
       if (!stopped && outcome.ok) settle(outcome.data);
-    };
+    });
     const poll = setInterval(() => {
       if (Date.now() - confirmingSince > POLL_FOR_MS) {
         clearInterval(poll);
@@ -264,12 +266,13 @@ export function OrderPage({ view: initial, payment }: OrderPageProps) {
   useEffect(() => {
     if (!refunding) return undefined;
     const started = Date.now();
+    const ask = oneAtATime(() => refetchRef.current());
     const timer = setInterval(() => {
       if (latest.current.view.payment.status === 'REFUNDED' || Date.now() - started > POLL_FOR_MS) {
         setRefunding(false);
         return;
       }
-      void refetchRef.current();
+      void ask();
     }, 3000);
     return () => clearInterval(timer);
   }, [refunding]);

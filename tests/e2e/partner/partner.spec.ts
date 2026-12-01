@@ -1,6 +1,5 @@
 import path from 'node:path';
 import type { BrowserContext, Page } from '@playwright/test';
-import { Client } from 'pg';
 import {
   expect,
   expectNoAxeViolations,
@@ -11,6 +10,7 @@ import {
   ROUTE,
   SAMPLE_PASSWORD,
   signInTo,
+  skipForSearchingOrders,
   test,
 } from './support';
 
@@ -208,45 +208,6 @@ test.afterEach(async () => {
   await unskip?.();
   unskip = null;
 });
-
-const withDatabase = async <T>(work: (client: Client) => Promise<T>) => {
-  const client = new Client({
-    connectionString: process.env.DATABASE_MIGRATOR_URL ?? process.env.DATABASE_URL,
-  });
-  await client.connect();
-  try {
-    return await work(client);
-  } finally {
-    await client.end();
-  }
-};
-
-/**
- * Adds the partner to every searching order's excluded couriers; the function it returns takes
- * him off those orders' lists again, and only those.
- */
-async function skipForSearchingOrders(email: string) {
-  const added = await withDatabase(async (client) => {
-    const result = await client.query<{ id: string; partner: string }>(
-      `UPDATE deliveries d SET excluded_partner_ids = array_append(d.excluded_partner_ids, p.id)
-         FROM delivery_partners p JOIN users u ON u.id = p.user_id
-        WHERE u.email = $1 AND d.status = 'SEARCHING' AND NOT (p.id = ANY (d.excluded_partner_ids))
-        RETURNING d.id::text AS id, p.id::text AS partner`,
-      [email],
-    );
-    return result.rows;
-  });
-  return async () => {
-    if (added.length === 0) return;
-    await withDatabase((client) =>
-      client.query(
-        `UPDATE deliveries SET excluded_partner_ids = array_remove(excluded_partner_ids, $2::uuid)
-          WHERE id = ANY ($1::uuid[])`,
-        [added.map((row) => row.id), added[0]!.partner],
-      ),
-    );
-  };
-}
 
 async function diegoGoesOnlineAndOffline(page: Page, context: BrowserContext) {
   await context.grantPermissions(['geolocation']);

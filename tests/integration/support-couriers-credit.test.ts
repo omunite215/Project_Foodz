@@ -21,6 +21,14 @@ const mocks = vi.hoisted(() => ({
   publish: vi.fn<(channel: string, event: string, data: unknown) => Promise<void>>(
     async () => undefined,
   ),
+  // SMTP is outside the database (CI's integration step has no mail server): emails are recorded.
+  sendEmail: vi.fn<(email: { to: string; subject: string; text: string }) => Promise<void>>(
+    async () => undefined,
+  ),
+}));
+vi.mock('@/server/notifications/email', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/server/notifications/email')>()),
+  sendEmail: mocks.sendEmail,
 }));
 vi.mock('next/headers', () => nextHeaders);
 vi.mock('next/headers.js', () => nextHeaders);
@@ -759,8 +767,10 @@ describe('the no-reply clock, deletion and retention (A74.4, U21, G4)', () => {
       where: { caseId: found.id, isQuestion: true },
     });
     const askedAt = question.createdAt.toISOString();
+    const emailsBefore = mocks.sendEmail.mock.calls.length;
     expect(await background.remindNoReply(found.id, askedAt)).toBe('remind');
     expect(await background.remindNoReply(found.id, askedAt)).toBe('none');
+    expect(mocks.sendEmail.mock.calls.length - emailsBefore).toBe(1);
     expect(await background.closeNoReply(found.id, askedAt)).toBe('closed');
     expect((await migrator.supportCase.findUniqueOrThrow({ where: { id: found.id } })).status).toBe(
       'CLOSED_NO_REPLY',

@@ -99,21 +99,40 @@ const offline = (): ActionOutcome<never> => ({
 });
 
 /**
+ * Settles once every action called so far has answered or been given up on. Next sends a page's
+ * Server Actions one at a time, in the order they were called, so an action waits for the ones
+ * ahead of it before its own request even starts.
+ */
+let lineAhead: Promise<unknown> = Promise.resolve();
+
+/**
  * Calls an action with the browser's own failure cases handled: offline at the press, a request
- * that fails on the network, and one that takes longer than 15 seconds. A late answer after the
- * time-out is ignored.
+ * that fails on the network, and one that takes longer than 15 seconds. The 15 seconds start once
+ * the actions called before it are done, so a quick check queued behind a slow total isn't given
+ * up on for the total's time. A late answer after the time-out is ignored.
  */
 export async function callAction<T>(
   run: () => Promise<RawResult<T> | undefined>,
   { timeoutMs = ACTION_TIMEOUT_MS }: { timeoutMs?: number } = {},
 ): Promise<ActionOutcome<T>> {
   if (isOffline()) return offline();
+  const ahead = lineAhead;
+  let leaveLine: (() => void) | undefined;
+  const myTurnEnds = new Promise<void>((resolve) => {
+    leaveLine = resolve;
+  });
+  lineAhead = Promise.all([ahead, myTurnEnds]);
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let finished = false;
   const timeout = new Promise<ActionOutcome<T>>((resolve) => {
-    timer = setTimeout(
-      () => resolve({ ok: false, error: { code: 'TIMEOUT', message: TIMEOUT_MESSAGE } }),
-      timeoutMs,
-    );
+    void (async () => {
+      await ahead;
+      if (finished) return;
+      timer = setTimeout(
+        () => resolve({ ok: false, error: { code: 'TIMEOUT', message: TIMEOUT_MESSAGE } }),
+        timeoutMs,
+      );
+    })();
   });
   try {
     return await Promise.race([run().then((result) => readActionResult(result)), timeout]);
@@ -122,7 +141,9 @@ export async function callAction<T>(
     if (error instanceof TypeError) return offline();
     return { ok: false, error: { code: 'INTERNAL', message: INTERNAL_MESSAGE } };
   } finally {
+    finished = true;
     clearTimeout(timer);
+    leaveLine?.();
   }
 }
 

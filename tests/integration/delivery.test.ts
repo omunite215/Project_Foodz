@@ -152,10 +152,12 @@ describe('the search (W2, W3, W4)', () => {
     const deliveryId = await openSearchFor(order.id);
 
     const offered: (string | undefined)[] = [];
+    const offerIds: string[] = [];
     for (let turn = 0; turn < 5; turn += 1) {
       const result = await dispatch.searchTurn(deliveryId);
       expect(result.kind).toBe('offered');
       if (result.kind !== 'offered') break;
+      offerIds.push(result.offerId);
       const offer = await offerOf(result.offerId);
       offered.push(await partnerNamed(offer.partnerId));
       expect(await timeOut(result.offerId)).toMatchObject({ outcome: 'expired' });
@@ -167,10 +169,9 @@ describe('the search (W2, W3, W4)', () => {
       'Omar Haddad',
       'Lena Fischer',
     ]);
-    const first = await migrator.deliveryOffer.findFirstOrThrow({
-      where: { deliveryId },
-      orderBy: { createdAt: 'asc' },
-    });
+    // The first turn's own offer, by its id: under load two offers' clock times can tie or
+    // cross, so the earliest created_at isn't always the first turn's.
+    const first = await migrator.deliveryOffer.findUniqueOrThrow({ where: { id: offerIds[0] } });
     // U12: the delivery fee before any discount plus the whole tip, frozen on the offer.
     expect(first).toMatchObject({ payCents: 764, tipCents: 500, reachKm: 2, kind: 'auto' });
     expect(sentEvents('delivery.offer.created')).toHaveLength(5);
