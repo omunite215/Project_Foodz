@@ -1,9 +1,11 @@
 import { execSync } from 'node:child_process';
-import { liveRegion } from '../account/support';
+import type { Locator, Page } from '@playwright/test';
+import { liveRegion, open } from '../account/support';
 import { STAFF } from '../admin/support';
 import { expectAccessibleBothThemes } from '../support/support';
 import {
   expect,
+  isWide,
   itemFor,
   signInAdmin,
   signInStaff,
@@ -14,8 +16,10 @@ import {
 /*
  * F12's quick actions and saves (design 3, 2.12, 6.4, 6.5), on seed:promotions fixtures only
  * (reseeded first): Taylor pauses a live campaign from the list and undoes it inside the 10
- * seconds; Taylor saves a new draft and deletes it; Daniel switches a code off and undoes it;
- * Daniel creates a coupon through the review and deletes it. At 1440, then at 375.
+ * seconds; Taylor saves a new draft and deletes it; Taylor's markup-shaped words stay text in the
+ * preview, on Home, in the list and in History, and end the campaign after; Daniel switches a
+ * code off and undoes it; Daniel creates a coupon through the review and deletes it. At 1440,
+ * then at 375.
  */
 
 // One at a time, from the fixtures as seeded: each width starts from the same campaigns and codes.
@@ -64,6 +68,112 @@ test('Taylor saves a new Home draft, then deletes it', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Delete draft' }).click();
   await expect(page).toHaveURL(/\/admin\/campaigns\?tab=drafts$/);
   await expect(liveRegion(page)).toContainText(`${title} is deleted.`);
+});
+
+/** Every picture's alt text in `scope`, as the browser holds it. */
+const altsIn = (scope: Locator) =>
+  scope.locator('img').evaluateAll((images) => images.map((i) => i.getAttribute('alt')));
+
+/** None of the payloads below became an element: no picture from `src=x`, no handler. */
+async function expectNoInjectedMarkup(page: Page) {
+  await expect(page.locator('img[src="x"], img[onerror], svg[onload]')).toHaveCount(0);
+}
+
+test('Taylor’s campaign words stay words: preview, Home, list and history (A105.4)', async ({
+  page,
+}, testInfo) => {
+  const run = Date.now() % 100000;
+  const title = `<img src=x onerror=alert(1)> ${run}`;
+  const firstSubtitle = '<img src=x onerror=alert(2)>';
+  const subtitle = '<script>alert(3)</script><img src=x onerror=alert(4)>';
+  const words = '<svg onload=alert(5)>';
+  const alt = '"><img src=x onerror=alert(6)>';
+  // Any alert, confirm or prompt is a payload that ran.
+  const dialogs: string[] = [];
+  page.on('dialog', (dialog) => {
+    if (dialog.type() === 'beforeunload') return void dialog.accept();
+    dialogs.push(`${dialog.type()}: ${dialog.message()}`);
+    return void dialog.dismiss();
+  });
+
+  await signInStaff(page, STAFF.editor, '/admin/campaigns/new');
+  await page.getByText('Home carousel', { exact: true }).click();
+  await page.getByLabel('Title', { exact: true }).fill(title);
+  await page.getByLabel('Subtitle (optional)').fill(firstSubtitle);
+  await page.getByRole('button', { name: 'Use an https address instead' }).click();
+  await page.getByLabel('Picture address').fill('/Blog/blog1.png');
+  await page.getByLabel('Picture address').blur();
+  await page.getByLabel('Describe the picture').check();
+  await page.getByLabel('Description', { exact: true }).fill(alt);
+  await page.getByLabel('Add a button').check();
+  await page.getByLabel('Button words').fill(words);
+
+  // The preview draws the storefront's own parts: the words are text, the alt an attribute.
+  if (!isWide(testInfo)) await page.getByRole('tab', { name: 'Preview' }).click();
+  const preview = page.getByRole('complementary', { name: 'Preview' });
+  await expect(preview.getByText(title, { exact: true }).first()).toBeVisible();
+  await expect(preview.getByText(firstSubtitle, { exact: true }).first()).toBeVisible();
+  await expect(preview.getByText(words, { exact: true }).first()).toBeVisible();
+  expect(await altsIn(preview)).toContain(alt);
+  await expectNoInjectedMarkup(page);
+  if (!isWide(testInfo)) await page.getByRole('tab', { name: 'Edit' }).click();
+
+  // A draft first, so History has an earlier version to compare.
+  await page.getByRole('button', { name: 'Save draft' }).click();
+  await expect(page).toHaveURL(/\/admin\/campaigns\/[0-9a-f-]{36}$/);
+  await expect(liveRegion(page)).toContainText('Saved as a draft.');
+  const address = new URL(page.url()).pathname;
+  await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+
+  let live = false;
+  try {
+    await page.getByLabel('Subtitle (optional)').fill(subtitle);
+    await page.getByLabel('Now', { exact: true }).check();
+    // A week on, at noon in Boston (the presets count from a start date, and Now has none).
+    const weekOn = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(
+      new Date(Date.now() + 7 * 86_400_000),
+    );
+    await page.getByLabel('End date (Boston time)').fill(weekOn);
+    await page.getByLabel('End time (Boston time)').fill('12:00');
+    live = true;
+    await page.getByRole('button', { name: 'Save and go live now' }).click();
+    await expect(liveRegion(page)).toContainText(`${title} is live.`);
+
+    // On Home, where every visitor reads it.
+    await open(page, '/');
+    const home = page.locator('main');
+    await expect(home.locator('h2, h3').filter({ hasText: title }).first()).toHaveText(title);
+    await expect(home.getByText(subtitle, { exact: true }).first()).toBeAttached();
+    await expect(home.locator('a').filter({ hasText: words }).first()).toHaveText(words);
+    expect(await altsIn(home)).toContain(alt);
+    await expectNoInjectedMarkup(page);
+
+    // In the list, by the run's number.
+    await open(page, `/admin/campaigns?q=${run}`);
+    await expect(itemFor(page, testInfo, title)).toBeVisible();
+    await expectNoInjectedMarkup(page);
+
+    // In History: the draft's words against now's, side by side.
+    await open(page, `${address}?view=history`);
+    await page.getByRole('button', { name: 'Compare with now' }).first().click();
+    const compared = page.locator('dl');
+    await expect(compared.getByText(firstSubtitle)).toBeVisible();
+    await expect(compared.getByText(subtitle)).toBeVisible();
+    await expectNoInjectedMarkup(page);
+  } finally {
+    // Off the site again, whatever happened above.
+    if (live) await open(page, address);
+    const end = page.getByRole('button', { name: 'End now' }).first();
+    if (live && (await end.count()) > 0) {
+      await end.click();
+      await page
+        .getByRole('dialog', { name: `End ${title} now?` })
+        .getByRole('button', { name: 'End now' })
+        .click();
+      await expect(liveRegion(page)).toContainText(`${title} has ended.`);
+    }
+  }
+  expect(dialogs).toEqual([]);
 });
 
 test('Daniel switches LASTONE off, reads what happens, and undoes it', async ({
