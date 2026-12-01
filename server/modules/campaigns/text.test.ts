@@ -222,6 +222,20 @@ describe('problems, refusals and notices', () => {
         href: '/menu?cuisine=italian',
       }),
     ).toBe("/menu?cuisine=italian isn't a tab on the menu. Choose Korean, Thai or Vietnamese.");
+    expect(
+      problemWords('CAMPAIGN_LINK_NOT_SITE_PATH', 'button', {
+        placement: 'HOME_CAROUSEL',
+        href: '/api/auth/sign-out',
+      }),
+    ).toBe(
+      "/api/auth/sign-out isn't a page customers can open. Link to a page on the site, like /menu or /blog.",
+    );
+    expect(
+      problemWords('CAMPAIGN_LINK_NOT_SITE_PATH', 'button', {
+        placement: 'HOME_CAROUSEL',
+        href: 'https://evil.example',
+      }),
+    ).toBe('Links must be a page on this site, starting with /. For example /menu?cuisine=thai.');
     expect(problemWords('COUPON_NOT_PUBLIC', 'code', { placement: 'HOME_CAROUSEL' })).toBe(
       "That code can't be used on a campaign. Choose a public code.",
     );

@@ -1,6 +1,11 @@
 import { plural } from '@/lib/format';
 import { clockChangesBetween, hoursBetween } from '@/lib/store-time';
-import { PICTURE_LINK_WORDS, SITE_LINK_WORDS, dishNotFoundWords } from '@/lib/site-links';
+import {
+  PICTURE_LINK_WORDS,
+  SITE_LINK_WORDS,
+  dishNotFoundWords,
+  parseSiteLink,
+} from '@/lib/site-links';
 import {
   clockZoneWords,
   dateTimeWords,
@@ -394,10 +399,14 @@ export function problemWords(
 ): string {
   const placement = PLACEMENT_WORDS[facts.placement].name.toLowerCase();
   switch (code) {
-    case 'CAMPAIGN_LINK_NOT_SITE_PATH':
-      return facts.href?.startsWith('/menu?')
-        ? SITE_LINK_WORDS['unknown-cuisine'](facts.href)
-        : SITE_LINK_WORDS['not-site-path'](facts.href ?? '');
+    case 'CAMPAIGN_LINK_NOT_SITE_PATH': {
+      const href = facts.href ?? '';
+      if (href.startsWith('/menu?')) return SITE_LINK_WORDS['unknown-cuisine'](href);
+      const parsed = parseSiteLink(href);
+      return !parsed.ok && parsed.problem === 'not-storefront'
+        ? SITE_LINK_WORDS['not-storefront'](href)
+        : SITE_LINK_WORDS['not-site-path'](href);
+    }
     case 'DISH_SLUG_INVALID':
       return SITE_LINK_WORDS['dish-slug-invalid'](facts.href ?? '');
     case 'DISH_NOT_FOUND':

@@ -42,6 +42,58 @@ describe('parseSiteLink', () => {
     expect(parseSiteLink(raw)).toEqual({ ok: false, problem: 'not-site-path' });
   });
 
+  it.each([
+    '/api',
+    '/api/health',
+    '/api/auth/sign-out',
+    '/api?x=1',
+    '/API/health',
+    '/admin',
+    '/admin/',
+    '/admin/campaigns',
+    '/Admin/users?tab=staff',
+    '/admin#top',
+    '/partner',
+    '/partner/earnings',
+    '/_next/static/chunks/main.js',
+    '/__nextjs_original-stack-frame',
+    '/.well-known/security.txt',
+  ])('refuses %j as a button: it is not a storefront page', (raw) => {
+    expect(parseSiteLink(raw)).toEqual({ ok: false, problem: 'not-storefront' });
+  });
+
+  it.each([
+    '/blog/../api/health',
+    '/blog/../admin',
+    '/blog/./x',
+    '/..',
+    '/menu/..',
+    '/blog\\..\\api\\health',
+    '/blog\\x',
+    '/%61pi/health',
+    '/blog/%2e%2e/admin',
+    '/blog%2F..%2Fapi',
+  ])('refuses %j, a path a browser would read as another one', (raw) => {
+    expect(parseSiteLink(raw)).toEqual({ ok: false, problem: 'not-site-path' });
+  });
+
+  it.each([
+    '/',
+    '/apis',
+    '/admin-tips',
+    '/partners',
+    '/blog/api',
+    '/blog/admin-day',
+    '/blog/how-we-make-kimchi?ref=/api/admin#/admin',
+    '/deliver',
+    '/sign-up',
+    '/account/orders',
+    '/menu?cuisine=korean',
+    '/abuot',
+  ])('keeps %j, a path on the storefront', (raw) => {
+    expect(parseSiteLink(raw).ok).toBe(true);
+  });
+
   it('refuses a dish address that is not a canonical slug, never lowercasing it', () => {
     expect(parseSiteLink('/menu/Pad-Thai')).toEqual({ ok: false, problem: 'dish-slug-invalid' });
     expect(parseSiteLink('/menu/pad--thai')).toEqual({ ok: false, problem: 'dish-slug-invalid' });
@@ -79,6 +131,9 @@ describe('parseSiteLink', () => {
       "/menu?cuisine=italian isn't a tab on the menu. Choose Korean, Thai or Vietnamese.",
     );
     expect(SITE_LINK_WORDS['too-long']('x')).toBe('Keep the link to 200 characters.');
+    expect(SITE_LINK_WORDS['not-storefront']('/admin/users')).toBe(
+      "/admin/users isn't a page customers can open. Link to a page on the site, like /menu or /blog.",
+    );
   });
 });
 

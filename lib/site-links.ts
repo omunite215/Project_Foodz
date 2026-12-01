@@ -19,6 +19,7 @@ export type SiteLink =
 
 export type SiteLinkProblem =
   | 'not-site-path'
+  | 'not-storefront'
   | 'too-long'
   | 'dish-slug-invalid'
   | 'unknown-cuisine';
@@ -30,13 +31,21 @@ const DISH_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const DISH_SLUG_MAX = 100;
 // Any whitespace (Unicode spaces included), control or invisible format character anywhere.
 const HIDDEN_OR_SPACE = /[\s\p{Cc}\p{Cf}\p{Zs}]/u;
+// The parts of the site that aren't the storefront: staff, partners, the API and anything the
+// framework or the server keeps under `_` or `.`. A button sends every visitor there, signed in.
+const NOT_STOREFRONT = /^\/(?:(?:api|admin|partner)(?:\/|$)|[_.])/i;
+// A `.` or `..` segment, which the browser resolves away before it asks for the page.
+const DOT_SEGMENT = /\/\.{1,2}(?:\/|$)/;
 const CUISINES: Record<string, SiteCuisine> = {
   korean: 'KOREAN',
   thai: 'THAI',
   vietnamese: 'VIETNAMESE',
 };
 
-/** A path on this site, exactly one leading `/`, read as the menu, a menu tab, a dish or a page. */
+/**
+ * A path on the storefront, exactly one leading `/`, read as the menu, a menu tab, a dish or a
+ * page. Staff, partner, API and framework paths are refused (`not-storefront`).
+ */
 export function parseSiteLink(
   raw: string,
 ): { ok: true; href: string; link: SiteLink } | { ok: false; problem: SiteLinkProblem } {
@@ -52,6 +61,13 @@ export function parseSiteLink(
   const queryAt = beforeHash.indexOf('?');
   const path = queryAt === -1 ? beforeHash : beforeHash.slice(0, queryAt);
   const query = queryAt === -1 ? null : beforeHash.slice(queryAt + 1);
+
+  // A path the browser would read as another one (`/blog/../admin`, `/blog\..\api`, `/%61pi`)
+  // is refused before the storefront check, so the check reads the path that would be asked for.
+  if (DOT_SEGMENT.test(path) || path.includes('\\') || path.includes('%')) {
+    return { ok: false, problem: 'not-site-path' };
+  }
+  if (NOT_STOREFRONT.test(path)) return { ok: false, problem: 'not-storefront' };
 
   if (path === '/menu') {
     if (query === null || query === '') return { ok: true, href, link: { kind: 'menu' } };
@@ -116,6 +132,8 @@ export function parsePictureLink(
 export const SITE_LINK_WORDS: Record<SiteLinkProblem, (href: string) => string> = {
   'not-site-path': () =>
     'Links must be a page on this site, starting with /. For example /menu?cuisine=thai.',
+  'not-storefront': (href) =>
+    `${href} isn't a page customers can open. Link to a page on the site, like /menu or /blog.`,
   'too-long': () => `Keep the link to ${SITE_LINK_MAX} characters.`,
   'dish-slug-invalid': () =>
     'Dish addresses use lowercase letters, numbers and hyphens, like /menu/pad-thai.',
