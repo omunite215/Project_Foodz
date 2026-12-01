@@ -166,6 +166,16 @@ export const OnTheSiteNowCards: Story = {
     </div>
   ),
 };
+export const OnTheSiteNowPhone: Story = { ...OnTheSiteNowCards, globals: at('phone') };
+
+/** The cards' first read failed: the words say so, with "Try again". */
+export const OnTheSiteNowFailed: Story = {
+  render: () => (
+    <div className="bg-neutral-8 p-6">
+      <OnTheSiteNow data={null} failed loading={false} onRetry={() => undefined} />
+    </div>
+  ),
+};
 
 /** The graph (lg and up) and the list under it. */
 export const TimelineView: Story = {
@@ -181,6 +191,7 @@ export const TimelineView: Story = {
   ),
 };
 export const TimelinePhone: Story = { ...TimelineView, globals: at('phone') };
+export const TimelineLaptop: Story = { ...TimelineView, globals: at('laptop') };
 
 /** The bar's preview: the storefront's own part, inert, at phone width. */
 export const BarPreview: Story = {
