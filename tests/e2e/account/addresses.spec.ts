@@ -204,6 +204,36 @@ test.describe('Address book (S4)', () => {
     expect(problems).toEqual([]);
   });
 
+  test("Save pressed right after a pin move waits for the moved pin's own check (S4.5)", async ({
+    page,
+  }) => {
+    await signUp(page);
+    await open(page, '/account/addresses/new');
+    await pickAddress(page, '1 Faneuil Hall Square Boston', /Boston/);
+    await expect(result(page)).toHaveText(INSIDE, { timeout: 20_000 });
+    await expect(page.getByRole('application', { name: /^Map of / })).toBeVisible({
+      timeout: 20_000,
+    });
+
+    // The Server Actions this page sends from here on, in order: the pin's check says "this
+    // spot", the save carries the courier's instructions.
+    const sent: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() !== 'POST' || !request.headers()['next-action']) return;
+      const body = request.postData() ?? '';
+      sent.push(body.includes('this spot') ? 'check' : body.includes('Ring twice') ? 'save' : '?');
+    });
+    await page.getByLabel('Instructions for the courier (optional)').fill('Ring twice');
+    // Save well inside the pin's 600 ms wait before its check, as a quick tap would.
+    await page.getByRole('button', { name: 'Move pin right' }).click();
+    await page.getByRole('button', { name: 'Save address' }).click();
+
+    await expect(page).toHaveURL(/\/account\/addresses$/, { timeout: 20_000 });
+    await expect(page.getByRole('main').getByText('Address saved')).toBeVisible();
+    // The save waited for the moved pin's check instead of going out on the old answer.
+    expect(sent.filter((kind) => kind !== '?')).toEqual(['check', 'save']);
+  });
+
   test('when the map cannot load, the form still works with the address as found (S4.5)', async ({
     page,
   }) => {
