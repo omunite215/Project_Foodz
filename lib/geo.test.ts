@@ -192,6 +192,23 @@ describe('photonSearchUrl', () => {
     expect(-104.8).toBeLessThan(west!);
   });
 
+  it('goes to the recorded stand-in only when the test switch holds a local URL', () => {
+    const local = photonSearchUrl('main st', store, {
+      PHOTON_TEST_URL: 'http://127.0.0.1:3480/api/',
+    });
+    expect(local.origin).toBe('http://127.0.0.1:3480');
+    expect(local.searchParams.get('q')).toBe('main st');
+    const elsewhere = photonSearchUrl('main st', store, {
+      PHOTON_TEST_URL: 'http://photon.example/api/',
+    });
+    expect(elsewhere.origin).toBe('https://photon.komoot.io');
+    const production = photonSearchUrl('main st', store, {
+      PHOTON_TEST_URL: 'http://127.0.0.1:3480/api/',
+      FOODZ_DEPLOYMENT: 'production',
+    });
+    expect(production.origin).toBe('https://photon.komoot.io');
+  });
+
   it('refuses coordinates that are not real numbers', () => {
     expect(() => photonSearchUrl('x', { lat: Number.NaN, lng: 0 })).toThrow(/expected number/i);
     expect(() => photonSearchUrl('x', { lat: 91, lng: 0 })).toThrow(/too big/i);

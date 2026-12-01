@@ -16,8 +16,9 @@ import {
 } from './support';
 
 /*
- * The address search goes to the real Photon service through the app's Server Action, so the
- * queries are well-known places around the kitchen (88 Harbor Street, Boston; 8 km radius).
+ * The address search goes through the app's Server Action to the recorded Photon stand-in
+ * (tests/e2e/photon-stub.mjs), so the queries are its well-known places around the kitchen
+ * (88 Harbor Street, Boston; 8 km radius).
  */
 
 // A number and its unit never part at a line break (a no-break space joins them).

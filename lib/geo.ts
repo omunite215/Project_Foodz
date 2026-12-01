@@ -1,5 +1,6 @@
 import 'server-only';
 import { z } from 'zod';
+import { photonTestUrl } from '@/server/photon-test-url';
 import { distanceMeters } from './map-geometry';
 
 /*
@@ -10,6 +11,8 @@ import { distanceMeters } from './map-geometry';
  */
 
 export const PHOTON_URL = 'https://photon.komoot.io/api/';
+
+type Env = Record<string, string | undefined>;
 
 const SEARCH_TIMEOUT_MS = 4000;
 const USER_AGENT = 'foodz-address-search/1.0';
@@ -216,9 +219,9 @@ function boundingBox({ lat, lng }: LatLng, km: number) {
 }
 
 /** The search URL: fixed host, query and numeric bias only. */
-export function photonSearchUrl(query: string, near: LatLng) {
+export function photonSearchUrl(query: string, near: LatLng, env: Env = process.env) {
   const { lat, lng } = latLngSchema.parse(near);
-  const url = new URL(PHOTON_URL);
+  const url = new URL(photonTestUrl(env) ?? PHOTON_URL);
   url.searchParams.set('q', query);
   url.searchParams.set('lang', 'en');
   url.searchParams.set('limit', '15');
