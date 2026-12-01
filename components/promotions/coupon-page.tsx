@@ -331,9 +331,10 @@ function Editor({
   const conflictRef = useRef<HTMLDivElement>(null);
   const isNew = current === null;
   const canWrite = !shell.readOnly && (isNew || current.actions.save);
-  const initialValues = current
-    ? couponValuesFrom(current.terms, 'existing')
-    : (copied?.values ?? EMPTY_COUPON);
+  // The values the form opened with; later answers are applied on purpose (save, discard).
+  const [initialValues] = useState<CouponFormValues>(() =>
+    current ? couponValuesFrom(current.terms, 'existing') : (copied?.values ?? EMPTY_COUPON),
+  );
   const [saved, setSaved] = useState<CouponFormValues>(initialValues);
   const form = useForm({ defaultValues: initialValues });
   const values = useStore(form.store, (state) => state.values);
@@ -449,7 +450,7 @@ function Editor({
     key.current = newKey();
     const answer = outcome.data.coupon;
     const next = couponValuesFrom(answer.terms, 'existing');
-    form.reset(next, { keepDefaultValues: false });
+    form.reset(next, { keepDefaultValues: true });
     setSaved(next);
     setFields({});
     setConflict(null);
@@ -566,7 +567,7 @@ function Editor({
                     const fresh = await refetch?.();
                     if (!fresh?.data) return;
                     const next = couponValuesFrom(fresh.data.terms, 'existing');
-                    form.reset(next, { keepDefaultValues: false });
+                    form.reset(next, { keepDefaultValues: true });
                     setSaved(next);
                     setConflict(null);
                   })();

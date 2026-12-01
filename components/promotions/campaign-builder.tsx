@@ -356,18 +356,16 @@ function Builder({
 
   const [campaignId, setCampaignId] = useState(current?.id ?? null);
   const [version, setVersion] = useState(current?.version ?? null);
-  const initialValues = useMemo(
-    () => (current ? valuesFrom(current, dishes) : EMPTY_VALUES),
-    // The form starts from what was read; later answers are applied on purpose (save, discard).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
+  // The values the form opened with; later answers are applied on purpose (save, discard).
+  const [initialValues] = useState<BuilderValues>(() =>
+    current ? valuesFrom(current, dishes) : EMPTY_VALUES,
   );
   const [saved, setSaved] = useState<BuilderValues>(initialValues);
   const form = useForm({ defaultValues: initialValues });
   const values = useStore(form.store, (state) => state.values);
   const set = (patch: Partial<BuilderValues>) =>
     form.reset({ ...form.state.values, ...patch }, { keepDefaultValues: true });
-  const replaceValues = (next: BuilderValues) => form.reset(next, { keepDefaultValues: false });
+  const replaceValues = (next: BuilderValues) => form.reset(next, { keepDefaultValues: true });
 
   const [problems, setProblems] = useState<FormProblems | null>(null);
   const [formAlert, setFormAlert] = useState<string | null>(null);
