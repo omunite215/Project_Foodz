@@ -5,7 +5,8 @@ import { notFound } from '@/server/errors';
 import { logger } from '@/server/logger';
 import { dateTimeWords } from '@/server/modules/promotions/words';
 import { FLAG_WORDS } from '@/server/modules/users/text';
-import { isPublic, requireCouponRead, zoneAt } from './directory';
+import { requireCouponRead, zoneAt } from './access';
+import { isPublic } from './directory';
 import * as repo from './repo';
 import { figuresOf, useStatusOf } from './rules';
 import {

@@ -2,7 +2,7 @@ import 'server-only';
 import { formatPrice } from '@/lib/format';
 import type { UserActor } from '@/server/auth/session';
 import { runAs } from '@/server/db/context';
-import { requireCouponRead, zoneAt } from './directory';
+import { requireCouponRead, zoneAt } from './access';
 import * as repo from './repo';
 import { type StoreCreditPage, storeCreditListInput } from './schema';
 import { CREDIT_DEMO_WORDS, creditStatusWords, creditSummaryWords, last4Words } from './text';

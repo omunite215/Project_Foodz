@@ -3,13 +3,14 @@ import { formatPrice } from '@/lib/format';
 import { can } from '@/server/auth/roles';
 import type { UserActor } from '@/server/auth/session';
 import { type DbContext, runAs } from '@/server/db/context';
-import { AppError, notFound } from '@/server/errors';
+import { notFound } from '@/server/errors';
 import { normalizeCode } from '@/server/modules/cart/schema';
 import { promoMessage } from '@/server/modules/cart/promo-text';
-import { getStoreStatus } from '@/server/modules/menu/service';
 import { dayWords, maskName } from '@/server/modules/promotions/words';
 import { stepUpFreshUntilFor } from '@/server/modules/staff/service';
 import { PLACEMENT_WORDS } from '@/server/modules/campaigns/text';
+import { requireCouponRead, zoneAt } from './access';
+import { getStoreCredit } from './credits';
 import * as repo from './repo';
 import {
   type CouponTerms,
@@ -82,17 +83,6 @@ export const couponViewerOf = (actor: UserActor): CouponViewer => ({
   isDemo: actor.isDemo,
   canWrite: !actor.isDemo && can(actor.role, { coupon: ['update'] }),
 });
-
-export function requireCouponRead(
-  actor: UserActor,
-  permission: 'read' | 'read-uses' | 'pick' = 'read',
-) {
-  if (!can(actor.role, { coupon: [permission] })) {
-    throw new AppError('FORBIDDEN', 'You do not have access to this.', 403);
-  }
-}
-
-export const zoneAt = async (now: Date) => (await getStoreStatus(now)).timeZone;
 
 const isPublic = (row: { isStoreCredit: boolean; ownerUserId: string | null }) =>
   !row.isStoreCredit && row.ownerUserId === null;
@@ -245,7 +235,6 @@ export async function getCouponsPage(
   const zone = await zoneAt(now);
   const pageSize = 50;
   if (query.tab === 'credit') {
-    const { getStoreCredit } = await import('./credits');
     const credit = await getStoreCredit(actor, { q: query.q, page: query.page }, now);
     const counts = await runAs(actor, (ctx) => repo.countByStatus(ctx));
     return {
