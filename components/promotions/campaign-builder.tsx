@@ -26,7 +26,16 @@ import {
 import type { Route } from 'next';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { gsap } from 'gsap';
+import {
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { saveCampaignAction } from '@/server/modules/campaigns/actions';
 import {
   CAMPAIGN_LIMITS,
@@ -87,6 +96,7 @@ import { previousRoute } from '@/lib/route-memory';
 import { markSessionEnded, useSessionEnded } from '@/lib/session-ended';
 import { parseSiteLink, SITE_LINK_WORDS } from '@/lib/site-links';
 import { addStoreDays, closingTimeOn, resolveStoreTime, toStoreWall } from '@/lib/store-time';
+import { Flip, flipFrom, prefersReducedMotion, useMotion } from '@/lib/motion';
 import { useMediaQuery } from '@/lib/use-media-query';
 import { useOnline } from '@/lib/use-online';
 import { cn } from '@/lib/utils';
@@ -468,6 +478,65 @@ function Builder({
   }, [notesInput]);
   const notes = useCampaignNotes(debouncedNotes, !ended && !readOnly && view === 'campaign');
   const noteData = notes.data ?? null;
+
+  // The chosen placement's sections (design, Motion): the layout opens at once and each section
+  // settles in over 200 ms; under reduced motion they simply appear. A form that opened with its
+  // placement draws as it is.
+  const openedPlacement = useRef(values.placement);
+  useMotion(
+    (motion) => {
+      const formElement = formRef.current;
+      if (!formElement || motion.reduced || !values.placement) return;
+      if (values.placement === openedPlacement.current) return;
+      const parts = [...formElement.querySelectorAll(':scope > section')].filter(
+        (part) => part.getAttribute('aria-labelledby') !== `${id}-where`,
+      );
+      motion.fromTo(
+        parts,
+        { y: 4, opacity: 0 },
+        { y: 0, opacity: 1, duration: 0.2, ease: 'power2.out', clearProps: 'transform,opacity' },
+      );
+    },
+    { scope: formRef, dependencies: [values.placement] },
+  );
+
+  // The restore note opens as the compare panel does: 150 ms; under reduced motion it appears.
+  useMotion(
+    (motion) => {
+      const note = restoreRef.current;
+      if (!note || !restoreNote || motion.reduced) return;
+      motion.from(note, { y: 4, opacity: 0, duration: 0.15, ease: 'power2.out' });
+    },
+    { scope: restoreRef, dependencies: [restoreNote] },
+  );
+
+  // A move in the order list (design, Motion): the two rows trade places in 200 ms; under reduced
+  // motion they swap at once and the moved row gets a 600 ms wash so the eye can find it.
+  const orderListRef = useRef<HTMLOListElement>(null);
+  const orderMove = useRef<{ state: Flip.FlipState | null; moved: string } | null>(null);
+  useLayoutEffect(() => {
+    const moved = orderMove.current;
+    const list = orderListRef.current;
+    orderMove.current = null;
+    if (!moved || !list) return;
+    if (moved.state) {
+      flipFrom(moved.state, { duration: 0.2, absolute: false });
+      return;
+    }
+    const row = list.querySelector(`[data-flip-id="${moved.moved}"]`);
+    if (row) {
+      gsap.fromTo(
+        row,
+        { backgroundColor: 'var(--color-neutral-7)' },
+        {
+          backgroundColor: 'rgba(255,255,255,0)',
+          duration: 0.6,
+          ease: 'power1.out',
+          clearProps: 'backgroundColor',
+        },
+      );
+    }
+  }, [values.order]);
 
   const startsAt =
     values.startKind === 'keep'
@@ -1433,7 +1502,7 @@ function Builder({
         title={ORDER_TITLES[values.placement]}
         lead={noteData.order.leadWords}
       >
-        <ol className="space-y-2">
+        <ol ref={orderListRef} className="space-y-2">
           {orderIds.map((itemId, index) => {
             const item = orderItems.find(
               (entry) => entry.id === itemId || (itemId === NEW_ID && entry.isThis),
@@ -1445,12 +1514,18 @@ function Builder({
               const to = index + by;
               if (to < 0 || to >= next.length) return;
               [next[index], next[to]] = [next[to] ?? '', next[index] ?? ''];
+              const rows = orderListRef.current?.querySelectorAll('[data-flip-id]');
+              orderMove.current = {
+                state: rows && !prefersReducedMotion() ? Flip.getState(rows) : null,
+                moved: itemId,
+              };
               set({ order: next });
               announce(movedWords(item.title || 'This campaign', to + 1, next.length));
             };
             return (
               <li
                 key={item.id || NEW_ID}
+                data-flip-id={itemId}
                 className={cn(
                   'flex items-center gap-3 rounded-xl p-3',
                   isThis ? 'border-2 border-brand-strong' : 'border border-neutral-6',

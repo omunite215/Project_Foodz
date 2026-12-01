@@ -20,12 +20,14 @@ import { useStaffShell } from '@/components/admin/staff-shell-context';
 import { ActionDialog } from '@/components/board/dialogs/action-dialog';
 import { OutcomeBox } from '@/components/board/dialogs/dialog-fields';
 import { FormAlert } from '@/components/forms/form-alert';
+import { useSlowPending } from '@/components/forms/submit-button';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { type ActionFailure, callAction } from '@/lib/action-result';
 import { campaignHref, CAMPAIGNS_PATH, COUPONS_PATH } from '@/lib/admin/promotions-url';
 import { isSitePath } from '@/lib/navigation';
 import { announce } from '@/lib/announce';
+import { useMotion } from '@/lib/motion';
 import { promotionKeys } from './queries';
 import { toLocalMs, useUndoOpen } from './server-time';
 
@@ -395,7 +397,24 @@ export function UndoStrip({
   const open = useUndoOpen(undo?.until);
   const ref = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
+  // "Undoing…" only when the answer takes longer than 300 ms (design 3.1).
+  const slow = useSlowPending(busy);
   useUndoGone(open, ref, onGone);
+  // A strip that comes with an action fades in over 150 ms; one drawn with the page is just there.
+  const drawnWith = useRef(undo && open ? undo.eventId : null);
+  const shown = undo && open ? undo.eventId : null;
+  useMotion(
+    (motion) => {
+      const strip = ref.current?.firstElementChild;
+      if (!strip || motion.reduced || !shown || shown === drawnWith.current) return;
+      motion.fromTo(
+        strip,
+        { opacity: 0 },
+        { opacity: 1, duration: 0.15, ease: 'power1.out', clearProps: 'opacity' },
+      );
+    },
+    { scope: ref, dependencies: [shown] },
+  );
   return (
     <div ref={ref}>
       {undo && open ? (
@@ -422,7 +441,7 @@ export function UndoStrip({
               onUndo(undo.eventId);
             }}
           >
-            {busy ? 'Undoing…' : buttonLabel}
+            {slow ? 'Undoing…' : buttonLabel}
           </Button>
         </div>
       ) : null}

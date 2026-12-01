@@ -2,7 +2,9 @@
 
 import { CalendarClock, EyeOff, Layers, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
+import { useRef, useState } from 'react';
 import type { PlacementCard, PlacementsNow } from '@/server/modules/campaigns/schema';
+import { useWash } from '@/components/admin/list-kit';
 import { FormAlert } from '@/components/forms/form-alert';
 import { Button } from '@/components/ui/button';
 import { campaignHref } from '@/lib/admin/promotions-url';
@@ -27,12 +29,31 @@ const LINE_ICONS: Record<
 const TITLE_LINK =
   'text-body-4 font-medium text-neutral-1 underline-offset-4 [overflow-wrap:anywhere] hover:underline';
 
+/** A number that moves each time `key` changes after the first render (0 until then). */
+function useChangeStamp(key: string) {
+  const [seen, setSeen] = useState(key);
+  const [stamp, setStamp] = useState(0);
+  if (key !== seen) {
+    setSeen(key);
+    setStamp(stamp + 1);
+  }
+  return stamp;
+}
+
 function Card({ card }: { card: PlacementCard }) {
   const Icon = PLACEMENT_ICONS[card.placement];
   const id = `now-${card.placement.toLowerCase()}`;
   const home = card.placement === 'HOME_CAROUSEL';
+  // A card whose campaigns changed gets the rows' 600 ms wash (design, Motion); the minute alone
+  // moving doesn't count.
+  const ref = useRef<HTMLElement>(null);
+  const stamp = useChangeStamp(
+    JSON.stringify([card.shown, card.lines, card.countWords, card.nothingWords]),
+  );
+  useWash(ref, stamp);
   return (
     <article
+      ref={ref}
       aria-labelledby={id}
       className="flex flex-col gap-4 rounded-2xl border border-neutral-6 bg-white p-5"
     >
