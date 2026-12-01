@@ -710,6 +710,15 @@ export function customerFlagStats(ctx: DbContext, userIds: readonly string[]) {
     FROM app_customer_support_flags(${[...userIds]}::uuid[])`;
 }
 
+/** F11: customers on the queue whose account is banned (the row's tag). */
+export async function bannedCustomers(ctx: DbContext, userIds: readonly string[]) {
+  const rows = await db(ctx).user.findMany({
+    where: { id: { in: [...userIds] }, banned: true },
+    select: { id: true },
+  });
+  return new Set(rows.map((row) => row.id));
+}
+
 export function courierFlagStats(ctx: DbContext, partnerIds: readonly string[]) {
   return db(ctx).$queryRaw<{ partner_id: string; upheld_30d: number }[]>`
     SELECT partner_id::text, upheld_30d FROM app_courier_flags(${[...partnerIds]}::uuid[])`;
@@ -761,7 +770,9 @@ export function findCaseForDecision(ctx: DbContext, caseId: string) {
           figureCents: true,
         },
       },
-      report: { select: { category: true, partnerId: true } },
+      report: {
+        select: { category: true, partnerId: true, partner: { select: { userId: true } } },
+      },
       incident: { select: { kind: true, partnerId: true, deliveryId: true } },
       orderHelp: { select: { kind: true } },
       order: { select: helpOrderSelect },
@@ -999,7 +1010,7 @@ export function findCaseDetail(ctx: DbContext, caseId: string) {
       },
       events: {
         orderBy: { createdAt: 'asc' },
-        select: { type: true, actorName: true, actorKind: true, createdAt: true },
+        select: { type: true, actorName: true, actorKind: true, data: true, createdAt: true },
       },
       decision: {
         select: {
@@ -1042,6 +1053,7 @@ export function findCaseDetail(ctx: DbContext, caseId: string) {
               email: true,
               phone: true,
               createdAt: true,
+              banned: true,
               isDemo: true,
             },
           },
@@ -1126,7 +1138,8 @@ export async function findCourierPanel(ctx: DbContext, partnerId: string, since3
       suspendedAt: true,
       ratingAvg: true,
       ratingCount: true,
-      user: { select: { name: true } },
+      userId: true,
+      user: { select: { name: true, banned: true } },
     },
   });
   if (!partner) return null;

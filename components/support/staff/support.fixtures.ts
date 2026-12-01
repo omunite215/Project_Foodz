@@ -175,6 +175,8 @@ const actions: FullCaseView['actions'] = {
   addPay: false,
   readOnly: false,
   ownCase: false,
+  banCustomer: false,
+  banCourier: false,
 };
 
 export const REFUND_CASE: FullCaseView = {
@@ -223,6 +225,7 @@ export const REFUND_CASE: FullCaseView = {
   },
   customer: {
     userId: 'hana',
+    banned: false,
     name: 'Hana Kim',
     email: 'history.customer@foodz.example',
     phone: '+16175550177',
@@ -252,7 +255,7 @@ export const REFUND_CASE: FullCaseView = {
   otherCases: [],
   messages: [],
   notes: [],
-  history: [{ at: at(-25), type: 'filed', byName: null, by: 'customer' }],
+  history: [{ at: at(-25), type: 'filed', byName: null, by: 'customer', words: null }],
   actions,
   timeline: [],
   feedback: null,
@@ -281,6 +284,8 @@ export const COURIER_CASE: FullCaseView = {
   },
   courier: {
     partnerId: 'luis',
+    userId: 'luis-user',
+    banned: false,
     name: 'Luis Moreno',
     rating: 4.8,
     deliveries30d: 42,

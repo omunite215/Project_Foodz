@@ -1,3 +1,4 @@
+import { clearBanLinksForOrders } from './users-clear';
 import { v5 as uuidv5 } from 'uuid';
 import type { PrismaClient } from '../../server/db/generated/client';
 
@@ -228,6 +229,10 @@ export async function resetEarningsFixtures(
     oldOrders.map((order) => order.id),
   );
   await tx.$executeRaw`DELETE FROM partner_rating_snapshots WHERE partner_id = ANY (${ids}::uuid[])`;
+  await clearBanLinksForOrders(
+    tx,
+    oldOrders.map((order) => order.id),
+  );
   await tx.order.deleteMany({ where: { id: { in: oldOrders.map((order) => order.id) } } });
   await tx.partnerOnlineSession.deleteMany({
     where: { partnerId: { in: ids }, endedAt: { not: null } },

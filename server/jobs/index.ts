@@ -37,6 +37,16 @@ import {
   supportOrphanUploads,
   supportPhotoRetention,
 } from './functions/support';
+import {
+  banEffects,
+  banEndEffects,
+  banExpiry,
+  banPendingCap,
+  banPendingStart,
+  banSweep,
+  userEmail,
+  userSessionsEndedJob,
+} from './functions/users';
 
 /** Every background function the app serves at /api/inngest. */
 export const functions: InngestFunction.Any[] = [
@@ -73,4 +83,12 @@ export const functions: InngestFunction.Any[] = [
   supportPhotoRetention,
   supportOrphanUploads,
   supportNightlyJob,
+  banEffects,
+  banPendingStart,
+  banPendingCap,
+  banExpiry,
+  banEndEffects,
+  banSweep,
+  userSessionsEndedJob,
+  userEmail,
 ];

@@ -135,7 +135,7 @@ export function useRealtimeStatus(channel: string | null): RealtimeConnection {
   const current =
     subscription.channel === channel
       ? subscription.state
-      : channel && typeof window !== 'undefined' && getClient().channel(channel)?.subscribed
+      : channel && typeof window !== 'undefined' && getListen().subscribed(channel)
         ? ({ kind: 'subscribed' } as const)
         : ({ kind: 'pending' } as const);
 

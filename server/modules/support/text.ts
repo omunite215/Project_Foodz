@@ -626,6 +626,23 @@ export function deletionWarningWords(creditCents: number, openRequests: number):
   return `You have ${parts.join(' and ')}. Deleting your account removes ${them}.`;
 }
 
+/**
+ * F11's case history entries, which carry their own words: a case released because its holder
+ * lost staff access (A95.2), and a report upheld with a ban (A92.1). Null for F10's own types.
+ */
+export function caseEventWords(type: string, data: unknown): string | null {
+  const facts = typeof data === 'object' && data !== null ? data : {};
+  if (type === 'released' && 'reason' in facts && facts.reason === 'staff-access-ended') {
+    const name =
+      'staffName' in facts && typeof facts.staffName === 'string' ? facts.staffName : null;
+    return name
+      ? `Released: ${name} can no longer use staff tools`
+      : 'Released: the holder can no longer use staff tools';
+  }
+  if (type === 'banned') return 'Upheld · banned';
+  return null;
+}
+
 /** One request in a flag's sentence: "approved, $13.90 credit", "not approved" (design 3.13). */
 export function flagOutcomeWords(
   status: string,
@@ -664,15 +681,22 @@ export function flagLeadWords(
   }
 }
 
-/** What a courier's upheld report led to, for his panel: "warned", "suspended", "upheld". */
+/** What a courier's upheld report led to, for his panel: "warned", "suspended", "banned", "upheld". */
 export const upheldActionWords = (action: string | null) =>
-  action === 'warned' ? 'warned' : action === 'suspended' ? 'suspended' : 'upheld';
+  action === 'warned'
+    ? 'warned'
+    : action === 'suspended'
+      ? 'suspended'
+      : action === 'banned' || action === 'ban'
+        ? 'banned'
+        : 'upheld';
 
 export const FLAG_WORDS: Record<QueueFlag, string> = {
   'frequent-requests': 'Frequent requests',
   'high-refunds': 'High refunds',
   'never-arrived-repeat': 'Repeated "never arrived"',
   'courier-flagged': 'Courier flagged',
+  'account-banned': 'Account banned',
 };
 
 const lookup = (map: Readonly<Record<string, string>>, key: string): string | undefined =>

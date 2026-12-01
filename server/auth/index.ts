@@ -10,9 +10,14 @@ import { prisma } from '@/server/db/client';
 import { inngest } from '@/server/jobs/client';
 import { partnerSessionEnded } from '@/server/jobs/partner-events';
 import { logger } from '@/server/logger';
-import { passwordWasReset, receivesAccountEmail } from '@/server/modules/account/identity';
+import {
+  isSuspended,
+  passwordWasReset,
+  receivesAccountEmail,
+} from '@/server/modules/account/identity';
 import { currentTermsVersion } from '@/server/modules/content/service';
 import { queueAccountEmail } from '@/server/modules/notifications/account-email';
+import { banGate } from '@/server/modules/users/ban-gate';
 import { twoFactorChallenge } from './challenge';
 import { afterHook, beforeHook } from './hooks';
 import { ac, isRole, isStaff, roles } from './roles';
@@ -73,6 +78,11 @@ export const auth = betterAuth({
     revokeSessionsOnPasswordReset: true,
     resetPasswordTokenExpiresIn: 60 * 30,
     async sendResetPassword({ user, url }) {
+      // F11 S4.2: a suspended account is told why, with no link.
+      if (isSuspended(user)) {
+        await queueAccountEmail({ kind: 'reset-refused-suspended', to: user.email });
+        return;
+      }
       // Demo inboxes are shared; deleted accounts have none (S3.13, S6.5).
       if (!receivesAccountEmail(user)) return;
       await queueAccountEmail({ kind: 'reset-password', to: user.email, url });
@@ -155,6 +165,14 @@ export const auth = betterAuth({
         async before(session, ctx) {
           if (!ctx) return undefined;
           const user = await ctx.context.internalAdapter.findUserById(session.userId);
+          // F11: read last, after the plugins' hooks, so no ordering can make a banned account a
+          // session (the ban gate ends a ban whose time is up before this runs).
+          if (user && Reflect.get(user, 'banned') === true) {
+            throw APIError.from('FORBIDDEN', {
+              code: 'BANNED_USER',
+              message: 'This account is suspended. Contact support if you think this is a mistake.',
+            });
+          }
           // Accounts with two-factor sign in with their password and code every time, never
           // only through Google or an email link.
           if (
@@ -171,7 +189,13 @@ export const auth = betterAuth({
           // Staff: 12 hours from sign-in (F5 U11).
           const role: unknown = user ? Reflect.get(user, 'role') : null;
           if (!isRole(role) || !isStaff(role)) return undefined;
-          const ends = staffSessionEnd(new Date());
+          // A session replaced in place (two-factor set up) keeps the end of the one it replaces.
+          const replacing = ctx.context.session;
+          const started =
+            replacing && replacing.user.id === session.userId
+              ? new Date(replacing.session.createdAt)
+              : new Date();
+          const ends = staffSessionEnd(started);
           const asked = new Date(session.expiresAt);
           return { data: { ...session, expiresAt: asked < ends ? asked : ends } };
         },
@@ -232,6 +256,8 @@ export const auth = betterAuth({
   },
 
   plugins: [
+    // Before admin(): plugins' database hooks run in this order (users/ban-gate.ts).
+    banGate(),
     admin({
       ac,
       roles,

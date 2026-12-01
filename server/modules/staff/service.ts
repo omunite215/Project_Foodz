@@ -20,7 +20,7 @@ import {
 } from './repo';
 import {
   STEP_UP_ERRORS,
-  STEP_UP_WINDOW_MS,
+  stepUpWindowMs,
   stepUpInput,
   type StaffRole,
   type StaffScreen,
@@ -74,9 +74,12 @@ export function staffShellOf(
   const liveMap = role !== 'kitchen' && can(role, { delivery: ['track-any'] });
   // F10 A70.1: the support queue for SUPPORT, ADMIN and the demo admin (masked).
   const support = can(role, { support: ['read-case'] });
+  // F11 A86.1: the user list for SUPPORT, ADMIN and the demo admin (masked).
+  const users = can(role, { user: ['read-member'] });
   const screens: StaffScreen[] = [
     ...(board ? (['orderBoard'] as const) : []),
     ...(support ? (['support'] as const) : []),
+    ...(users ? (['users'] as const) : []),
     ...(liveMap ? (['liveMap'] as const) : []),
     ...(partners ? (['partners'] as const) : []),
   ];
@@ -96,7 +99,7 @@ export function staffShellOf(
 /** max(session start, last code check) plus 10 minutes, or null once that has passed. */
 export function freshUntilOf(createdAt: Date, stepUpAt: Date | null, now: Date): Date | null {
   const base = stepUpAt && stepUpAt > createdAt ? stepUpAt : createdAt;
-  const until = new Date(base.getTime() + STEP_UP_WINDOW_MS);
+  const until = new Date(base.getTime() + stepUpWindowMs());
   return until.getTime() > now.getTime() ? until : null;
 }
 
@@ -160,9 +163,9 @@ export function stepUpFreshUntilFor(actor: UserActor, now = new Date()): Promise
 // ------------------------------------------------------------------ the step-up gate (A7.10)
 
 /** `action`: what the code is for: `refund` (F5), `partner` (F6: approve, suspend, reinstate) or `earnings` (F9: adjust, payout). */
-export const stepUpRequired = (action: 'refund' | 'partner' | 'earnings' = 'refund') =>
+export const stepUpRequired = (action: 'refund' | 'partner' | 'earnings' | 'users' = 'refund') =>
   new AppError('STEP_UP_REQUIRED', 'Enter a code from your authenticator app to continue.', 403, {
-    details: { action, windowMinutes: STEP_UP_WINDOW_MS / 60_000 },
+    details: { action, windowMinutes: stepUpWindowMs() / 60_000 },
   });
 
 async function lockedError(retryAt: Date, now: Date) {
@@ -190,7 +193,7 @@ export async function passStepUp(
   actor: UserActor,
   code: unknown,
   now = new Date(),
-  action: 'refund' | 'partner' | 'earnings' = 'refund',
+  action: 'refund' | 'partner' | 'earnings' | 'users' = 'refund',
 ): Promise<void> {
   if (code === undefined || code === null) throw stepUpRequired(action);
   const { method, code: value } = stepUpInput.parse(code);

@@ -62,6 +62,20 @@ rules:
           - pattern: redirect($PARAMS.get(...))
           - pattern: NextResponse.redirect(new URL($REQ.nextUrl.searchParams.get(...), ...))
 
+  - id: no-auth-admin-api
+    languages: [typescript]
+    severity: ERROR
+    message: >-
+      The auth library's admin API changes bans, roles and sessions outside their records (F11
+      K1.2). Use the users module's actions, which go through the database's own functions.
+    patterns:
+      - pattern: $AUTH.api.$METHOD(...)
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: ^(createUser|listUsers|setRole|banUser|unbanUser|listUserSessions|revokeUserSession|revokeUserSessions|impersonateUser|stopImpersonating|removeUser|setUserPassword|adminUpdateUser|userHasPermission)$
+    paths:
+      exclude: ['tests/**', '**/*.test.ts']
+
   - id: no-parallel-queries-in-transaction
     languages: [typescript]
     severity: ERROR

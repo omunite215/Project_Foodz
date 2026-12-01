@@ -95,8 +95,11 @@ export const pausedWords = (lastAt: string, timeZone: string) =>
 export const codeShown = (code: string) => code.split('').join(' ');
 export const codeSpoken = (code: string) => `${code.split('').join(', ')}.`;
 
-export const codeHelpText = (courierFirst: string) =>
-  `Give this code to ${courierFirst} when your food arrives. Don't share it before then.`;
+export const codeHelpText = (courierFirst: string | null) =>
+  courierFirst
+    ? `Give this code to ${courierFirst} when your food arrives. Don't share it before then.`
+    : // F11 S6.2: while the courier can't finish, nothing names them.
+      "Give this code at the door when your food arrives. Don't share it before then.";
 
 /** The at-the-door banner (S4.2): the first sentence carries the phone as a link. */
 export const atDoorText = (courierFirst: string) =>

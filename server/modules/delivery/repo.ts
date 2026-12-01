@@ -43,6 +43,8 @@ export interface DeliveryRow {
   partnerFeeCents: number;
   tipCents: number;
   partnerWaitingSince: Date | null;
+  /** F11 A91.5: a ban signed the courier out while carrying it. */
+  courierSignedOutAt: Date | null;
 }
 
 const DELIVERY_COLUMNS = {
@@ -67,6 +69,7 @@ const DELIVERY_COLUMNS = {
   partnerFeeCents: true,
   tipCents: true,
   partnerWaitingSince: true,
+  courierSignedOutAt: true,
 } as const;
 
 const asDelivery = (row: Omit<DeliveryRow, 'pool'> & { pool: string }): DeliveryRow => ({
@@ -523,7 +526,7 @@ export function searchCandidates(
     JOIN users u ON u.id = p.user_id
     CROSS JOIN site_settings k
     WHERE k.id = 1
-      AND p.status = 'APPROVED' AND NOT coalesce(u.banned, false)
+      AND p.status = 'APPROVED' AND NOT app_user_blocked(u.id)
       AND p.is_online AND (u.is_demo OR p.online_session_id IS NOT NULL)
       AND (u.is_demo OR p.last_point_at > app_now() - make_interval(secs => ${q.freshSeconds}))
       AND p.last_location IS NOT NULL
@@ -552,7 +555,7 @@ export async function countOnline(ctx: DbContext, pool: DeliveryPool): Promise<n
   const rows = await db(ctx).$queryRaw<{ count: number }[]>`
     SELECT count(*)::int AS "count"
     FROM delivery_partners p JOIN users u ON u.id = p.user_id
-    WHERE p.is_online AND p.status = 'APPROVED' AND NOT coalesce(u.banned, false)
+    WHERE p.is_online AND p.status = 'APPROVED' AND NOT app_user_blocked(u.id)
       AND u.is_demo = (${pool} = 'DEMO')`;
   return rows[0]?.count ?? 0;
 }
@@ -679,7 +682,7 @@ export async function findPartnerForDispatch(
   }
   const rows = await db(ctx).$queryRaw<PartnerDispatchRow[]>`
     SELECT p.id::text AS "id", p.user_id::text AS "userId", p.status, p.is_online AS "isOnline",
-           u.is_demo AS "isDemo", u.is_sample AS "isSample", coalesce(u.banned, false) AS "banned",
+           u.is_demo AS "isDemo", u.is_sample AS "isSample", app_user_blocked(u.id) AS "banned",
            u.name, p.vehicle_type AS "vehicleType", p.vehicle_plate AS "vehiclePlate",
            p.missed_in_row AS "missedInRow", p.unseen_in_row AS "unseenInRow",
            p.last_point_at AS "lastPointAt", p.waiting_since AS "waitingSince",
@@ -753,6 +756,8 @@ export async function findActiveDeliveryOfPartner(
            d.status, d.version
     FROM deliveries d JOIN orders o ON o.id = d.order_id
     WHERE d.partner_id = ${partnerId}::uuid AND d.status = ANY (${ACTIVE}::"DeliveryStatus"[])
+      -- F11 (lead decision): a delivery a ban signed him out of stays with staff, lift or not.
+      AND d.courier_signed_out_at IS NULL
     LIMIT 1`;
   return rows[0] ?? null;
 }
@@ -868,7 +873,7 @@ export function listOnlineForAssign(
     FROM delivery_partners p
     JOIN users u ON u.id = p.user_id
     CROSS JOIN site_settings k
-    WHERE k.id = 1 AND p.is_online AND p.status = 'APPROVED' AND NOT coalesce(u.banned, false)
+    WHERE k.id = 1 AND p.is_online AND p.status = 'APPROVED' AND NOT app_user_blocked(u.id)
       AND u.is_demo = (${pool} = 'DEMO')
     ORDER BY coalesce(p.waiting_since, p.online_since), "distanceM" NULLS LAST, p.id`;
 }
@@ -877,7 +882,7 @@ export async function countApprovedOffline(ctx: DbContext, pool: DeliveryPool): 
   const rows = await db(ctx).$queryRaw<{ count: number }[]>`
     SELECT count(*)::int AS "count"
     FROM delivery_partners p JOIN users u ON u.id = p.user_id
-    WHERE NOT p.is_online AND p.status = 'APPROVED' AND NOT coalesce(u.banned, false)
+    WHERE NOT p.is_online AND p.status = 'APPROVED' AND NOT app_user_blocked(u.id)
       AND u.is_demo = (${pool} = 'DEMO')`;
   return rows[0]?.count ?? 0;
 }
@@ -890,7 +895,7 @@ export async function countCouriers(ctx: DbContext): Promise<{ online: number; f
              SELECT 1 FROM deliveries a WHERE a.partner_id = p.id
                AND a.status IN ('ASSIGNED', 'AT_RESTAURANT', 'PICKED_UP')))::int AS "free"
     FROM delivery_partners p JOIN users u ON u.id = p.user_id
-    WHERE p.is_online AND p.status = 'APPROVED' AND NOT coalesce(u.banned, false) AND NOT u.is_demo`;
+    WHERE p.is_online AND p.status = 'APPROVED' AND NOT app_user_blocked(u.id) AND NOT u.is_demo`;
   return rows[0] ?? { online: 0, free: 0 };
 }
 

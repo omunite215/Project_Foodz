@@ -83,6 +83,7 @@ import { formatPrice } from '@/lib/format';
 import { useMotion } from '@/lib/motion';
 import { pageText, showingText } from '@/lib/partner-review/text';
 import { useMediaQuery } from '@/lib/use-media-query';
+import { BannedChip } from '@/components/partner-review/parts';
 import { cn } from '@/lib/utils';
 
 /*
@@ -784,15 +785,23 @@ function PartnerName({
 }) {
   if (row.deleted) return <span className={cn('text-neutral-3', className)}>{row.name}</span>;
   return (
-    <Link
-      href={partnerEarningsHref(row.partnerId, range)}
-      className={cn(
-        'font-medium text-neutral-1 underline-offset-4 [overflow-wrap:anywhere] hover:underline',
-        className,
-      )}
-    >
-      {row.name}
-    </Link>
+    <>
+      <Link
+        href={partnerEarningsHref(row.partnerId, range)}
+        className={cn(
+          'font-medium text-neutral-1 underline-offset-4 [overflow-wrap:anywhere] hover:underline',
+          className,
+        )}
+      >
+        {row.name}
+      </Link>
+      {/* F11 P76.3: a banned partner is still paid; the report says so in words. */}
+      {row.banned ? (
+        <span className="ml-2 inline-flex align-middle">
+          <BannedChip />
+        </span>
+      ) : null}
+    </>
   );
 }
 

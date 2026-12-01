@@ -6,7 +6,7 @@ import { listDevices } from '@/server/modules/account/service';
 import { DevicesCard } from '@/components/account/devices-card';
 import { PasswordCard } from '@/components/account/password-card';
 import { AccountPageHead } from '@/components/account/settings-card';
-import { TwoFactorCard } from '@/components/account/two-factor-card';
+import { SecurityCards, TwoFactorCard } from '@/components/account/two-factor-card';
 import { loadStoreStatus } from '@/lib/storefront-data';
 
 export const metadata: Metadata = { title: 'Security' };
@@ -25,7 +25,7 @@ async function loadDevices(): Promise<DeviceDto[] | null> {
   }
 }
 
-/** Password, two-factor status and signed-in devices (S5.4 to S5.7). */
+/** Password, two-factor sign-in and signed-in devices (S5.4 to S5.7, F11 design 5). */
 export default async function SecurityPage() {
   const [devices, status] = await Promise.all([loadDevices(), loadStoreStatus()]);
 
@@ -33,8 +33,7 @@ export default async function SecurityPage() {
     <>
       <AccountPageHead title="Security" />
       <div className="mt-8 space-y-6">
-        <PasswordCard />
-        <TwoFactorCard />
+        <SecurityCards password={<PasswordCard />} twoFactor={<TwoFactorCard />} />
         <DevicesCard
           devices={devices}
           now={new Date().toISOString()}

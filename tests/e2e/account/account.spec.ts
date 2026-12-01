@@ -205,6 +205,11 @@ test.describe('A session that ends while a form is open (S2.12, S5.8)', () => {
     await endSessionElsewhere(browser, account);
 
     await profile.getByRole('button', { name: 'Save changes' }).click();
+    // The form says so in place and keeps the draft (an ended session reads as signed out without
+    // the page being redrawn, F11); its Sign in is a full page load to the sign-in page.
+    const main = page.getByRole('main');
+    await expect(main.getByText(SESSION_ENDED)).toBeVisible({ timeout: 30_000 });
+    await main.getByRole('link', { name: 'Sign in' }).click();
     await expect(page).toHaveURL(/\/sign-in\?callbackUrl=%2Faccount&notice=session-ended$/, {
       timeout: 30_000,
     });

@@ -26,6 +26,8 @@ export function useStepUp(initiallyShown: boolean) {
   const inputRef = useRef<HTMLInputElement>(null);
   return {
     shown,
+    /** Five wrong codes: the action is blocked with the lock line (F5 3.3). */
+    locked,
     show: () => setShown(true),
     /** What the action takes: the code once the field shows. */
     payload: () => (shown && code.trim() !== '' ? { stepUp: { method, code } } : {}),

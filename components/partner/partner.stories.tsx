@@ -273,6 +273,30 @@ export const SuspensionCoverStory: Story = {
   ),
 };
 
+/** F11 7.1: signed out (a ban, a role change, staff's sign-out everywhere); no reason given. */
+export const SignedOutCover: Story = {
+  render: () => (
+    <Both>
+      <PartnerFrame header={<StatusHeader online name="Diego Alvarez" photoUrl={null} />}>
+        <p>Behind the cover.</p>
+      </PartnerFrame>
+      <SuspensionCover how="signedOut" />
+    </Both>
+  ),
+};
+
+/** F11 7.2: signed out with food in the bag; the call to the kitchen is the only action. */
+export const CarryingCover: Story = {
+  render: () => (
+    <Both>
+      <PartnerFrame header={<StatusHeader online name="Grace Okafor" photoUrl={null} />}>
+        <p>Behind the cover.</p>
+      </PartnerFrame>
+      <SuspensionCover how="carrying" orderNumber="1073" kitchenPhone="(617) 555-0142" />
+    </Both>
+  ),
+};
+
 export const Landing: Story = {
   render: () => (
     <div className="bg-neutral-8">

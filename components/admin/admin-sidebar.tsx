@@ -9,6 +9,7 @@ import {
   Store,
   Wallet,
   LifeBuoy,
+  UsersRound,
 } from 'lucide-react';
 import type { Route } from 'next';
 import Image from 'next/image';
@@ -56,6 +57,8 @@ import { roleLabel, useStaffShell } from './staff-shell-context';
 const SCREENS = {
   orderBoard: { label: 'Order board', href: '/admin/orders' satisfies Route, icon: SquareKanban },
   support: { label: 'Support', href: '/admin/support' satisfies Route, icon: LifeBuoy },
+  // F11 1.1: no count badge (nothing on the list needs action).
+  users: { label: 'Users', href: '/admin/users' satisfies Route, icon: UsersRound },
   liveMap: { label: 'Live map', href: '/admin/map' satisfies Route, icon: MapIcon },
   partners: { label: 'Partners', href: '/admin/partners' satisfies Route, icon: Bike },
 } as const;

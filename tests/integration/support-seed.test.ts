@@ -172,6 +172,28 @@ describe('seed:support (Q10.1)', () => {
     expect(await migrator.partnerWarning.count({ where: { partnerId: people.diego } })).toBe(2);
   }, 120_000);
 
+  it('runs again after a ban was made from one of its reports (F11)', async () => {
+    await reset();
+    // A QA pass or an e2e run bans Diego from report 506: the ban keeps its case (RESTRICT).
+    const [diego] = await migrator.$queryRaw<{ userId: string; caseId: string }[]>`
+      SELECT p.user_id::text AS "userId", c.id::text AS "caseId"
+      FROM delivery_partners p, support_cases c
+      WHERE p.id = ${people.diego}::uuid AND c.number = 506`;
+    await migrator.$executeRaw`
+      INSERT INTO user_bans (id, user_id, state, banned_by_name, banned_by_role, source,
+                             source_case_id, idempotency_key, starts_at, started_how, created_at)
+      VALUES (gen_random_uuid(), ${diego!.userId}::uuid, 'ACTIVE', 'Morgan Diaz', 'support', 'case',
+              ${diego!.caseId}::uuid, gen_random_uuid(), now(), 'now', now())`;
+    await migrator.$executeRaw`UPDATE users SET banned = true WHERE id = ${diego!.userId}::uuid`;
+
+    await reset();
+    expect(await migrator.supportCase.count({ where: { number: 506 } })).toBe(1);
+    const after = await migrator.$queryRaw<{ bans: bigint; banned: boolean }[]>`
+      SELECT (SELECT count(*) FROM user_bans WHERE user_id = ${diego!.userId}::uuid)::bigint AS bans,
+             (SELECT banned FROM users WHERE id = ${diego!.userId}::uuid) AS banned`;
+    expect(after).toEqual([{ bans: 0n, banned: false }]);
+  });
+
   it('runs again while a fixture courier still holds another order, and leaves that order alone', async () => {
     // A partner e2e run that stopped mid-delivery: Luis still holds a board order.
     const customer = await customerAccount(migrator, 'Riya Patel');

@@ -257,6 +257,7 @@ const TAKE_OFF_WORDS: Record<string, string> = {
   'too-far': 'Courier is too far away',
   other: 'Other',
   suspended: 'Courier suspended',
+  banned: 'Account banned',
 };
 
 const ROLE_WORDS: Record<string, string> = {

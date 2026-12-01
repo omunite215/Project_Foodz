@@ -354,7 +354,7 @@ const wordFor = (table: Readonly<Record<string, string>>, key: string) =>
 export const reportDecisionWords = (outcome: string | null) =>
   outcome ? (wordFor({ upheld: 'Upheld', dismissed: 'Dismissed' }, outcome) ?? 'Decided') : 'Open';
 
-/** What an upheld report led to: "Warned", "Suspended", "No further action". */
+/** What an upheld report led to: "Warned", "Suspended", "Banned", "No further action". */
 export const reportActionWords = (action: string | null) =>
   action
     ? (wordFor(
@@ -363,6 +363,9 @@ export const reportActionWords = (action: string | null) =>
           warn: 'Warned',
           suspended: 'Suspended',
           suspend: 'Suspended',
+          // F11 A92.5: a report upheld with a ban.
+          banned: 'Banned',
+          ban: 'Banned',
           none: 'No further action',
         },
         action,

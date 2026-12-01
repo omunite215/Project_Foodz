@@ -73,20 +73,30 @@ const QUOTE_STYLE =
   'font-size:16px;line-height:1.5;color:#353945;margin:0 0 24px;border-left:3px solid #e6e8ec;padding-left:12px;white-space:pre-wrap';
 
 /**
- * Several paragraphs and one button (F6 design 11). A `quote` paragraph is someone else's text,
- * escaped into its own block with a left border; links in it are never made clickable.
+ * Several paragraphs and one button (F6 design 11), or no button when `action` is left out. A
+ * `quote` paragraph is someone else's text, escaped into its own block with a left border; links
+ * in it are never made clickable.
  */
 export function letterEmail(options: {
   heading: string;
   paragraphs: (string | { quote: string })[];
-  action: string;
-  url: string;
+  action?: string;
+  url?: string;
   footer?: string[];
 }) {
   const { heading, paragraphs, action, url, footer = [] } = options;
   const plain = paragraphs.map((p) => (typeof p === 'string' ? p : p.quote));
+  const link = action && url ? { action, url } : null;
+  const button = link
+    ? `<p style="margin:0 0 24px"><a href="${escape(link.url)}" style="${BUTTON_STYLE}">${escape(link.action)}</a></p>
+<p style="${SMALL_STYLE}">Or paste this link into your browser:</p>
+<p style="${SMALL_STYLE};word-break:break-all">${escape(link.url)}</p>
+`
+    : '';
   return {
-    text: [heading, ...plain, `${action}: ${url}`, ...footer].join('\n\n'),
+    text: [heading, ...plain, ...(link ? [`${link.action}: ${link.url}`] : []), ...footer].join(
+      '\n\n',
+    ),
     html: layout(
       heading,
       `${paragraphs
@@ -96,10 +106,7 @@ export function letterEmail(options: {
             : `<p style="${QUOTE_STYLE}">${escape(p.quote)}</p>`,
         )
         .join('\n')}
-<p style="margin:0 0 24px"><a href="${escape(url)}" style="${BUTTON_STYLE}">${escape(action)}</a></p>
-<p style="${SMALL_STYLE}">Or paste this link into your browser:</p>
-<p style="${SMALL_STYLE};word-break:break-all">${escape(url)}</p>
-${footer.map((line) => `<p style="${SMALL_STYLE}">${escape(line)}</p>`).join('\n')}`,
+${button}${footer.map((line) => `<p style="${SMALL_STYLE}">${escape(line)}</p>`).join('\n')}`,
     ),
   };
 }

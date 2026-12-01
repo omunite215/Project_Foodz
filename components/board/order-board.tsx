@@ -20,6 +20,7 @@ import { showBoardNotice } from '@/components/admin/board-notices';
 import { SignedOutOverlay } from '@/components/admin/signed-out-overlay';
 import { useStaffShell } from '@/components/admin/staff-shell-context';
 import { LiveChip, StoreChip } from '@/components/admin/status-chips';
+import { useSessionEnded } from '@/lib/session-ended';
 import { callAction } from '@/lib/action-result';
 import { announce } from '@/lib/announce';
 import { serverNow, serverOffset, TIMER_TICK_MS } from '@/lib/board/clock';
@@ -89,6 +90,7 @@ import {
 } from './board-banners';
 import { BoardColumn, columnHeadingId } from './board-column';
 import { NobodyOnlineBanner, NoCourierBanner, useNoCourierChime } from './courier-banners';
+import { SignedOutCourierBanners } from './signed-out-courier-banners';
 import { StuckBanners, useStuckChime } from './stuck-banners';
 import { CouriersChip } from './courier-parts';
 import { BoardEmpty } from './board-empty';
@@ -181,7 +183,10 @@ export function OrderBoard({ initial }: { initial: BoardSnapshot }) {
   // ---------------------------------------------------------------- signed out (A1.7, A12.9)
   const [signedOutByServer, setSignedOutByServer] = useState(false);
   const sessionEnded = useSessionPhase(shell.sessionExpiresAt) === 'ended';
-  const signedOut = signedOutByServer || sessionEnded;
+  // F11 4.4 (review P8): a ban, role change or sign-out everywhere ends it too; the live chip
+  // then reads "Signed out", never "Live", under the cover.
+  const endedElsewhere = useSessionEnded();
+  const signedOut = signedOutByServer || sessionEnded || endedElsewhere;
   useEffect(
     () =>
       onBoardReadFailure((failure) => {
@@ -892,6 +897,10 @@ export function OrderBoard({ initial }: { initial: BoardSnapshot }) {
               onShowOldest={() => noCourier[0] && showCard(noCourier[0])}
             />
           ) : null}
+          <SignedOutCourierBanners
+            cards={cards}
+            onOpen={(orderId) => router.push(orderHref(orderId), { scroll: false })}
+          />
           {attention.length > 0 ? (
             <StuckBanners
               items={attention}

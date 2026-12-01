@@ -10,6 +10,7 @@ import { EmptyState } from '@/components/states/empty-state';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { GATE_TITLES, type GateKind } from './gate-text';
+import { useStaffShell } from './staff-shell-context';
 
 export type { GateKind };
 
@@ -36,11 +37,11 @@ function Disc({ tone, children }: { tone: 'amber' | 'grey'; children: ReactNode 
   );
 }
 
-function SignOutButton() {
+function SignOutButton({ variant = 'default' }: { variant?: 'default' | 'outline' }) {
   const signOut = useSignOut();
   return (
     <>
-      <Button type="button" size="touch" onClick={() => signOut.request()}>
+      <Button type="button" variant={variant} size="touch" onClick={() => signOut.request()}>
         Sign out
       </Button>
       <SignOutDialog state={signOut} />
@@ -65,6 +66,19 @@ function BackButton() {
   );
 }
 
+/** F11 1.1: the kitchen goes back to its board; a content editor just goes back. */
+function UsersGateAction() {
+  const shell = useStaffShell();
+  if (shell.user.role === 'kitchen') {
+    return (
+      <Button asChild size="touch">
+        <Link href={BOARD_HREF}>Back to the board</Link>
+      </Button>
+    );
+  }
+  return <BackButton />;
+}
+
 const SITE = (
   <Button asChild variant="outline" size="touch">
     <Link href="/">Go to the site</Link>
@@ -87,10 +101,14 @@ export function StaffGate({
         </Disc>
       ),
       description:
-        "Staff tools ask for a code from an authenticator app every time you sign in. Your account doesn't have two-factor sign-in yet, so ask an admin to set it up for you.",
+        "Staff tools ask for a code from an authenticator app every time you sign in. Your account doesn't have two-factor sign-in yet. Setting it up takes about two minutes.",
       action: (
         <div className="flex flex-wrap justify-center gap-3">
-          <SignOutButton />
+          {/* F11 4.5: setup first, on the account's Security page. */}
+          <Button asChild size="touch">
+            <Link href="/account/security#two-factor">Set up two-factor sign-in</Link>
+          </Button>
+          <SignOutButton variant="outline" />
           {SITE}
         </div>
       ),
@@ -142,6 +160,24 @@ export function StaffGate({
       action: (
         <Button asChild size="touch">
           <Link href={BOARD_HREF}>Back to the board</Link>
+        </Button>
+      ),
+    },
+    usersNoAccess: {
+      media: (
+        <Disc tone="grey">
+          <Lock className="size-8" />
+        </Disc>
+      ),
+      description: "You don't have access to users. Ask an admin if you need it.",
+      action: <UsersGateAction />,
+    },
+    accountNotFound: {
+      illustration: 'pageEaten' as const,
+      description: 'It may have been deleted, or the address is wrong.',
+      action: (
+        <Button asChild size="touch">
+          <Link href="/admin/users">Back to users</Link>
         </Button>
       ),
     },

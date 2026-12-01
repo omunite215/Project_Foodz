@@ -71,7 +71,8 @@ export const userAction = base.use(async ({ next, metadata }) => {
         demoMessage: metadata.demoMessage,
       })
     : await getActor();
-  if (actor.kind !== 'user') throw unauthenticated();
+  // F11 K3.1: a courier whose ban waits for his delivery reaches no Server Action.
+  if (actor.kind !== 'user' || actor.pendingBan) throw unauthenticated();
   if (!metadata.permission && metadata.write && actor.isDemo) {
     throw demoReadOnly(metadata.demoMessage);
   }

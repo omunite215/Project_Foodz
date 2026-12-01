@@ -63,6 +63,7 @@ export const partnerWentOffline = eventType('partner.went-offline', {
         'signed-out',
         'demo-other-visitor',
         'missed-offers',
+        'banned',
       ]),
       at: instant,
     })

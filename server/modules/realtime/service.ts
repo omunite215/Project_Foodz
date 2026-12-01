@@ -86,6 +86,18 @@ export async function canSubscribe(subscriber: Subscriber, channelName: string):
         can(subscriber.role, { support: ['read-case'] }) &&
         subscriber.isDemo
       );
+    case 'users':
+      // F11 A86.8: account rows for whoever reads the user list; ids only.
+      return (
+        can(subscriber.role, { user: ['read-member'] }) &&
+        (subscriber.isDemo || subscriber.twoFactorEnabled)
+      );
+    case 'usersStaff':
+      // F11 U16: staff rows for ADMIN and the demo admin only, never SUPPORT.
+      return (
+        can(subscriber.role, { user: ['read-staff'] }) &&
+        (subscriber.isDemo || subscriber.twoFactorEnabled)
+      );
     default:
       return false;
   }

@@ -642,8 +642,9 @@ describe('the CSV downloads (A64)', () => {
       { params: Promise.resolve({ id: luis.partnerId }) },
     );
     const lines = (await entries.text()).split('\r\n');
-    expect(lines[0]).toBe('Time,Kind,Order,Amount,Message to partner,Recorded by');
-    expect(lines.some((line) => line.includes('Cash handed in,,43.69,,Support'))).toBe(true);
+    // F11 P76.3: the partner's account status ends every row.
+    expect(lines[0]).toBe('Time,Kind,Order,Amount,Message to partner,Recorded by,Status');
+    expect(lines.some((line) => line.includes('Cash handed in,,43.69,,Support,active'))).toBe(true);
     expect(lines.join('\n')).not.toContain('Morgan');
   });
 });
@@ -713,7 +714,9 @@ describe('every figure agrees to the cent (E4.2)', () => {
     for (const line of csv.split('\r\n').slice(1).filter(Boolean)) {
       const cells = line.split(',');
       const balance = Number(ledgers.find((entry) => entry.partnerId === cells[0])?.balanceCents);
-      expect(Math.round(Number(cells.at(-1)) * 100)).toBe(balance);
+      // The closing balance, then the account status (F11 P76.3).
+      expect(cells.at(-1)).toBe('active');
+      expect(Math.round(Number(cells.at(-2)) * 100)).toBe(balance);
     }
   }, 120_000);
 });

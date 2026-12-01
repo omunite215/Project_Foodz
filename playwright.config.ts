@@ -2,6 +2,8 @@ import { defineConfig, devices } from '@playwright/test';
 
 const port = Number(process.env.E2E_PORT ?? 3456);
 const baseURL = process.env.E2E_BASE_URL ?? `http://localhost:${port}`;
+// The recorded stand-in for the public Photon geocoder (tests/e2e/photon-stub.mjs).
+const photonPort = Number(process.env.PHOTON_STUB_PORT ?? 3480);
 
 export default defineConfig({
   testDir: 'tests/e2e',
@@ -221,27 +223,69 @@ export default defineConfig({
           },
         ]
       : []),
+    // F11: the user list, account pages, the ban screen and two-factor setup. `users-setup` puts the
+    // users fixtures back once (`npm run seed:users`); the read-only specs run at the design's
+    // three widths, then the flows that change Priya's account (and put it back) at 1440 only.
+    ...(process.env.E2E_ADMIN === '1'
+      ? [
+          { name: 'users-setup', testMatch: /e2e\/users\/setup\.ts/, timeout: 180_000 },
+          ...[
+            { width: 375, height: 812, name: 'users-375', phone: true },
+            { width: 1024, height: 768, name: 'users-1024', phone: false },
+            { width: 1440, height: 900, name: 'users-1440', phone: false },
+          ].map(({ width, height, name, phone }) => ({
+            name,
+            testMatch: /e2e\/users\/.*\.spec\.ts/,
+            dependencies: ['users-setup'],
+            timeout: 120_000,
+            use: {
+              ...devices['Desktop Chrome'],
+              viewport: { width, height },
+              ...(phone ? { isMobile: true, hasTouch: true } : {}),
+            },
+          })),
+          {
+            name: 'users-flows',
+            testMatch: /e2e\/users-flows\/.*\.spec\.ts/,
+            dependencies: ['users-375', 'users-1024', 'users-1440'],
+            timeout: 180_000,
+            use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+          },
+        ]
+      : []),
   ],
   // Tests run against a production build, the same thing users get.
   webServer: process.env.E2E_BASE_URL
     ? undefined
-    : {
-        command: `npx next start --port ${port}`,
-        url: baseURL,
-        // Always start a fresh production server: reusing whatever already listens on the port
-        // (a forgotten `next dev`, say) would test different code from what is being pushed.
-        // To test a server that is already running, set E2E_BASE_URL instead.
-        reuseExistingServer: false,
-        timeout: 120_000,
-        env: {
-          BETTER_AUTH_URL: baseURL,
-          NEXT_PUBLIC_SITE_URL: baseURL,
-          NEXT_TELEMETRY_DISABLED: '1',
-          // Test-only: each test sends its own X-Forwarded-For, so per-network limits stay apart
-          // (tests/e2e/account/support.ts). A server given through E2E_BASE_URL needs it too.
-          CLIENT_IP_FROM_HEADER: '1',
-          // Test-only: lets DISPATCH_* shorten the dispatch timings for the courier tests.
-          FOODZ_TEST_TIMING: '1',
+    : [
+        {
+          // Address searches get recorded answers instead of waiting on photon.komoot.io.
+          command: 'node tests/e2e/photon-stub.mjs',
+          url: `http://127.0.0.1:${photonPort}/api/?q=`,
+          reuseExistingServer: false,
+          timeout: 20_000,
+          env: { PHOTON_STUB_PORT: String(photonPort) },
         },
-      },
+        {
+          command: `npx next start --port ${port}`,
+          url: baseURL,
+          // Always start a fresh production server: reusing whatever already listens on the port
+          // (a forgotten `next dev`, say) would test different code from what is being pushed.
+          // To test a server that is already running, set E2E_BASE_URL instead.
+          reuseExistingServer: false,
+          timeout: 120_000,
+          env: {
+            BETTER_AUTH_URL: baseURL,
+            NEXT_PUBLIC_SITE_URL: baseURL,
+            NEXT_TELEMETRY_DISABLED: '1',
+            // Test-only: each test sends its own X-Forwarded-For, so per-network limits stay apart
+            // (tests/e2e/account/support.ts). A server given through E2E_BASE_URL needs it too.
+            CLIENT_IP_FROM_HEADER: '1',
+            // Test-only: lets DISPATCH_* shorten the dispatch timings for the courier tests.
+            FOODZ_TEST_TIMING: '1',
+            // Test-only: address search goes to the stand-in above (server/photon-test-url.ts).
+            PHOTON_TEST_URL: `http://127.0.0.1:${photonPort}/api/`,
+          },
+        },
+      ],
 });

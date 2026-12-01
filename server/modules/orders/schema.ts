@@ -235,6 +235,8 @@ export const CANCEL_REASONS = [
   'account-deleted',
   'staff',
   'kitchen-refused',
+  // F11 A90.1: a ban's cancellation; customers read it as the store's, never the reason.
+  'account-banned',
 ] as const;
 export type StoredCancelReason = (typeof CANCEL_REASONS)[number];
 
@@ -249,6 +251,7 @@ export const AUTO_REFUND_REASONS = [
   'late-payment',
   'mismatch',
   'staff-cancel',
+  'account-banned',
 ] as const;
 export type AutoRefundReason = (typeof AUTO_REFUND_REASONS)[number];
 

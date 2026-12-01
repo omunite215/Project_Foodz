@@ -13,6 +13,7 @@ import {
   kitchenCard,
   kitchenCards,
   NOW,
+  outForDeliveryCard,
   seed,
   TIMELINE,
   TZ,
@@ -27,6 +28,7 @@ import { BoardColumn } from './board-column';
 import { BoardEmpty } from './board-empty';
 import { StaffTimeline } from './detail/staff-timeline';
 import { OrderCard } from './order-card';
+import { SignedOutCourierBanners } from './signed-out-courier-banners';
 import { SoldOutStrip } from './sold-out';
 
 /*
@@ -119,6 +121,49 @@ export const SupportAndAdmin: Story = {
       />
     </div>
   ),
+};
+
+/**
+ * F11 4.1.1, 4.1.2: a courier signed out by a ban (red chip and banner, first on the board) and
+ * an order a customer's ban lets finish (blue chip). Support and admin only.
+ */
+export const BanFlags: Story = {
+  render: () => {
+    const signedOut = outForDeliveryCard();
+    const cards = [
+      {
+        ...signedOut,
+        banFlag: {
+          kind: 'courier-signed-out' as const,
+          courierName: 'Grace Okafor',
+          phone: '+16175550166',
+        },
+      },
+      fullCard(seed('S1103'), { banFlag: { kind: 'hand-over-by-phone' } }),
+    ];
+    return (
+      <div className="w-[992px] space-y-4">
+        <BannerStack className="px-0">
+          <SignedOutCourierBanners cards={cards} onOpen={noop} />
+        </BannerStack>
+        <div className="flex flex-wrap items-start gap-3 bg-neutral-7 p-3">
+          {cards.map((card) => (
+            <Card key={card.id} staff="support" card={card} />
+          ))}
+        </div>
+      </div>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByText(
+        "Order S1109: Grace O. was signed out and can't finish the delivery. Call Grace on (617) 555-0166.",
+      ),
+    ).toBeInTheDocument();
+    await expect(canvas.getByText('Courier signed out · call Grace')).toBeInTheDocument();
+    await expect(canvas.getByText('Confirm hand-over by phone')).toBeInTheDocument();
+  },
 };
 
 /** Moving, the Undo row, each reason block, the demo, offline, a sold-out dish, 8 lines. */

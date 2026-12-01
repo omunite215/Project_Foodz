@@ -74,6 +74,7 @@ import {
 } from '@/lib/partner-review/text';
 import { applicationHref, listHref } from '@/lib/partner-review/url';
 import { useOnline } from '@/lib/use-online';
+import { accountHref } from '@/lib/admin/users-url';
 import { cn } from '@/lib/utils';
 import { ApplicationHistory } from './application-history';
 import { DecisionDialog, type DialogDraft, EMPTY_DRAFT } from './decision-dialogs';
@@ -221,6 +222,15 @@ function DecisionBlock({ review, timeZone }: { review: PartnerReview; timeZone: 
           </span>
         </p>
         <p>Bans are managed on the account, not here.</p>
+        {review.userId ? (
+          // F11 2.10: SUPPORT and ADMIN open the account from here.
+          <Link
+            href={accountHref(review.userId)}
+            className="inline-flex h-11 items-center font-medium text-neutral-1 underline underline-offset-4"
+          >
+            Open account
+          </Link>
+        ) : null}
       </section>
     );
   }

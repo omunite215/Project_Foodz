@@ -91,7 +91,7 @@ const DIEGO = [
 ];
 
 const CSV_HEADER =
-  'Partner ID,Partner,Vehicle,From,To,Deliveries,Delivery pay,Tips,Bonuses and adjustments,Earned,Cash collected,Cash handed in,Paid out,Opening balance,Closing balance';
+  'Partner ID,Partner,Vehicle,From,To,Deliveries,Delivery pay,Tips,Bonuses and adjustments,Earned,Cash collected,Cash handed in,Paid out,Opening balance,Closing balance,Status';
 
 test.beforeEach(() => {
   test.skip(!SAMPLE_PASSWORD, 'Needs the sample password (E2E_SEED_OUTPUT).');
@@ -320,9 +320,9 @@ test('ADMIN downloads the CSV: every row, no names in the file name, numbers unt
   const diego = lines.find((line) => line.includes(',Diego Alvarez,'));
   expect(diego).toBeDefined();
   // A negative balance is a number, never guarded with a quote (A64.2).
-  expect(diego?.endsWith(',0.00,-142.70')).toBe(true);
+  expect(diego?.endsWith(',0.00,-142.70,active')).toBe(true);
   const luis = lines.find((line) => line.includes(',Luis Moreno,'));
-  expect(luis?.endsWith(',96.40,118.38')).toBe(true);
+  expect(luis?.endsWith(',96.40,118.38,active')).toBe(true);
   // The formula guard: no text cell may start with =, +, - or @ unless it carries the quote.
   for (const line of lines.slice(1)) {
     const name = line.split(',')[1] ?? '';

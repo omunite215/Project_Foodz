@@ -38,6 +38,7 @@ import { useCartActions } from '@/lib/data/cart';
 import {
   acceptedCancelHelpSentence,
   acceptedCancelSentence,
+  courierHidden,
   courierShown,
   currentStep,
   isCollected,
@@ -111,7 +112,8 @@ export function OrderPage({ view: initial, payment }: OrderPageProps) {
   const cart = useCartActions();
   const [shown, setShown] = useState({ from: initial, view: initial });
   if (shown.from !== initial) setShown({ from: initial, view: initial });
-  const view = shown.view;
+  // F11 S6.2: a courier signed out mid-delivery is named nowhere on this page.
+  const view = courierHidden(shown.view);
   const setView = (next: OrderView) => setShown((current) => ({ ...current, view: next }));
   // F9 (design 2.3): the rating card's answer replaces the order's card in place.
   const setRating = (rating: NonNullable<OrderView['progress']['rating']>) =>
@@ -325,9 +327,11 @@ export function OrderPage({ view: initial, payment }: OrderPageProps) {
   // F7 (design 3.1): a new courier line is read once while the page is open, never on load; a
   // change of status is read by the live hook with its line.
   const heroLine =
-    step && (state === 'placed' || state === 'delivered')
-      ? stepLine(view, step, isCollected(view))
-      : null;
+    view.progress.delivery?.problem === 'courier-signed-out' && state === 'placed'
+      ? 'Your order is on its way.'
+      : step && (state === 'placed' || state === 'delivered')
+        ? stepLine(view, step, isCollected(view))
+        : null;
   const shownLine = useRef({ line: heroLine, status: view.status });
   useEffect(() => {
     const before = shownLine.current;
@@ -373,8 +377,10 @@ export function OrderPage({ view: initial, payment }: OrderPageProps) {
     mapHadFocus.current = false;
     requestAnimationFrame(() => (nowLineRef.current ?? statusRef.current)?.focus());
   }, [tracked]);
+  // F11 6.5: a courier signed out mid-delivery takes the map away; the code card stays.
+  const courierSignedOut = view.progress.delivery?.problem === 'courier-signed-out';
   const mapCard = (slot: 'card' | 'side') =>
-    liveTracking ? (
+    liveTracking && !courierSignedOut ? (
       <div {...mapFocus}>
         <TrackingMapCard
           key={slot}

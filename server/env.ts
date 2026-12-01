@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { clientIpOptInRefused, clientIpWarning } from './client-ip';
 import { hashKeyDistinct } from './security/key-checks';
 import { dispatchOverridesRefused, dispatchTimingWarning } from './modules/delivery/rules';
+import { photonTestUrlProblem, photonTestUrlWarning } from './photon-test-url';
 
 const bool = z
   .enum(['true', 'false', '1', '0'])
@@ -105,7 +106,11 @@ if (clientIpOptInRefused(process.env)) {
 if (dispatchOverridesRefused(process.env)) {
   throw new Error('FOODZ_TEST_TIMING is for tests only and is refused on production deployments.');
 }
+const photonProblem = photonTestUrlProblem(process.env);
+if (photonProblem) throw new Error(photonProblem);
 const timingWarning = dispatchTimingWarning(process.env);
 if (timingWarning) console.warn(timingWarning);
 const ipWarning = clientIpWarning(process.env);
 if (ipWarning) console.warn(ipWarning);
+const photonWarning = photonTestUrlWarning(process.env);
+if (photonWarning) console.warn(photonWarning);

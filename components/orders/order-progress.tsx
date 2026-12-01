@@ -58,6 +58,7 @@ import {
 import { timelineLabel } from '@/lib/order-text';
 import { cn } from '@/lib/utils';
 import { CourierBlock } from './courier-block';
+import { DeliveryProblemBanner } from './delivery-problem-banner';
 import { PHONE_LINK_TARGET, WithPhone } from './with-phone';
 import { CompactProgress, DeliveryCodeCard, TrackingArrivalRow } from './tracking';
 
@@ -372,6 +373,9 @@ export function ProgressCard({
   const courier = courierShown(view);
   // F7: in the server's HTML the courier block shows at once; one that arrives live rises in.
   const [courierAtLoad] = useState(courier?.firstName ?? null);
+  // F11 6.5: the courier was signed out; the banner replaces the arrival row, map and courier.
+  const problem = view.progress.delivery?.problem === 'courier-signed-out';
+  const [problemAtLoad] = useState(problem);
   if (!steps) return null;
   const courierBlock = courier ? (
     <CourierBlock
@@ -408,31 +412,41 @@ export function ProgressCard({
           <div className="max-md:hidden">
             <OrderStepper steps={steps} now={now} timeZone={view.store.timeZone} />
           </div>
-          <TrackingArrivalRow
-            orderId={view.id}
-            tracking={tracking.tracking}
-            courierFirst={tracking.courierFirst}
-            asOf={view.progress.asOf}
-            timeZone={view.store.timeZone}
-            phone={view.store.phone}
-            fallback={<ArrivalRow view={view} />}
-          />
+          {problem ? (
+            <DeliveryProblemBanner phone={view.store.phone} animateIn={!problemAtLoad} />
+          ) : (
+            <TrackingArrivalRow
+              orderId={view.id}
+              tracking={tracking.tracking}
+              courierFirst={tracking.courierFirst}
+              asOf={view.progress.asOf}
+              timeZone={view.store.timeZone}
+              phone={view.store.phone}
+              fallback={<ArrivalRow view={view} />}
+            />
+          )}
           {tracking.tracking.code ? (
             <DeliveryCodeCard
               code={tracking.tracking.code}
-              courierFirst={tracking.courierFirst}
+              courierFirst={problem ? null : tracking.courierFirst}
               highlighted={tracking.tracking.almost || tracking.atDoor}
               animateIn={tracking.codeAnimateIn}
             />
           ) : null}
-          {tracking.map ? <div className="mt-4 lg:hidden">{tracking.map}</div> : null}
-          {courierBlock}
+          {tracking.map && !problem ? <div className="mt-4 lg:hidden">{tracking.map}</div> : null}
+          {problem ? null : courierBlock}
         </>
       ) : (
         <>
           <OrderStepper steps={steps} now={now} timeZone={view.store.timeZone} />
-          {courierBlock}
-          <ArrivalRow view={view} />
+          {problem ? (
+            <DeliveryProblemBanner phone={view.store.phone} animateIn={!problemAtLoad} />
+          ) : (
+            <>
+              {courierBlock}
+              <ArrivalRow view={view} />
+            </>
+          )}
         </>
       )}
       <ConnectionLine state={live.state} returnPath={live.returnPath} />

@@ -433,6 +433,8 @@ describe('the order he holds', () => {
       orderNumber: '1042',
       pay: '$7.64',
       today: { earnedCents: 1957, deliveries: 3 },
+      // F11 N4: when the delivered body appeared, for the cover that follows it.
+      at: expect.any(Number),
     });
     // QA F4: Home's line takes the same figures, and keeps them after the sheet closes.
     clearDelivered();
@@ -497,6 +499,7 @@ describe('the order he holds', () => {
       orderNumber: '1042',
       pay: '$7.64',
       today: null,
+      at: expect.any(Number),
     });
   });
 

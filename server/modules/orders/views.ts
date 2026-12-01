@@ -31,6 +31,7 @@ export function cancelReasonOf(value: string | null): CancelReason | null {
       return value;
     case 'staff':
     case 'kitchen-refused':
+    case 'account-banned':
       return 'store';
     default:
       return null;

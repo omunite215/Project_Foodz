@@ -4,9 +4,11 @@ import { usePathname } from 'next/navigation';
 import { type ReactNode, useState } from 'react';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { useSessionEnded } from '@/lib/session-ended';
 import { useMediaQuery } from '@/lib/use-media-query';
 import { AdminSidebar } from './admin-sidebar';
 import { UrgentSkipLink } from '@/components/support/staff/urgent-banner';
+import { StaffSignedOutCover } from './signed-out-overlay';
 import { StaffShellProvider, type StaffShellValue } from './staff-shell-context';
 
 /*
@@ -68,15 +70,20 @@ export function AdminShell({
   sidebarOpen: boolean | null;
   children: ReactNode;
 }) {
+  // F11 4.4: the session ended under this tab; everything behind the cover is inert.
+  const ended = useSessionEnded();
   return (
     <StaffShellProvider value={shell}>
-      <UrgentSkipLink />
-      <SkipLink />
-      {shell.frame === 'sidebar' ? (
-        <WithSidebar saved={sidebarOpen}>{children}</WithSidebar>
-      ) : (
-        <div className="flex min-h-dvh min-w-0 flex-col bg-neutral-8">{children}</div>
-      )}
+      <div className="contents" inert={ended || undefined}>
+        <UrgentSkipLink />
+        <SkipLink />
+        {shell.frame === 'sidebar' ? (
+          <WithSidebar saved={sidebarOpen}>{children}</WithSidebar>
+        ) : (
+          <div className="flex min-h-dvh min-w-0 flex-col bg-neutral-8">{children}</div>
+        )}
+      </div>
+      {ended ? <StaffSignedOutCover /> : null}
     </StaffShellProvider>
   );
 }

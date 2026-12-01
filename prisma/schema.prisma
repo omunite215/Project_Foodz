@@ -40,6 +40,10 @@ model User {
   deletedAt            DateTime? @map("deleted_at")
   createdAt            DateTime  @default(now()) @map("created_at")
   updatedAt            DateTime  @updatedAt @map("updated_at")
+  /// F11: moves on every staff change to the account (bans, roles, sign-outs), for dialogs' races.
+  accountVersion       Int       @default(0) @map("account_version")
+  /// F11 (U22): written at most every 5 minutes per account.
+  lastSeenAt           DateTime? @map("last_seen_at")
 
   sessions        Session[]
   accounts        Account[]
@@ -51,14 +55,20 @@ model User {
   redemptions     CouponRedemption[]
   reviews         Review[]
   partnerRatings  PartnerRating[]
-  supportCases    SupportCase[]      @relation("CaseCustomer")
-  reportsFiled    PartnerReport[]    @relation("ReportReporter")
+  supportCases    SupportCase[]        @relation("CaseCustomer")
+  reportsFiled    PartnerReport[]      @relation("ReportReporter")
   notifications   Notification[]
   blogPosts       BlogPost[]
   uploads         Upload[]
   contentVersions ContentVersion[]
-  soldOutDishes   MenuItem[]         @relation("MenuItemSoldOutBy")
+  soldOutDishes   MenuItem[]           @relation("MenuItemSoldOutBy")
+  bans            UserBan[]
+  accountEvents   UserAccountEvent[]
+  cardPrints      PaymentFingerprint[]
 
+  @@index([phone])
+  @@index([createdAt])
+  @@index([lastSeenAt])
   @@map("users")
 }
 
@@ -258,6 +268,7 @@ enum DisputeStatus {
 // masked). Only the platform (checkout, webhooks, jobs) and non-demo operations staff write.
 // `number` comes from the order_number_seq sequence (1001, 1002, ...); the seed's sample keeps S1001.
 model Order {
+  banChoices            UserBanOrder[]
   id                    String                                 @id @default(uuid(7)) @db.Uuid
   number                String                                 @unique @default(dbgenerated("(nextval('order_number_seq'::regclass))::text"))
   userId                String                                 @map("user_id") @db.Uuid
@@ -599,6 +610,9 @@ model Delivery {
   version                 Int                @default(0)
   createdAt               DateTime           @default(now()) @map("created_at")
   updatedAt               DateTime           @updatedAt @map("updated_at")
+  /// F11 (A91.5): the courier was signed out by a ban while carrying the order.
+  courierSignedOutAt      DateTime?          @map("courier_signed_out_at")
+  pendingBans             UserBan[]
   order                   Order              @relation(fields: [orderId], references: [id], onDelete: Cascade)
   partner                 DeliveryPartner?   @relation(fields: [partnerId], references: [id], onDelete: SetNull)
   offers                  DeliveryOffer[]
@@ -910,6 +924,8 @@ model Review {
   excludedNote   String?      @map("excluded_note")
   moderatedBy    String?      @map("moderated_by") @db.Uuid
   moderatedAt    DateTime?    @map("moderated_at")
+  /// F11 (X4): the author is banned; not counted, apart from moderation.
+  authorBanned   Boolean      @default(false) @map("author_banned")
   createdAt      DateTime     @default(now()) @map("created_at")
   user           User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
   menuItem       MenuItem     @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
@@ -937,6 +953,8 @@ model PartnerRating {
   excludedNote   String?         @map("excluded_note")
   moderatedBy    String?         @map("moderated_by") @db.Uuid
   moderatedAt    DateTime?       @map("moderated_at")
+  /// F11 (X4): the author is banned; not counted, apart from moderation.
+  authorBanned   Boolean         @default(false) @map("author_banned")
   createdAt      DateTime        @default(now()) @map("created_at")
   user           User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
   partner        DeliveryPartner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
@@ -1009,6 +1027,7 @@ model SupportCase {
   decision       SupportDecision?
   refundPayments RefundPayment[]
   credit         Coupon?
+  bans           UserBan[]
 
   @@index([pool, status, dueAt])
   @@index([orderId])
@@ -1532,4 +1551,121 @@ model DemoRun {
 
   @@index([startedAt])
   @@map("demo_runs")
+}
+
+// ------------------------------------------------------------------ F11: users and bans
+
+/// F11 (K1): one record per ban, never deleted. Written only by the users module's database
+/// functions; the auth library's `banned` and `ban_reason` follow it (`ban_expires` stays empty).
+model UserBan {
+  id                    String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId                String             @map("user_id") @db.Uuid
+  state                 String
+  bannedBy              String?            @map("banned_by") @db.Uuid
+  bannedByName          String             @map("banned_by_name")
+  bannedByRole          String             @map("banned_by_role")
+  reason                String?
+  staffNote             String?            @map("staff_note")
+  source                String
+  sourceCaseId          String?            @map("source_case_id") @db.Uuid
+  startsAt              DateTime?          @map("starts_at")
+  endsAt                DateTime?          @map("ends_at")
+  startsAfterDeliveryId String?            @map("starts_after_delivery_id") @db.Uuid
+  pendingCapAt          DateTime?          @map("pending_cap_at")
+  startedHow            String?            @map("started_how")
+  endedAt               DateTime?          @map("ended_at")
+  endedBy               String?            @map("ended_by") @db.Uuid
+  endedByName           String?            @map("ended_by_name")
+  endedByRole           String?            @map("ended_by_role")
+  howEnded              String?            @map("how_ended")
+  endNote               String?            @map("end_note")
+  idempotencyKey        String             @unique @map("idempotency_key") @db.Uuid
+  version               Int                @default(0)
+  backfilled            Boolean            @default(false)
+  createdAt             DateTime           @map("created_at")
+  user                  User               @relation(fields: [userId], references: [id], onDelete: Restrict)
+  sourceCase            SupportCase?       @relation(fields: [sourceCaseId], references: [id], onDelete: Restrict)
+  startsAfterDelivery   Delivery?          @relation(fields: [startsAfterDeliveryId], references: [id], onDelete: Restrict)
+  orders                UserBanOrder[]
+  effects               UserBanEffect[]
+  events                UserAccountEvent[]
+
+  @@index([userId, createdAt])
+  @@index([bannedBy, createdAt])
+  @@map("user_bans")
+}
+
+/// F11 (K2.1): what staff chose for each order open at the ban.
+model UserBanOrder {
+  banId       String   @map("ban_id") @db.Uuid
+  orderId     String   @map("order_id") @db.Uuid
+  choice      String
+  finishNote  String?  @map("finish_note")
+  statusAtBan String   @map("status_at_ban")
+  paidWith    String   @map("paid_with")
+  createdAt   DateTime @map("created_at")
+  ban         UserBan  @relation(fields: [banId], references: [id], onDelete: Cascade)
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@id([banId, orderId])
+  @@index([orderId])
+  @@map("user_ban_orders")
+}
+
+/// F11 (A89): what a ban did, one row per planned effect, exactly once.
+model UserBanEffect {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  banId       String    @map("ban_id") @db.Uuid
+  phase       String
+  kind        String
+  targetKey   String    @default("") @map("target_key")
+  state       String    @default("pending")
+  detail      Json      @default("{}")
+  attempts    Int       @default(0)
+  failureCode String?   @map("failure_code")
+  plannedAt   DateTime  @map("planned_at")
+  settledAt   DateTime? @map("settled_at")
+  ban         UserBan   @relation(fields: [banId], references: [id], onDelete: Cascade)
+
+  @@unique([banId, phase, kind, targetKey], map: "user_ban_effects_once")
+  @@map("user_ban_effects")
+}
+
+/// F11 (K1.1, A87.6): the account's staff history, append-only.
+model UserAccountEvent {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  banId     String?   @map("ban_id") @db.Uuid
+  kind      String
+  actorKind String    @map("actor_kind")
+  actorId   String?   @map("actor_id") @db.Uuid
+  actorName String    @map("actor_name")
+  actorRole String    @map("actor_role")
+  oldEndsAt DateTime? @map("old_ends_at")
+  newEndsAt DateTime? @map("new_ends_at")
+  oldText   String?   @map("old_text")
+  newText   String?   @map("new_text")
+  note      String?
+  data      Json      @default("{}")
+  at        DateTime
+  user      User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  ban       UserBan?  @relation(fields: [banId], references: [id], onDelete: Cascade)
+
+  @@index([userId, at])
+  @@map("user_account_events")
+}
+
+/// F11 (A98.2): a keyed hash of a card's Stripe fingerprint; read only by the platform.
+model PaymentFingerprint {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId          String   @map("user_id") @db.Uuid
+  fingerprintHash String   @map("fingerprint_hash")
+  source          String
+  firstSeenAt     DateTime @map("first_seen_at")
+  lastSeenAt      DateTime @map("last_seen_at")
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, fingerprintHash])
+  @@index([fingerprintHash])
+  @@map("payment_fingerprints")
 }

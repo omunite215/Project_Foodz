@@ -1,4 +1,5 @@
 import { createStore } from '@tanstack/react-store';
+import { markSessionEnded } from '@/lib/session-ended';
 import {
   DISPATCH_DEFAULTS,
   type AcceptResult,
@@ -94,6 +95,8 @@ export interface DispatchState {
     pay: string;
     /** F9 P51.3: today's figures read with the hand-over, so they include this one. */
     today: { earnedCents: number; deliveries: number } | null;
+    /** When the delivered body appeared (epoch ms); F11's cover follows it 3 s later. */
+    at?: number;
   } | null;
   /** F8 P43.4: staff asked him to wait; the waiting card says so until the clock restarts. */
   askedToWaitAt: string | null;
@@ -271,6 +274,9 @@ function refusedSession(answer: Answer): boolean {
     onStatusEvent('SUSPENDED');
     return true;
   }
+  // F11 7.1, 7.2: the session ended (a ban, a role change, staff's sign-out everywhere). The shell
+  // draws its signed-out or carrying cover from this, even if the realtime event never came.
+  if (answer.status === 401) markSessionEnded();
   return answer.status === 401;
 }
 
@@ -1007,7 +1013,12 @@ export async function handOverCode(
       ownRelease = held.deliveryId;
       // The delivered moment first, so the sheet goes straight from the code to the pay.
       set({
-        delivered: { orderNumber: held.orderNumber, pay, today: result.today ?? null },
+        delivered: {
+          orderNumber: held.orderNumber,
+          pay,
+          today: result.today ?? null,
+          at: Date.now(),
+        },
         ...(result.today ? { latestToday: { ...result.today, at: Date.now() } } : {}),
       });
       if (get().delivery?.deliveryId === held.deliveryId) endHeld(held);
@@ -1033,6 +1044,14 @@ export async function handOverCode(
     return { kind: 'gone' };
   }
   return { kind: 'failed' };
+}
+
+/**
+ * F11 7.2 (F8 P44.2): the session ended; the customer's name, address and phone leave the app's
+ * memory before the cover draws. Offers on screen go too.
+ */
+export function forgetForSignOut() {
+  set({ delivery: null, delivered: null, movedBackAt: null, askedToWaitAt: null });
 }
 
 /** "Back to waiting", or the sheet's own 8 seconds: the delivered moment is over. */

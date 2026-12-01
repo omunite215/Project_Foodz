@@ -77,7 +77,9 @@ export type PartnerAvailabilityReason =
   | 'signed-out'
   | 'demo-other-visitor'
   // F7 P25.2: three automatic offers in a row shown on the phone and not answered.
-  | 'missed-offers';
+  | 'missed-offers'
+  // F11 X3.1: the account was banned (the phone shows only "You've been signed out").
+  | 'banned';
 
 /**
  * On `private-partner-{id}`: the partner went online or offline. `changeId` matches the one in
@@ -212,6 +214,14 @@ export interface RealtimeEvents {
   'help.changed': { at: string };
   /** F10, on `private-partner-{id}`: one of his reports or notices changed. */
   'report.changed': { at: string };
+  /**
+   * F11, on `private-user-{id}` (and `private-partner-{id}` for a courier): this account's
+   * sessions ended (a ban, a role change, staff's sign-out everywhere). No reason and no text
+   * (Y3.1); open screens show the signed-out notice.
+   */
+  'session.ended': { at: string };
+  /** F11, on `private-users` or `private-users-staff`: one account's row changed; lists refetch it. */
+  'users.changed': { id: string; at: string };
 }
 
 export type RealtimeEventName = keyof RealtimeEvents;

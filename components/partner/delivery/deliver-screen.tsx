@@ -7,6 +7,7 @@ import {
   KeyRound,
   type LucideIcon,
   Phone,
+  PhoneCall,
   SearchX,
   ShoppingBag,
   TriangleAlert,
@@ -283,6 +284,7 @@ export function DeliverScreen({
   onRetryLocation,
   onOpenProblems,
   problemRef,
+  onEnterCode,
 }: {
   delivery: PartnerDeliveryF8;
   notices?: ReactNode;
@@ -294,8 +296,11 @@ export function DeliverScreen({
   onRetryLocation: () => void;
   onOpenProblems: () => void;
   problemRef?: Ref<HTMLButtonElement>;
+  /** F11 7.3: with a staff hand-over, the code entry is a quiet link under the facts. */
+  onEnterCode?: () => void;
 }) {
   const dropoff = delivery.dropoff;
+  const handOver = delivery.handOverByStaff === true;
   const first = dropoff?.firstName ?? 'the customer';
   const noAnswer = delivery.noAnswer;
   const restarted = noAnswer?.waitRestartedAt ?? null;
@@ -320,6 +325,16 @@ export function DeliverScreen({
         <WaitingCard delivery={delivery} serverNow={serverNow} askedToWait={askedToWait} />
         <ProblemOutcome delivery={delivery} />
       </div>
+      {handOver ? (
+        // F11 7.3 (A90.1): staff let a banned customer's order finish. He's never told why.
+        <PartnerNotice
+          tone="muted"
+          icon={PhoneCall}
+          action={<CallKitchenLink phone={delivery.kitchen.phone} />}
+        >
+          Call Foodz Kitchen at the door. They&apos;ll confirm the hand-over.
+        </PartnerNotice>
+      ) : null}
       {notices}
       {locationOff ? (
         <LocationHelpCard
@@ -374,6 +389,17 @@ export function DeliverScreen({
           {delivery.itemsText}
         </Fact>
       </dl>
+      {handOver && onEnterCode ? (
+        <div className="text-center">
+          <button
+            type="button"
+            onClick={onEnterCode}
+            className="inline-flex h-12 items-center justify-center px-2 text-button-2 font-medium text-strong underline underline-offset-4"
+          >
+            Have the code? Enter it
+          </button>
+        </div>
+      ) : null}
       <div className="mt-2 text-center">
         <button
           ref={problemRef}
@@ -391,10 +417,20 @@ export function DeliverScreen({
 export function DeliverDock({
   onEnterCode,
   buttonRef,
+  handOverPhone = null,
 }: {
   onEnterCode: () => void;
   buttonRef?: Ref<HTMLButtonElement>;
+  /** F11 7.3, D19: the customer can't see her code, so the dock calls the kitchen. */
+  handOverPhone?: string | null;
 }) {
+  if (handOverPhone) {
+    return (
+      <Dock withTabBar>
+        <CallKitchenLink phone={handOverPhone} variant="default" dock />
+      </Dock>
+    );
+  }
   return (
     <Dock withTabBar>
       <DockButton icon={KeyRound} buttonRef={buttonRef} onPress={onEnterCode}>

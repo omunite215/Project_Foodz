@@ -205,3 +205,34 @@ describe('reseeding after real payouts and cash hand-ins', () => {
     ).toBe('READY');
   }, 180_000);
 });
+
+describe('reseeding after a ban', () => {
+  it('resets the board when a ban listed one of its orders (F11)', async () => {
+    // A QA pass or an e2e run bans Priya while S1103 is open: the ban keeps the order (RESTRICT).
+    const priya = await userIdOf('second.customer@foodz.example');
+    const s1103 = boardFixtureId('S1103');
+    const [ban] = await migrator.$queryRaw<{ id: string }[]>`
+      INSERT INTO user_bans (id, user_id, state, banned_by_name, banned_by_role, source,
+                             idempotency_key, starts_at, started_how, created_at)
+      VALUES (gen_random_uuid(), ${priya}::uuid, 'ACTIVE', 'Morgan Diaz', 'support', 'account',
+              gen_random_uuid(), now(), 'now', now())
+      RETURNING id::text AS id`;
+    await migrator.$executeRaw`
+      INSERT INTO user_ban_orders (ban_id, order_id, choice, status_at_ban, paid_with, created_at)
+      VALUES (${ban!.id}::uuid, ${s1103}::uuid, 'cancel', 'PLACED', 'sample', now())`;
+
+    const people = await boardPeople();
+    await migrator.$transaction((tx) => resetBoardFixtures(tx, people, new Date()), {
+      timeout: 30_000,
+    });
+    expect(
+      await migrator.order.findUniqueOrThrow({ where: { id: s1103 }, select: { number: true } }),
+    ).toEqual({ number: 'S1103' });
+    // The ban itself stays; only its link to the removed order goes.
+    expect(
+      await migrator.$queryRaw<{ n: bigint }[]>`
+      SELECT count(*)::bigint AS n FROM user_bans WHERE id = ${ban!.id}::uuid`,
+    ).toEqual([{ n: 1n }]);
+    await migrator.$executeRaw`DELETE FROM user_bans WHERE id = ${ban!.id}::uuid`;
+  });
+});

@@ -7,9 +7,13 @@ import { getSession } from '@/server/auth/session';
 import { unauthenticated } from '@/server/errors';
 import { dismissNotice, setFlashNotice } from './notices';
 import {
+  confirmTwoFactorInput,
   deleteAccountInput,
   deviceIdInput,
   dismissNoticeInput,
+  newBackupCodesInput,
+  startTwoFactorSetupInput,
+  turnOffTwoFactorInput,
   updateProfileInput,
 } from './schema';
 import {
@@ -22,6 +26,12 @@ import {
   signOutOtherDevices,
   updateProfile,
 } from './service';
+import {
+  confirmTwoFactor,
+  newBackupCodes,
+  startTwoFactorSetup,
+  turnOffTwoFactor,
+} from './two-factor';
 
 /** The session behind this request; the device the caller is using. */
 async function currentSession(): Promise<CurrentSession> {
@@ -69,6 +79,58 @@ export const deleteAccountAction = userAction
     await setFlashNotice('account-deleted');
     return result;
   });
+
+// Two-factor sign-in (F11 §12). Each answers with the library's own session cookie changes.
+
+const NOT_ON_DEMO = 'Not available on the demo account.';
+
+export const startTwoFactorSetupAction = userAction
+  .metadata({
+    name: 'account.twoFactor.start',
+    rateLimit: 'account.update',
+    write: true,
+    demoMessage: NOT_ON_DEMO,
+  })
+  .inputSchema(startTwoFactorSetupInput)
+  .action(async ({ parsedInput, ctx }) =>
+    startTwoFactorSetup(ctx.actor, parsedInput, new Headers(await headers())),
+  );
+
+export const confirmTwoFactorAction = userAction
+  .metadata({
+    name: 'account.twoFactor.confirm',
+    rateLimit: 'account.update',
+    write: true,
+    demoMessage: NOT_ON_DEMO,
+  })
+  .inputSchema(confirmTwoFactorInput)
+  .action(async ({ parsedInput, ctx }) =>
+    confirmTwoFactor(ctx.actor, parsedInput, new Headers(await headers())),
+  );
+
+export const newBackupCodesAction = userAction
+  .metadata({
+    name: 'account.twoFactor.codes',
+    rateLimit: 'account.update',
+    write: true,
+    demoMessage: NOT_ON_DEMO,
+  })
+  .inputSchema(newBackupCodesInput)
+  .action(async ({ parsedInput, ctx }) =>
+    newBackupCodes(ctx.actor, parsedInput, new Headers(await headers())),
+  );
+
+export const turnOffTwoFactorAction = userAction
+  .metadata({
+    name: 'account.twoFactor.off',
+    rateLimit: 'account.update',
+    write: true,
+    demoMessage: NOT_ON_DEMO,
+  })
+  .inputSchema(turnOffTwoFactorInput)
+  .action(async ({ parsedInput, ctx }) =>
+    turnOffTwoFactor(ctx.actor, parsedInput, new Headers(await headers())),
+  );
 
 /** Dismisses a notice in the layout. Works signed out (flash notices). */
 export const dismissNoticeAction = publicAction

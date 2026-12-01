@@ -44,6 +44,7 @@ import {
   exportSavedCards,
 } from '@/server/modules/payments/service';
 import { describeDevice } from './devices';
+import { twoFactorState } from './two-factor-rules';
 import {
   anonymizeAccount,
   countDeliveriesInProgress,
@@ -138,6 +139,7 @@ export async function getMyAccount(actor: UserActor): Promise<AccountDto> {
     isDemo: profile.isDemo,
     isStaff: isStaff(role),
     twoFactorEnabled: Boolean(profile.twoFactorEnabled),
+    twoFactor: twoFactorState(role, Boolean(profile.twoFactorEnabled), methods.hasPassword),
     hasPassword: methods.hasPassword,
     googleLinked: methods.providers.includes('google'),
     signInMethods,

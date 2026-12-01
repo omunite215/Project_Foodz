@@ -32,6 +32,7 @@ export function ActionDialog({
   formRef,
   closeOnly = false,
   footerNote,
+  size = 'default',
   children,
 }: {
   open: boolean;
@@ -57,6 +58,8 @@ export function ActionDialog({
   closeOnly?: boolean;
   /** A line above the buttons in place of "This can't be undone." (F6: "This takes effect at once."). */
   footerNote?: ReactNode;
+  /** F11 3.1: the Ban dialog is 640 px from md, so an order's choices and its line sit side by side. */
+  size?: 'default' | 'wide';
   children: ReactNode;
 }) {
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -88,7 +91,8 @@ export function ActionDialog({
         className={cn(
           'flex flex-col gap-0 overflow-hidden bg-white p-0 text-neutral-2 ring-0',
           'max-md:inset-0 max-md:top-0 max-md:left-0 max-md:h-dvh max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none max-md:motion-safe:data-open:slide-in-from-bottom-6',
-          'md:max-h-[calc(100dvh-4rem)] md:w-[calc(100%-2rem)] md:max-w-lg md:rounded-2xl md:shadow-raised',
+          'md:max-h-[calc(100dvh-4rem)] md:w-[calc(100%-2rem)] md:rounded-2xl md:shadow-raised',
+          size === 'wide' ? 'md:max-w-[40rem]' : 'md:max-w-lg',
           'duration-200 motion-reduce:duration-120 motion-reduce:data-open:zoom-in-100 motion-reduce:data-closed:zoom-out-100',
         )}
       >

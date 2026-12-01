@@ -29,6 +29,7 @@ import { authPageHref, returnRoute } from '@/lib/auth-links';
 import { forgetEmail, recalledEmail, rememberEmail } from '@/lib/email-handoff';
 import { signInFor } from '@/lib/sign-in-reason';
 import { AuthTitle } from './auth-title';
+import { banScreenOf, useShowBanScreen } from './ban-screen';
 import { SignInReasonNotice } from './sign-in-reason';
 
 const fields = z.object({
@@ -91,6 +92,7 @@ export function SignInForm({
     googleError ? { code: 'GOOGLE', message: GOOGLE_ERRORS[googleError] ?? GOOGLE_FAILED } : null,
   );
   const [blocked, setBlocked] = useState(false);
+  const banScreen = useShowBanScreen();
   const alertId = `${id}-alert`;
   const emailId = `${id}-email`;
   const passwordId = `${id}-password`;
@@ -110,6 +112,12 @@ export function SignInForm({
     if (notice) focusThenAnnounce(noticeRef.current, NOTICES[notice].text);
     else if (takeNoticeFocus('/sign-in')) focusThenAnnounce(titleRef.current);
   }, [notice]);
+
+  // F11 D15: back from the ban screen, the form is empty and Email takes focus.
+  const fresh = banScreen?.fresh ?? false;
+  useEffect(() => {
+    if (fresh) document.getElementById(emailId)?.focus();
+  }, [fresh, emailId]);
 
   // The email typed on another sign-in page (design 3.8).
   useEffect(() => {
@@ -190,8 +198,20 @@ export function SignInForm({
         }
         fail({ code: 'CAPTCHA_UNAVAILABLE', message: CHECK_FAILED_TEXT });
         return;
+      case 'ACCOUNT_SUSPENDED': {
+        // F11 6.2: the right password met a suspended account; the ban screen replaces the form.
+        const ban = banScreenOf(error.details);
+        if (ban && banScreen) {
+          form.setFieldValue('password', '', { dontUpdateMeta: true, dontValidate: true });
+          banScreen.show(ban);
+          return;
+        }
+        form.setFieldValue('password', '', { dontUpdateMeta: true, dontValidate: true });
+        setCaptcha(true);
+        fail(error, passwordId);
+        return;
+      }
       case 'INVALID_CREDENTIALS':
-      case 'ACCOUNT_SUSPENDED':
         // Emptied without a check: the alert says what went wrong, so the field shows no
         // "Enter your password." until the person leaves it empty themselves.
         form.setFieldValue('password', '', { dontUpdateMeta: true, dontValidate: true });

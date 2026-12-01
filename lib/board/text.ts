@@ -304,6 +304,8 @@ export function actorText(actor: TimelineActor, withRole = true): string {
       const name = actor.name ?? 'A staff member';
       return withRole ? `${name} (${ROLE_LABELS[actor.role]})` : name;
     }
+    case 'support':
+      return 'Foodz support';
     case 'customer':
       return 'the customer';
     case 'stripe':
@@ -762,6 +764,7 @@ export function timelineText(entry: StaffTimelineEntry): TimelineText {
       if (entry.reason === 'payment-expired') return plain('Expired: not paid within 15 minutes');
       if (entry.reason === 'account-deleted')
         return plain('Cancelled: the customer deleted their account');
+      if (entry.reason === 'account-banned') return plain(`Cancelled · account banned by ${by}`);
       const reason = entry.code ? `: ${RECORDED_CANCEL_LABELS[entry.code]}` : '';
       const dishes = entry.dishes.length ? ` (${joinWords(entry.dishes)})` : '';
       return plain(`Cancelled by ${by}${reason}${dishes}`, null, entry.note);

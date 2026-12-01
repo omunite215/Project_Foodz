@@ -293,6 +293,8 @@ export interface PartnerBadge {
 
 export interface PartnerReview {
   partnerId: string;
+  /** F11: "Open account" on the partner page. Optional so older fixtures still type-check. */
+  userId?: string;
   /** Send back as `expectedVersion` with every decision (A26.1). */
   version: number;
   asOf: string;

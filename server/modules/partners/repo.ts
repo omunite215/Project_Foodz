@@ -388,6 +388,7 @@ export function findAccount(ctx: DbContext, userId: string) {
       role: true,
       isDemo: true,
       banned: true,
+      deletedAt: true,
       createdAt: true,
     },
   });

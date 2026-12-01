@@ -23,6 +23,7 @@ import {
   recordSignIn,
 } from '@/server/modules/account/identity';
 import { setWelcomeNotice } from '@/server/modules/account/notices';
+import { banScreenForEmail } from '@/server/modules/users/ban-screen';
 import { emailKey, takeAttempt } from '@/server/security/rate-limit';
 import { checkTurnstile, turnstileError } from '@/server/security/turnstile';
 import {
@@ -172,7 +173,10 @@ export async function signIn(input: unknown, request: FlowRequest): Promise<Sign
     }
     if (code === 'BANNED_USER') {
       await recordFailedSignIn(email, 'suspended');
-      throw new AppError('ACCOUNT_SUSPENDED', SUSPENDED, 403);
+      // F11 S1.2: the library checks the password before it refuses a banned account, so the
+      // ban screen's lines go only to someone who knows it. Never in the address or storage.
+      const ban = await banScreenForEmail(email);
+      throw new AppError('ACCOUNT_SUSPENDED', SUSPENDED, 403, ban ? { details: { ban } } : {});
     }
     await refund();
     throw inputError(error, 'password') ?? unexpected(error, 'sign-in');

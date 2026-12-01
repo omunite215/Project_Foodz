@@ -367,6 +367,8 @@ export type BoardStaffRole = 'kitchen' | 'support' | 'admin';
  */
 export type TimelineActor =
   | { kind: 'staff'; name: string | null; role: BoardStaffRole }
+  /** F11 A90.3: a ban's cancellation as the kitchen reads it, "Foodz support", never a name. */
+  | { kind: 'support' }
   | { kind: 'customer' }
   | { kind: 'stripe' }
   | { kind: 'system' };
@@ -442,6 +444,15 @@ export interface FullBoardCard extends BoardCardBase {
     /** A sample card order: no card payment behind it, so a cancellation refunds nothing. */
     sample?: boolean;
   };
+  /**
+   * F11 4.1.1, 4.1.2 (SUPPORT and ADMIN, never the demo admin or the kitchen): the courier was
+   * signed out mid-delivery ("Courier signed out · call Grace", with the banner's phone), or a
+   * banned customer's order finishes with staff confirming by phone.
+   */
+  banFlag?:
+    | { kind: 'courier-signed-out'; courierName: string; phone: string | null }
+    | { kind: 'hand-over-by-phone' }
+    | null;
 }
 
 export type BoardCard = KitchenBoardCard | FullBoardCard;
@@ -600,7 +611,7 @@ export type StaffTimelineEntry = TimelineBase &
     | { type: 'refused'; reason: RefuseReason; dishes: string[]; note: string | null }
     | {
         type: 'cancelled';
-        reason: 'customer' | 'payment-expired' | 'account-deleted' | 'staff';
+        reason: 'customer' | 'payment-expired' | 'account-deleted' | 'staff' | 'account-banned';
         code: RecordedCancelCode | null;
         dishes: string[];
         note: string | null;
@@ -692,7 +703,13 @@ interface DetailBase {
   };
   kitchenNote: string | null;
   cancellation: {
-    reason: 'customer' | 'payment-expired' | 'account-deleted' | 'staff' | 'kitchen-refused';
+    reason:
+      | 'customer'
+      | 'payment-expired'
+      | 'account-deleted'
+      | 'staff'
+      | 'kitchen-refused'
+      | 'account-banned';
     code: RecordedCancelCode | null;
     dishes: string[];
     by: TimelineActor;
@@ -750,6 +767,19 @@ export interface FullOrderDetail extends DetailBase {
    * Never on the kitchen's shape. Optional so older fixtures still type-check.
    */
   feedback?: StaffOrderFeedback | null;
+  /**
+   * F11 (§21 F5): an order a ban touches, for SUPPORT and ADMIN only; never on the kitchen's
+   * shape. `customerUserId` links the name to the account page (A87.7).
+   */
+  ban?: {
+    customerUserId: string;
+    /** "Courier signed out · call Grace": his name and phone, staff only (A91.5). */
+    courierSignedOut: { name: string; phone: string | null } | null;
+    /** "This courier's ban starts when this order ends." */
+    pendingBan: boolean;
+    /** "Allowed to finish by Morgan Diaz: …" (A90). */
+    finishByStaff: { note: string; byName: string } | null;
+  } | null;
   /** F10 (§7.6): the Support section for SUPPORT and ADMIN; never on the kitchen's shape. */
   support?: {
     cases: { caseId: string; number: number; kind: string; status: string }[];
@@ -945,6 +975,23 @@ export const staffCancelEventData = z
     note: storedNote,
     refundCents: z.int().min(0),
     /** The cancellation email already says the money is coming back: no refund email (F4 D45). */
+    refundAnnounced: z.boolean(),
+    sample: z.boolean(),
+    /** A promo's code given back; never a store credit's (F10 S5.5). */
+    codeReleased: z.string().max(40).nullable(),
+    /** F10 S5.5: the store credit that came back, by amount. */
+    creditReleasedCents: z.int().min(0).nullable().optional(),
+  })
+  .strict();
+
+/** F11 A90.1: `cancelled` by a ban, as the platform for the staff member who banned. */
+export const banCancelEventData = z
+  .object({
+    actor: z.literal('staff'),
+    by: eventActor,
+    reason: z.literal('account-banned'),
+    banId: z.uuid(),
+    refundCents: z.int().min(0),
     refundAnnounced: z.boolean(),
     sample: z.boolean(),
     /** A promo's code given back; never a store credit's (F10 S5.5). */

@@ -28,6 +28,8 @@ export interface CardDetails {
   expYear: number;
   /** The same card number gives the same fingerprint; used to merge duplicates. */
   fingerprint: string | null;
+  /** F11 B12: Stripe's live mode; only live cards are compared for the shared-card flag. */
+  livemode?: boolean;
 }
 
 export interface IntentState {
@@ -195,26 +197,28 @@ const idOf = (value: string | { id: string } | null | undefined) =>
   value === null || value === undefined ? null : typeof value === 'string' ? value : value.id;
 
 function cardOf(method: Stripe.PaymentMethod | null): CardDetails | null {
-  const card = method?.card;
-  if (!card) return null;
+  if (!method?.card) return null;
+  const card = method.card;
   return {
     brand: card.brand,
     last4: card.last4,
     expMonth: card.exp_month,
     expYear: card.exp_year,
     fingerprint: card.fingerprint ?? null,
+    livemode: method.livemode,
   };
 }
 
 function cardFromCharge(charge: Stripe.Charge | null): CardDetails | null {
   const card = charge?.payment_method_details?.card;
-  if (!card) return null;
+  if (!charge || !card) return null;
   return {
     brand: card.brand ?? 'card',
     last4: card.last4 ?? '0000',
     expMonth: card.exp_month,
     expYear: card.exp_year,
     fingerprint: card.fingerprint ?? null,
+    livemode: charge.livemode,
   };
 }
 

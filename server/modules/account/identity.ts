@@ -9,6 +9,7 @@ import { AppError } from '@/server/errors';
 import {
   findEmailForResetToken,
   findUserIdByEmail,
+  isEmailBanned,
   findUserRoleById,
   markEmailVerified,
   setEmailLinksValidAfter,
@@ -28,6 +29,7 @@ interface AuthUser {
   role?: string | null;
   isDemo?: boolean | null;
   deletedAt?: Date | string | null;
+  banned?: boolean | null;
 }
 
 const actorFor = (user: AuthUser): Actor => ({
@@ -37,8 +39,16 @@ const actorFor = (user: AuthUser): Actor => ({
   isDemo: Boolean(user.isDemo),
 });
 
-/** Demo inboxes are shared and deleted accounts have none: no account email goes to either. */
-export const receivesAccountEmail = (user: AuthUser) => !user.isDemo && !user.deletedAt;
+/**
+ * Demo inboxes are shared and deleted accounts have none: no account email goes to either. A
+ * suspended account gets only the emails about its suspension (F11 X7.2).
+ */
+export const receivesAccountEmail = (user: AuthUser) =>
+  !user.isDemo && !user.deletedAt && !user.banned;
+
+/** F11 S4.2: a reset asked for a suspended account is answered without a link. */
+export const isSuspended = (user: AuthUser) =>
+  !user.isDemo && !user.deletedAt && user.banned === true;
 
 async function record(
   actor: Actor,
@@ -134,7 +144,14 @@ export async function notifyAccountExists(email: string) {
     if (error instanceof AppError) return;
     throw error;
   }
-  await queueAccountEmail({ kind: 'account-exists', to: email });
+  const suspended = await runAsSystem('sign-up attempt', (ctx) => isEmailBanned(ctx, email)).catch(
+    () => false,
+  );
+  // S4.1: the owner of a suspended account learns a new one can't be made with the address.
+  await queueAccountEmail({
+    kind: suspended ? 'account-exists-suspended' : 'account-exists',
+    to: email,
+  });
 }
 
 /**

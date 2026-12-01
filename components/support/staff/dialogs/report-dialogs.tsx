@@ -2,7 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { Info } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { openMoneyDialogAction } from '@/server/modules/earnings/actions';
 import { partnerVersionAction } from '@/server/modules/partners/review-actions';
 import {
@@ -35,6 +35,22 @@ import {
 } from '@/lib/admin/dialog-text';
 import { firstName, shortPerson } from '@/lib/admin/support-text';
 import { formatPrice } from '@/lib/format';
+import { BAN_STEP_UP_HINT, REPORT_BAN_REASON } from '@/lib/admin/users-text';
+import { useOnline } from '@/lib/use-online';
+import { useBanPreview } from '@/components/users/queries';
+import {
+  BanNoteField,
+  BanPreviewList,
+  BanReasonField,
+  banErrorsFrom,
+  type BanErrors,
+  type BanFormState,
+  banPayload,
+  DurationField,
+  initialBanForm,
+  PreviewState,
+  validateBan,
+} from '@/components/users/dialogs/ban-fields';
 import type { FullCaseView } from '../case-types';
 import { PAY_HINT, SUSPEND_HINT, useStepUp } from './use-step-up';
 
@@ -48,7 +64,13 @@ import { PAY_HINT, SUSPEND_HINT, useStepUp } from './use-step-up';
 interface DialogBase {
   view: FullCaseView;
   onClose: () => void;
-  onDone: (boardNotice: string | null, askedAdmin?: boolean) => void;
+  onDone: (
+    boardNotice: string | null,
+    askedAdmin?: boolean,
+    undoBan?: { userId: string; name: string },
+  ) => void;
+  /** The store's time zone, for a ban's end date (F11 3.3). */
+  timeZone?: string;
 }
 
 const CHOICE =
@@ -87,16 +109,31 @@ const categoryOf = (value: string | undefined): ReportCategory =>
 
 // ------------------------------------------------------------------ decide a report (3.19)
 
-export function DecideReportDialog({ view, onClose, onDone }: DialogBase) {
+export function DecideReportDialog({
+  view,
+  onClose,
+  onDone,
+  timeZone = 'America/New_York',
+}: DialogBase) {
   const courier = view.courier;
   const courierFirst = firstName(courier?.name);
   const formRef = useRef<HTMLFormElement>(null);
   const category = categoryOf(view.report?.category);
   const [decision, setDecision] = useState<'dismiss' | 'uphold' | ''>('');
   const [dismissReason, setDismissReason] = useState('');
-  const [action, setAction] = useState<'warn' | 'suspend' | 'none' | ''>(
-    courier?.suspended ? 'none' : '',
+  // F11 3.3: "Ban Diego" sits beside warn and suspend; never when he's already banned.
+  const canBan = Boolean(courier && view.actions.banCourier && !courier.banned);
+  const [action, setAction] = useState<'warn' | 'suspend' | 'ban' | 'none' | ''>(
+    courier?.banned || (courier?.suspended && !canBan) ? 'none' : '',
   );
+  const online = useOnline();
+  const [ban, setBan] = useState<BanFormState>(() =>
+    initialBanForm({ reason: REPORT_BAN_REASON[category] ?? '', note: `Case ${view.number}` }),
+  );
+  const [banErrors, setBanErrors] = useState<BanErrors>({});
+  const [banWarning, setBanWarning] = useState<string | null>(null);
+  const [nowMs] = useState(() => Date.now());
+  const preview = useBanPreview(courier?.userId ?? '', true, action === 'ban' && Boolean(courier));
   const [warning, setWarning] = useState(WARNING_PREFILL[category]);
   const [suspendReason, setSuspendReason] = useState(
     category === 'EXTRA_MONEY' ? 'Asked customers for extra money' : '',
@@ -107,6 +144,10 @@ export function DecideReportDialog({ view, onClose, onDone }: DialogBase) {
   const [key] = useState(() => crypto.randomUUID());
   const stepUp = useStepUp(false);
   const alert = useAlert();
+  const { show } = stepUp;
+  useEffect(() => {
+    if (action === 'ban' && preview.data?.stepUpRequired) show();
+  }, [action, preview.data?.stepUpRequired, show]);
   const version = useQuery({
     queryKey: ['partner-version', courier?.partnerId],
     enabled: action === 'suspend' && Boolean(courier),
@@ -130,6 +171,7 @@ export function DecideReportDialog({ view, onClose, onDone }: DialogBase) {
     ...(decision === 'uphold' && action === 'suspend'
       ? [`${courierFirst} is taken offline at once and can't go online until reinstated.`]
       : []),
+    ...(decision === 'uphold' && action === 'ban' ? ['The case closes as Upheld · banned.'] : []),
     ...(flags
       ? [
           `This makes 3 upheld reports for ${courierFirst} in 30 days. ${courierFirst} will be flagged on the partners list.`,
@@ -143,18 +185,39 @@ export function DecideReportDialog({ view, onClose, onDone }: DialogBase) {
         ? `Uphold and warn ${courierFirst}`
         : action === 'suspend'
           ? `Uphold and suspend ${courierFirst}`
-          : 'Uphold report';
+          : action === 'ban'
+            ? `Uphold and ban ${courierFirst}`
+            : 'Uphold report';
+  const banning = decision === 'uphold' && action === 'ban';
+  const banBlocked = banning
+    ? !online
+      ? "You're offline."
+      : preview.isPending || preview.isFetching
+        ? 'Checking what this ban will do…'
+        : null
+    : null;
   return (
     <ActionDialog
       open
+      size={banning ? 'wide' : 'default'}
       title={`Decide ${shortPerson(view.customer.name)}'s report about ${courier?.name ?? 'the courier'}`}
       pending={pending}
-      danger={action === 'suspend'}
+      danger={action === 'suspend' || banning}
       safeLabel="Cancel"
       actionLabel={label}
-      pendingLabel="Saving…"
+      pendingLabel={banning ? 'Upholding…' : 'Saving…'}
       closeOnly={alert.alert?.closeOnly}
-      footerNote={action === 'suspend' ? 'This takes effect at once.' : undefined}
+      blocked={Boolean(banBlocked) || (banning && (!preview.data || stepUp.locked))}
+      blockedReason={banBlocked}
+      footerNote={
+        action === 'suspend' || banning ? (
+          <p className="text-body-5 font-medium text-neutral-1">
+            {banning && preview.data?.carrying && ban.startAfterDelivery
+              ? preview.data.carrying.footerAfter
+              : 'This takes effect at once.'}
+          </p>
+        ) : undefined
+      }
       formRef={formRef}
       onClose={onClose}
       onSubmit={() => {
@@ -167,11 +230,15 @@ export function DecideReportDialog({ view, onClose, onDone }: DialogBase) {
         if (decision === 'uphold' && action === 'warn' && warning.trim() === '')
           found.warning = `Write a message for ${courierFirst}.`;
         setErrors(found);
-        if (Object.keys(found).length > 0 || !decision) {
+        const foundBan = banning ? validateBan(ban, preview.data, timeZone) : {};
+        setBanErrors(foundBan);
+        if (Object.keys(found).length > 0 || Object.keys(foundBan).length > 0 || !decision) {
           focusFirstProblem(formRef.current);
           return;
         }
         if (action === 'suspend' && version.data === undefined) return;
+        const banData = banning ? preview.data : undefined;
+        if (banning && !banData) return;
         setPending(true);
         void callAction(() =>
           decideCourierReportAction({
@@ -193,18 +260,57 @@ export function DecideReportDialog({ view, onClose, onDone }: DialogBase) {
                   },
                 }
               : {}),
-            ...(note.trim() ? { staffNote: note } : {}),
-            ...(action === 'suspend' ? stepUp.payload() : {}),
+            ...(banData
+              ? {
+                  ban: {
+                    accountVersion: banData.version,
+                    previewToken: banData.previewToken,
+                    ...banPayload(ban, banData),
+                  },
+                }
+              : {}),
+            ...(note.trim() && !banning ? { staffNote: note } : {}),
+            ...(action === 'suspend' || banning ? stepUp.payload() : {}),
           }),
-        ).then((result) => {
+        ).then(async (result) => {
+          if (result.ok) {
+            // Still pending while the case page reads its new state (review S3).
+            onDone(
+              result.data.boardNotice,
+              false,
+              banning && courier ? { userId: courier.userId, name: courier.name } : undefined,
+            );
+            return true;
+          }
           setPending(false);
-          if (result.ok) onDone(result.data.boardNotice);
-          else if (!stepUp.handle(result.error)) alert.show(result.error);
-          return result.ok;
+          const failure = result.error;
+          if (stepUp.handle(failure)) return false;
+          if (banning && failure.code === 'BAN_PREVIEW_CHANGED') {
+            await preview.refetch();
+            setBanWarning(
+              typeof failure.details?.words === 'string' ? failure.details.words : failure.message,
+            );
+            return false;
+          }
+          if (banning && failure.code === 'INVALID_INPUT' && failure.fieldErrors) {
+            const fromServer = banErrorsFrom(failure.fieldErrors);
+            if (Object.keys(fromServer).length > 0) {
+              setBanErrors(fromServer);
+              focusFirstProblem(formRef.current);
+              return false;
+            }
+          }
+          alert.show(failure);
+          return false;
         });
       }}
     >
       {alert.node}
+      {banWarning ? (
+        <FormAlert variant="warning" className="mb-4" tabIndex={-1}>
+          {banWarning}
+        </FormAlert>
+      ) : null}
       <div className="rounded-xl bg-neutral-7 p-4 text-body-5 text-neutral-1">
         <p className="font-medium">{view.report?.categoryWords}</p>
         {view.report?.description ? (
@@ -250,13 +356,21 @@ export function DecideReportDialog({ view, onClose, onDone }: DialogBase) {
       {decision === 'uphold' ? (
         <fieldset className="mt-4" aria-invalid={errors.action ? true : undefined}>
           <legend className="text-body-4 font-medium text-neutral-1">Action</legend>
-          {courier?.suspended ? (
+          {courier?.banned ? (
+            <p className="mt-1 text-body-5 text-neutral-3">{courierFirst} is already banned.</p>
+          ) : courier?.suspended ? (
             <p className="mt-1 text-body-5 text-neutral-3">{courierFirst} is already suspended.</p>
           ) : null}
           <div className="mt-2 space-y-1">
-            {(courier?.suspended
+            {(courier?.banned
               ? (['none'] as const)
-              : (['warn', 'suspend', 'none'] as const)
+              : courier?.suspended
+                ? canBan
+                  ? (['ban', 'none'] as const)
+                  : (['none'] as const)
+                : canBan
+                  ? (['warn', 'suspend', 'ban', 'none'] as const)
+                  : (['warn', 'suspend', 'none'] as const)
             ).map((value) => (
               <label
                 key={value}
@@ -273,7 +387,9 @@ export function DecideReportDialog({ view, onClose, onDone }: DialogBase) {
                   ? `Warn ${courierFirst}`
                   : value === 'suspend'
                     ? `Suspend ${courierFirst}`
-                    : 'No further action'}
+                    : value === 'ban'
+                      ? `Ban ${courierFirst}`
+                      : 'No further action'}
               </label>
             ))}
           </div>
@@ -334,15 +450,68 @@ export function DecideReportDialog({ view, onClose, onDone }: DialogBase) {
           {stepUp.field(SUSPEND_HINT)}
         </div>
       ) : null}
-      <div className="mt-4">
-        <StaffNoteField
-          required={decision === 'dismiss' && dismissReason === 'other'}
-          value={note}
-          error={errors.note ?? null}
-          onChange={setNote}
-          onBlur={() => undefined}
-        />
-      </div>
+      {banning ? (
+        <div className="mt-4 space-y-6">
+          <BanReasonField
+            firstName={courierFirst}
+            value={ban.reason}
+            error={banErrors.reason ?? null}
+            presets={preview.data?.presets ?? []}
+            hint={`${courierFirst} reads this on the sign-in screen and in the email. Leave out the customer's name and the order number.`}
+            onChange={(reason) => {
+              setBan((current) => ({ ...current, reason }));
+              setBanErrors({});
+            }}
+          />
+          <BanNoteField
+            value={ban.note}
+            error={banErrors.note ?? null}
+            onChange={(value) => setBan((current) => ({ ...current, note: value }))}
+          />
+          <DurationField
+            state={ban}
+            errors={banErrors}
+            nowMs={nowMs}
+            timeZone={timeZone}
+            onChange={(patch) => {
+              setBan((current) => ({ ...current, ...patch }));
+              setBanErrors({});
+            }}
+          />
+          <section aria-labelledby="report-ban-happens">
+            <h3 id="report-ban-happens" className="text-body-4 font-semibold text-neutral-1">
+              What will happen
+            </h3>
+            <div className="mt-3">
+              {preview.data ? (
+                <BanPreviewList
+                  preview={preview.data}
+                  state={ban}
+                  errors={banErrors}
+                  newOrderIds={new Set()}
+                  onChange={(patch) => setBan((current) => ({ ...current, ...patch }))}
+                />
+              ) : (
+                <PreviewState
+                  state={preview.isError ? 'failed' : 'loading'}
+                  onRetry={() => void preview.refetch()}
+                />
+              )}
+            </div>
+          </section>
+          {stepUp.field(BAN_STEP_UP_HINT)}
+        </div>
+      ) : (
+        <div className="mt-4">
+          <StaffNoteField
+            required={decision === 'dismiss' && dismissReason === 'other'}
+            value={note}
+            error={errors.note ?? null}
+            onChange={setNote}
+            onBlur={() => undefined}
+          />
+        </div>
+      )}
       <div className="mt-4">
         <OutcomeBox lines={outcome} />
       </div>

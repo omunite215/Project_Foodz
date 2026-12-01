@@ -9,6 +9,7 @@ import {
   MessageCircleQuestion,
   Scale,
   ShieldCheck,
+  ShieldBan,
   Siren,
   UserRound,
 } from 'lucide-react';
@@ -21,6 +22,7 @@ import {
 } from '@/server/modules/support/staff-actions';
 import { AdminPage } from '@/components/admin/admin-page';
 import { showBoardNotice } from '@/components/admin/board-notices';
+import { AccountDialog } from '@/components/users/dialogs/account-dialogs';
 import { useStaffShell } from '@/components/admin/staff-shell-context';
 import { BackLink } from '@/components/account/back-link';
 import { CustomerFeedbackSection } from '@/components/board/detail/customer-feedback';
@@ -36,6 +38,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { callAction } from '@/lib/action-result';
+import { caseStatusChipText } from '@/lib/admin/case-history';
 import {
   caseTitle,
   firstName,
@@ -53,6 +56,7 @@ import { useOnline } from '@/lib/use-online';
 import { cn } from '@/lib/utils';
 import { type CasePageView, type FullCaseView, isFullCase } from '../case-types';
 import { type CaseDialogKind, CaseDialogs } from '../dialogs/case-dialogs';
+import { CaseHistory } from './case-history';
 import { DueBlock } from '../queue/due-block';
 import {
   CARD,
@@ -163,6 +167,7 @@ function FullCase({ view, refetch }: { view: FullCaseView; refetch: () => Promis
   const shell = useStaffShell();
   const online = useOnline();
   const [dialog, setDialog] = useState<CaseDialogKind | null>(null);
+  const [undoBan, setUndoBan] = useState<{ userId: string; name: string } | null>(null);
   const [couponId, setCouponId] = useState<string | null>(null);
   const [race, setRace] = useState<string | null>(null);
   const [takeOver, setTakeOver] = useState<{ name: string; next: CaseDialogKind | null } | null>(
@@ -361,6 +366,8 @@ function FullCase({ view, refetch }: { view: FullCaseView; refetch: () => Promis
             <p className="mt-2 text-body-5 text-neutral-3">Nothing recorded on this order yet.</p>
           </>
         )}
+        {/* F11 (A95.1): the case's own lines, such as a release when its holder lost access. */}
+        <CaseHistory history={view.history} now={now} timeZone={timeZone} />
       </div>
       {view.feedback ? (
         <section className={CARD} aria-label="Customer feedback">
@@ -384,6 +391,7 @@ function FullCase({ view, refetch }: { view: FullCaseView; refetch: () => Promis
           setCouponId(id);
           openDialog('remove-credit', null);
         }}
+        onBan={readOnly ? null : (trigger) => openDialog('ban-customer', trigger)}
       />
       <OtherCases view={view} />
     </>
@@ -407,7 +415,8 @@ function FullCase({ view, refetch }: { view: FullCaseView; refetch: () => Promis
               'bg-neutral-7 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
             )}
           >
-            {STATUS_CHIPS[view.status]}
+            {/* F11 A92.1: a report upheld with a ban reads "Upheld · banned". */}
+            {caseStatusChipText(view.status, view.history)}
           </span>
           {refund && view.money.paidWith === 'card' ? (
             <span className={cn(CHIP, refund.state === 'failed' ? 'bg-tag-4-bg' : 'bg-neutral-7')}>
@@ -422,6 +431,13 @@ function FullCase({ view, refetch }: { view: FullCaseView; refetch: () => Promis
             <span className={cn(CHIP, 'bg-tag-4-bg')}>
               <Siren className="size-3.5 text-destructive" aria-hidden />
               Urgent
+            </span>
+          ) : null}
+          {view.customer.banned ? (
+            // F11 4.2 (X6.1): filed by a customer whose account is banned.
+            <span className={cn(CHIP, 'bg-tag-4-bg')}>
+              <ShieldBan className="size-3 text-destructive" aria-hidden />
+              Account banned
             </span>
           ) : null}
         </div>
@@ -506,23 +522,49 @@ function FullCase({ view, refetch }: { view: FullCaseView; refetch: () => Promis
         view={view}
         open={dialog}
         couponId={couponId}
+        timeZone={timeZone}
         onClose={() => {
           setDialog(null);
           requestAnimationFrame(() => opener.current?.focus());
         }}
         onDone={(done) => {
-          // Focus stays on the pressed button, which can't be pressed again, until the case
-          // reads back; then it moves to the outcome (design 3.15).
+          // The case reads its new state before the dialog closes, so "Account banned" or "Report
+          // upheld" never sits over a case still "In review" (F11 review S3). The page stays
+          // inert meanwhile, and focus then moves to the outcome (design 3.15).
           setSettling(true);
-          setDialog(null);
-          if (done.boardNotice) showBoardNotice(done.boardNotice);
-          requestAnimationFrame(() => opener.current?.focus());
+          const undo = done.undoBan;
           void refetch().finally(() => {
+            setDialog(null);
             focusOutcome.current = true;
             setSettling(false);
+            if (done.boardNotice) {
+              showBoardNotice(
+                done.boardNotice,
+                undo ? { action: { label: 'Undo', onSelect: () => setUndoBan(undo) } } : {},
+              );
+            }
           });
         }}
       />
+      {undoBan ? (
+        <AccountDialog
+          kind="undo"
+          userId={undoBan.userId}
+          name={undoBan.name}
+          initial={null}
+          timeZone={timeZone}
+          onClose={() => setUndoBan(null)}
+          onDone={(done) => {
+            void refetch()
+              .catch(() => undefined)
+              .then(() => {
+                setUndoBan(null);
+                showBoardNotice(done.notice);
+                return undefined;
+              });
+          }}
+        />
+      ) : null}
       <AlertDialog
         open={takeOver !== null}
         onOpenChange={(next) => {

@@ -1,0 +1,1647 @@
+{
+  "1 Faneuil Hall Square Boston": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "W",
+          "osm_id": 29551702,
+          "osm_key": "building",
+          "osm_value": "public",
+          "type": "house",
+          "housenumber": "1",
+          "name": "Faneuil Hall",
+          "street": "Faneuil Hall Square",
+          "locality": "Government Center/Faneuil Hall",
+          "district": "Downtown",
+          "city": "Boston",
+          "county": "Suffolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02109",
+          "countrycode": "US",
+          "extent": [-71.0564417, 42.360162, -71.0560266, 42.359905]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0562341, 42.3600335]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 13391837498,
+          "osm_key": "shop",
+          "osm_value": "confectionery",
+          "type": "house",
+          "housenumber": "1",
+          "name": "IT'SUGAR",
+          "street": "Faneuil Hall Square",
+          "locality": "Government Center/Faneuil Hall",
+          "district": "Downtown",
+          "city": "Boston",
+          "county": "Suffolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02109",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0538395, 42.3599143]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 13391837500,
+          "osm_key": "shop",
+          "osm_value": "interior_decoration",
+          "type": "house",
+          "housenumber": "1",
+          "name": "Flourish & Foundry",
+          "street": "Faneuil Hall Square",
+          "locality": "Government Center/Faneuil Hall",
+          "district": "Downtown",
+          "city": "Boston",
+          "county": "Suffolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02109",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0546565, 42.3598354]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 13391842203,
+          "osm_key": "shop",
+          "osm_value": "clothes",
+          "type": "house",
+          "housenumber": "1",
+          "name": "The Black Dog",
+          "street": "Faneuil Hall Square",
+          "locality": "Government Center/Faneuil Hall",
+          "district": "Downtown",
+          "city": "Boston",
+          "county": "Suffolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02109",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0541398, 42.3598816]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 14133704813,
+          "osm_key": "shop",
+          "osm_value": "gift",
+          "type": "house",
+          "housenumber": "1",
+          "name": "Beantown Flair",
+          "street": "Faneuil Hall Square",
+          "locality": "Government Center/Faneuil Hall",
+          "district": "Downtown",
+          "city": "Boston",
+          "county": "Suffolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02109",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0551736, 42.3597888]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 14133704810,
+          "osm_key": "shop",
+          "osm_value": "confectionery",
+          "type": "house",
+          "housenumber": "1",
+          "name": "Sugar Factory",
+          "street": "Faneuil Hall Square",
+          "locality": "Government Center/Faneuil Hall",
+          "district": "Downtown",
+          "city": "Boston",
+          "county": "Suffolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02109",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0556022, 42.3597557]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 13391837496,
+          "osm_key": "shop",
+          "osm_value": "yes",
+          "type": "house",
+          "housenumber": "1",
+          "name": "Newbury Comics",
+          "street": "Faneuil Hall Square",
+          "locality": "Government Center/Faneuil Hall",
+          "district": "Downtown",
+          "city": "Boston",
+          "county": "Suffolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02109",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0543639, 42.3598599]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 13391842204,
+          "osm_key": "shop",
+          "osm_value": "confectionery",
+          "type": "house",
+          "housenumber": "1",
+          "name": "Captain Candy",
+          "street": "Faneuil Hall Square",
+          "locality": "Government Center/Faneuil Hall",
+          "district": "Downtown",
+          "city": "Boston",
+          "county": "Suffolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02109",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0544941, 42.3598599]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 13391842202,
+          "osm_key": "shop",
+          "osm_value": "leather",
+          "type": "house",
+          "housenumber": "1",
+          "name": "Marak Shoes",
+          "street": "Faneuil Hall Square",
+          "locality": "Government Center/Faneuil Hall",
+          "district": "Downtown",
+          "city": "Boston",
+          "county": "Suffolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02109",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0549262, 42.3598084]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 6482887978,
+          "osm_key": "shop",
+          "osm_value": "toys",
+          "type": "house",
+          "housenumber": "1",
+          "name": "Build-A-Bear Workshop",
+          "street": "Faneuil Hall Square",
+          "locality": "Government Center/Faneuil Hall",
+          "district": "Downtown",
+          "city": "Boston",
+          "county": "Suffolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02109",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0554505, 42.360484]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 367781413,
+          "osm_key": "tourism",
+          "osm_value": "museum",
+          "type": "house",
+          "housenumber": "1",
+          "name": "Ancient and Honorable Artillery Company Museum",
+          "street": "Faneuil Hall Square",
+          "locality": "Government Center/Faneuil Hall",
+          "district": "Downtown",
+          "city": "Boston",
+          "county": "Suffolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02109",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0561189, 42.3601131]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 3624079991,
+          "osm_key": "amenity",
+          "osm_value": "restaurant",
+          "type": "house",
+          "housenumber": "1",
+          "name": "Ned Devines",
+          "street": "Faneuil Hall Square",
+          "locality": "Government Center/Faneuil Hall",
+          "district": "Downtown",
+          "city": "Boston",
+          "county": "Suffolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02109",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.053911, 42.3602557]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 14133704811,
+          "osm_key": "shop",
+          "osm_value": "jewelry",
+          "type": "house",
+          "housenumber": "1",
+          "name": "Iconic Jewelry",
+          "street": "Faneuil Hall Square",
+          "locality": "Government Center/Faneuil Hall",
+          "district": "Downtown",
+          "city": "Boston",
+          "county": "Suffolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02109",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0547631, 42.3598371]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "W",
+          "osm_id": 94483066,
+          "osm_key": "tourism",
+          "osm_value": "attraction",
+          "type": "house",
+          "housenumber": "1",
+          "name": "Faneuil Hall Marketplace",
+          "street": "Faneuil Hall Square",
+          "locality": "Government Center/Faneuil Hall",
+          "district": "Downtown",
+          "city": "Boston",
+          "county": "Suffolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02109",
+          "countrycode": "US",
+          "extent": [-71.0569314, 42.3607451, -71.0525474, 42.359408]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0546049, 42.3600549]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 14133704814,
+          "osm_key": "shop",
+          "osm_value": "yes",
+          "type": "house",
+          "housenumber": "1",
+          "name": "Slimoo Minimoo",
+          "street": "Faneuil Hall Square",
+          "locality": "Government Center/Faneuil Hall",
+          "district": "Downtown",
+          "city": "Boston",
+          "county": "Suffolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02109",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0553513, 42.3597785]
+        }
+      }
+    ]
+  },
+  "Faneuil Hall Boston": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "W",
+          "osm_id": 29551702,
+          "osm_key": "building",
+          "osm_value": "public",
+          "type": "house",
+          "housenumber": "1",
+          "name": "Faneuil Hall",
+          "street": "Faneuil Hall Square",
+          "locality": "Government Center/Faneuil Hall",
+          "district": "Downtown",
+          "city": "Boston",
+          "county": "Suffolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02109",
+          "countrycode": "US",
+          "extent": [-71.0564417, 42.360162, -71.0560266, 42.359905]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0562341, 42.3600335]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "W",
+          "osm_id": 690112749,
+          "osm_key": "highway",
+          "osm_value": "pedestrian",
+          "type": "street",
+          "name": "Faneuil Hall Square",
+          "locality": "Government Center/Faneuil Hall",
+          "district": "Downtown",
+          "city": "Boston",
+          "county": "Suffolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02201",
+          "countrycode": "US",
+          "extent": [-71.056519, 42.3602354, -71.0558881, 42.3601769]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0562036, 42.3602062]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "W",
+          "osm_id": 788015166,
+          "osm_key": "amenity",
+          "osm_value": "townhall",
+          "type": "house",
+          "housenumber": "1",
+          "name": "Boston City Hall",
+          "street": "City Hall Square",
+          "locality": "Government Center/Faneuil Hall",
+          "district": "Downtown",
+          "city": "Boston",
+          "county": "Suffolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02201",
+          "countrycode": "US",
+          "extent": [-71.0585156, 42.3610069, -71.0574059, 42.3598545]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0579762, 42.3603713]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 4370198940,
+          "osm_key": "amenity",
+          "osm_value": "bar",
+          "type": "house",
+          "housenumber": "1",
+          "name": "Cheers Faneuil Hall",
+          "street": "South Market Street",
+          "locality": "Government Center/Faneuil Hall",
+          "district": "Downtown",
+          "city": "Boston",
+          "county": "Suffolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02109",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0554328, 42.3600431]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "W",
+          "osm_id": 94483066,
+          "osm_key": "tourism",
+          "osm_value": "attraction",
+          "type": "house",
+          "housenumber": "1",
+          "name": "Faneuil Hall Marketplace",
+          "street": "Faneuil Hall Square",
+          "locality": "Government Center/Faneuil Hall",
+          "district": "Downtown",
+          "city": "Boston",
+          "county": "Suffolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02109",
+          "countrycode": "US",
+          "extent": [-71.0569314, 42.3607451, -71.0525474, 42.359408]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0546049, 42.3600549]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "W",
+          "osm_id": 29650673,
+          "osm_key": "building",
+          "osm_value": "office",
+          "type": "house",
+          "housenumber": "26",
+          "name": "Old City Hall Annex",
+          "street": "Court Street",
+          "locality": "Government Center/Faneuil Hall",
+          "district": "Downtown",
+          "city": "Boston",
+          "county": "Suffolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02108",
+          "countrycode": "US",
+          "extent": [-71.0592834, 42.3589389, -71.0587417, 42.3582827]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0590097, 42.3586153]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "W",
+          "osm_id": 485131561,
+          "osm_key": "building",
+          "osm_value": "apartments",
+          "type": "house",
+          "housenumber": "10",
+          "name": "Nathan R. Miller Residence Hall",
+          "street": "Somerset Street",
+          "locality": "Government Center/Faneuil Hall",
+          "district": "Downtown",
+          "city": "Boston",
+          "county": "Suffolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02108",
+          "countrycode": "US",
+          "extent": [-71.0619409, 42.3588925, -71.0615972, 42.3586424]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0617603, 42.3587581]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "W",
+          "osm_id": 935636062,
+          "osm_key": "tourism",
+          "osm_value": "hotel",
+          "type": "house",
+          "housenumber": "99",
+          "name": "Canopy by Hilton Boston Downtown",
+          "street": "Blackstone Street",
+          "locality": "Government Center/Faneuil Hall",
+          "district": "Downtown",
+          "city": "Boston",
+          "county": "Suffolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02109",
+          "countrycode": "US",
+          "extent": [-71.0565651, 42.3620286, -71.0554231, 42.3612706]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.056057, 42.3617292]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "W",
+          "osm_id": 29802030,
+          "osm_key": "amenity",
+          "osm_value": "police",
+          "type": "house",
+          "housenumber": "40",
+          "name": "Boston Police Department Area A-1",
+          "street": "New Sudbury Street",
+          "locality": "Government Center/Faneuil Hall",
+          "district": "Downtown",
+          "city": "Boston",
+          "county": "Suffolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02114",
+          "countrycode": "US",
+          "extent": [-71.0605608, 42.3619845, -71.060024, 42.3616594]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0602924, 42.361822]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 12090317208,
+          "osm_key": "tourism",
+          "osm_value": "museum",
+          "type": "house",
+          "housenumber": "200",
+          "name": "Museum of Illusions Boston",
+          "street": "State Street",
+          "locality": "Government Center/Faneuil Hall",
+          "district": "Downtown",
+          "city": "Boston",
+          "county": "Suffolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02109",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0530504, 42.3595921]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 4130242616,
+          "osm_key": "tourism",
+          "osm_value": "hotel",
+          "type": "house",
+          "housenumber": "131",
+          "name": "Oakwood at Downtown Boston",
+          "street": "State Street",
+          "locality": "Government Center/Faneuil Hall",
+          "district": "Downtown",
+          "city": "Boston",
+          "county": "Suffolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02109",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0541539, 42.3591655]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 7667914065,
+          "osm_key": "office",
+          "osm_value": "newspaper",
+          "type": "house",
+          "name": "The Boston Globe Headquarters",
+          "street": "Kilby Street",
+          "locality": "Government Center/Faneuil Hall",
+          "district": "Downtown",
+          "city": "Boston",
+          "county": "Suffolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02110",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0558309, 42.3584492]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 4467155690,
+          "osm_key": "shop",
+          "osm_value": "clothes",
+          "type": "house",
+          "housenumber": "354",
+          "name": "Best of Boston",
+          "street": "North Market Street",
+          "locality": "Government Center/Faneuil Hall",
+          "district": "Downtown",
+          "city": "Boston",
+          "county": "Suffolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02109",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0548714, 42.3605372]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 6906434226,
+          "osm_key": "amenity",
+          "osm_value": "cafe",
+          "type": "house",
+          "housenumber": "28",
+          "name": "Boston News Cafe",
+          "street": "State Street",
+          "locality": "Government Center/Faneuil Hall",
+          "district": "Downtown",
+          "city": "Boston",
+          "county": "Suffolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02102",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.057655, 42.3595155]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 4130242615,
+          "osm_key": "tourism",
+          "osm_value": "hotel",
+          "type": "house",
+          "name": "The Bostonian Boston",
+          "street": "Creek Square",
+          "locality": "Government Center/Faneuil Hall",
+          "district": "Downtown",
+          "city": "Boston",
+          "county": "Suffolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02201",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0559058, 42.3610615]
+        }
+      }
+    ]
+  },
+  "Harvard Square Cambridge": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 13895032892,
+          "osm_key": "railway",
+          "osm_value": "station",
+          "type": "house",
+          "name": "Harvard",
+          "street": "Harvard Square Kiosk Plaza",
+          "district": "Mid-Cambridge",
+          "city": "Cambridge",
+          "county": "Middlesex",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02318",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.118955, 42.373367]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 69504598,
+          "osm_key": "amenity",
+          "osm_value": "bus_station",
+          "type": "house",
+          "name": "Harvard Square",
+          "street": "Harvard Square Kiosk Plaza",
+          "district": "Mid-Cambridge",
+          "city": "Cambridge",
+          "county": "Middlesex",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02318",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.1189856, 42.3733824]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "W",
+          "osm_id": 38415391,
+          "osm_key": "information",
+          "osm_value": "office",
+          "type": "house",
+          "housenumber": "0",
+          "name": "Cambridge KiOSK",
+          "street": "Harvard Square",
+          "locality": "Harvard Square",
+          "district": "Mid-Cambridge",
+          "city": "Cambridge",
+          "county": "Middlesex",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02138",
+          "countrycode": "US",
+          "extent": [-71.1190474, 42.3736496, -71.1188864, 42.3735062]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.1189646, 42.3735825]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "R",
+          "osm_id": 20372001,
+          "osm_key": "highway",
+          "osm_value": "pedestrian",
+          "type": "street",
+          "name": "Harvard Square Kiosk Plaza",
+          "district": "Mid-Cambridge",
+          "city": "Cambridge",
+          "county": "Middlesex",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02318",
+          "countrycode": "US",
+          "extent": [-71.1194176, 42.3738092, -71.1187244, 42.3732536]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.1189886, 42.3735376]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 8273339483,
+          "osm_key": "healthcare",
+          "osm_value": "alternative",
+          "type": "house",
+          "housenumber": "1151",
+          "name": "Harvard Square Acupuncture and Massage",
+          "street": "Massachusetts Avenue",
+          "district": "Riverside",
+          "city": "Cambridge",
+          "county": "Middlesex",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02138",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.1142972, 42.3716123]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 3061427036,
+          "osm_key": "amenity",
+          "osm_value": "bicycle_rental",
+          "type": "house",
+          "name": "Bluebikes - Harvard Square at Mass Ave/ Dunster",
+          "street": "Dunster Street",
+          "district": "Riverside",
+          "city": "Cambridge",
+          "county": "Middlesex",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02318",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.1185418, 42.373234]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "W",
+          "osm_id": 427525593,
+          "osm_key": "amenity",
+          "osm_value": "parking",
+          "type": "house",
+          "name": "Harvard Square Parking Garage",
+          "street": "John F. Kennedy Street",
+          "district": "Riverside",
+          "city": "Cambridge",
+          "county": "Middlesex",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02163",
+          "countrycode": "US",
+          "extent": [-71.1214298, 42.3721069, -71.1208282, 42.3716667]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.1211223, 42.3718786]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "W",
+          "osm_id": 427525587,
+          "osm_key": "tourism",
+          "osm_value": "hotel",
+          "type": "house",
+          "housenumber": "110",
+          "name": "Harvard Square Hotel",
+          "street": "Mount Auburn Street",
+          "locality": "Old Cambridge",
+          "district": "West Cambridge",
+          "city": "Cambridge",
+          "county": "Middlesex",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02138",
+          "countrycode": "US",
+          "extent": [-71.1222651, 42.3729164, -71.1218611, 42.37247]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.1220468, 42.3727132]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 12478800902,
+          "osm_key": "amenity",
+          "osm_value": "post_office",
+          "type": "house",
+          "housenumber": "125",
+          "name": "Harvard Square Post Office",
+          "street": "Mount Auburn Street",
+          "locality": "Old Cambridge",
+          "district": "West Cambridge",
+          "city": "Cambridge",
+          "county": "Middlesex",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02138",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.1228959, 42.3734975]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 3061427035,
+          "osm_key": "amenity",
+          "osm_value": "bicycle_rental",
+          "type": "house",
+          "name": "Bluebikes - Harvard Square at Brattle St / Elliot St",
+          "street": "Brattle Street",
+          "locality": "Old Cambridge",
+          "district": "West Cambridge",
+          "city": "Cambridge",
+          "county": "Middlesex",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02163",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.1210019, 42.3733172]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 6638891063,
+          "osm_key": "shop",
+          "osm_value": "beauty",
+          "type": "house",
+          "name": "Alfred Harvard Square Salon",
+          "street": "Winthrop Street",
+          "locality": "Old Cambridge",
+          "district": "West Cambridge",
+          "city": "Cambridge",
+          "county": "Middlesex",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02163",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.1214904, 42.3725654]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 12805197105,
+          "osm_key": "shop",
+          "osm_value": "optician",
+          "type": "house",
+          "housenumber": "15",
+          "name": "Harvard Square Eye Care",
+          "street": "Belmont Street",
+          "district": "Strawberry Hill",
+          "city": "Cambridge",
+          "county": "Middlesex",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "20478",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.150352, 42.3748457]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 7472565810,
+          "osm_key": "shop",
+          "osm_value": "optician",
+          "type": "house",
+          "housenumber": "198",
+          "name": "Harvard Square Eye Care",
+          "street": "Elm Street",
+          "locality": "West Somerville",
+          "district": "Ball Square",
+          "city": "Somerville",
+          "county": "Middlesex",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02140",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.1207063, 42.3932861]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "W",
+          "osm_id": 507869718,
+          "osm_key": "highway",
+          "osm_value": "residential",
+          "type": "street",
+          "name": "Harvard Street",
+          "locality": "Harlow Square",
+          "district": "The Port",
+          "city": "Cambridge",
+          "county": "Middlesex",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02139",
+          "countrycode": "US",
+          "extent": [-71.0978511, 42.3669905, -71.0926213, 42.3648596]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0952159, 42.3659771]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 13318585338,
+          "osm_key": "amenity",
+          "osm_value": "bicycle_rental",
+          "type": "house",
+          "name": "Bluebikes - Harvard St at Greene-Rose Heritage Park",
+          "street": "Harvard Street",
+          "locality": "Harlow Square",
+          "district": "The Port",
+          "city": "Cambridge",
+          "county": "Middlesex",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02139",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0952344, 42.3660303]
+        }
+      }
+    ]
+  },
+  "Quincy Center Quincy": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 69504996,
+          "osm_key": "railway",
+          "osm_value": "station",
+          "type": "house",
+          "housenumber": "1300",
+          "name": "Quincy Center",
+          "street": "Hancock Street",
+          "locality": "Quincy Center",
+          "city": "Quincy",
+          "county": "Norfolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02169",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0054942, 42.2519622]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 7108184698,
+          "osm_key": "railway",
+          "osm_value": "station",
+          "type": "house",
+          "housenumber": "1300",
+          "name": "Quincy Center",
+          "street": "Hancock Street",
+          "locality": "Quincy Center",
+          "city": "Quincy",
+          "county": "Norfolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02169",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0056552, 42.2519231]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 7108184700,
+          "osm_key": "railway",
+          "osm_value": "stop",
+          "type": "house",
+          "name": "Quincy Center",
+          "street": "Dimmock Street",
+          "locality": "Quincy Center",
+          "city": "Quincy",
+          "county": "Norfolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02169",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0062386, 42.2529471]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 1231127021,
+          "osm_key": "amenity",
+          "osm_value": "taxi",
+          "type": "house",
+          "name": "Quincy Center",
+          "street": "Quincy Center Busway",
+          "locality": "Quincy Center",
+          "city": "Quincy",
+          "county": "Norfolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02169",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0049876, 42.2519506]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 1231127007,
+          "osm_key": "amenity",
+          "osm_value": "bus_station",
+          "type": "house",
+          "name": "Quincy Center",
+          "street": "Quincy Center Busway",
+          "locality": "Quincy Center",
+          "city": "Quincy",
+          "county": "Norfolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02169",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0052022, 42.2520578]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 5333783427,
+          "osm_key": "railway",
+          "osm_value": "stop",
+          "type": "house",
+          "name": "Quincy Center",
+          "street": "Burgin Parkway",
+          "locality": "Quincy Center",
+          "city": "Quincy",
+          "county": "Norfolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02169",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0050323, 42.2509796]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 5333783428,
+          "osm_key": "railway",
+          "osm_value": "stop",
+          "type": "house",
+          "name": "Quincy Center",
+          "street": "Quincy Center Busway",
+          "locality": "Quincy Center",
+          "city": "Quincy",
+          "county": "Norfolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02169",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0057767, 42.2525936]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "W",
+          "osm_id": 760850682,
+          "osm_key": "railway",
+          "osm_value": "platform",
+          "type": "house",
+          "name": "Quincy Center",
+          "street": "Burgin Parkway",
+          "locality": "Quincy Center",
+          "city": "Quincy",
+          "county": "Norfolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02169",
+          "countrycode": "US",
+          "extent": [-71.0062948, 42.2529443, -71.0050417, 42.2509359]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0056681, 42.2519401]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 5333783429,
+          "osm_key": "railway",
+          "osm_value": "stop",
+          "type": "house",
+          "name": "Quincy Center",
+          "street": "Burgin Parkway",
+          "locality": "Quincy Center",
+          "city": "Quincy",
+          "county": "Norfolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02169",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0052193, 42.2513899]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "W",
+          "osm_id": 1059976357,
+          "osm_key": "building",
+          "osm_value": "residential",
+          "type": "house",
+          "name": "Quincy Medical Center Administration Building",
+          "street": "Whitwell Street",
+          "district": "North Commons",
+          "city": "Quincy",
+          "county": "Norfolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02169",
+          "countrycode": "US",
+          "extent": [-71.014511, 42.2507761, -71.0140493, 42.2505375]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0142801, 42.2506569]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "W",
+          "osm_id": 60171283,
+          "osm_key": "highway",
+          "osm_value": "service",
+          "type": "street",
+          "name": "Quincy Center Busway",
+          "locality": "Quincy Center",
+          "city": "Quincy",
+          "county": "Norfolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02169",
+          "countrycode": "US",
+          "extent": [-71.0055003, 42.2527545, -71.0048431, 42.2517744]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0052982, 42.2522346]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 1399793689,
+          "osm_key": "highway",
+          "osm_value": "bus_stop",
+          "type": "house",
+          "name": "Quincy Center Station - Inbound",
+          "street": "Burgin Parkway",
+          "locality": "Quincy Center",
+          "city": "Quincy",
+          "county": "Norfolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02169",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0058716, 42.2520706]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "W",
+          "osm_id": 29621108,
+          "osm_key": "building",
+          "osm_value": "yes",
+          "type": "house",
+          "name": "Former Quincy Center Station Parking Garage",
+          "street": "Burgin Parkway",
+          "locality": "Quincy Center",
+          "city": "Quincy",
+          "county": "Norfolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02169",
+          "countrycode": "US",
+          "extent": [-71.0060961, 42.2526848, -71.0049117, 42.2513091]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0055476, 42.2520686]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 9738686094,
+          "osm_key": "information",
+          "osm_value": "office",
+          "type": "house",
+          "name": "City of Quincy Welcome Center",
+          "street": "Hancock Street",
+          "locality": "Quincy Center",
+          "city": "Quincy",
+          "county": "Norfolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02169",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0041, 42.2518521]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "W",
+          "osm_id": 495547450,
+          "osm_key": "amenity",
+          "osm_value": "hospital",
+          "type": "house",
+          "housenumber": "460",
+          "name": "Quincy Mental Health Center",
+          "street": "Quincy Avenue",
+          "district": "Quincy Point",
+          "city": "Quincy",
+          "county": "Norfolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02169",
+          "countrycode": "US",
+          "extent": [-70.9821276, 42.2397973, -70.9790179, 42.2374442]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-70.9805384, 42.238625]
+        }
+      }
+    ]
+  },
+  "1300 Hancock Street Quincy": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 69504996,
+          "osm_key": "railway",
+          "osm_value": "station",
+          "type": "house",
+          "housenumber": "1300",
+          "name": "Quincy Center",
+          "street": "Hancock Street",
+          "locality": "Quincy Center",
+          "city": "Quincy",
+          "county": "Norfolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02169",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0054942, 42.2519622]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 7108184698,
+          "osm_key": "railway",
+          "osm_value": "station",
+          "type": "house",
+          "housenumber": "1300",
+          "name": "Quincy Center",
+          "street": "Hancock Street",
+          "locality": "Quincy Center",
+          "city": "Quincy",
+          "county": "Norfolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02169",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0056552, 42.2519231]
+        }
+      }
+    ]
+  },
+  "Peterborough Street": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "W",
+          "osm_id": 1532825172,
+          "osm_key": "highway",
+          "osm_value": "primary",
+          "type": "street",
+          "name": "Peterborough Street",
+          "locality": "Landsdown",
+          "district": "Fenway-Kenmore",
+          "city": "Boston",
+          "county": "Suffolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02115",
+          "countrycode": "US",
+          "extent": [-71.0949004, 42.3444389, -71.0946826, 42.3443758]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0947915, 42.3444074]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "W",
+          "osm_id": 8651552,
+          "osm_key": "highway",
+          "osm_value": "residential",
+          "type": "street",
+          "name": "Peterborough Street",
+          "locality": "Audubon Circle",
+          "district": "Fenway-Kenmore",
+          "city": "Boston",
+          "county": "Suffolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02215",
+          "countrycode": "US",
+          "extent": [-71.1018382, 42.3443758, -71.0949004, 42.3425019]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0983681, 42.3434343]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "W",
+          "osm_id": 546934273,
+          "osm_key": "leisure",
+          "osm_value": "playground",
+          "type": "house",
+          "name": "Peterborough Street Playground",
+          "street": "Peterborough Street",
+          "locality": "Audubon Circle",
+          "district": "Fenway-Kenmore",
+          "city": "Boston",
+          "county": "Suffolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02215",
+          "countrycode": "US",
+          "extent": [-71.0995837, 42.3433867, -71.099199, 42.3432007]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0993913, 42.3433036]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "osm_type": "N",
+          "osm_id": 1399785778,
+          "osm_key": "highway",
+          "osm_value": "bus_stop",
+          "type": "house",
+          "name": "Kilmarnock St @ Peterborough St",
+          "street": "Kilmarnock Street",
+          "locality": "Audubon Circle",
+          "district": "Fenway-Kenmore",
+          "city": "Boston",
+          "county": "Suffolk",
+          "state": "Massachusetts",
+          "country": "United States",
+          "postcode": "02215",
+          "countrycode": "US"
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [-71.0997327, 42.3432116]
+        }
+      }
+    ]
+  }
+}

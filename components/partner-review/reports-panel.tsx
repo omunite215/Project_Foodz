@@ -150,6 +150,17 @@ export function PartnerReportsPanel({
                     ))}
                   </tbody>
                 </table>
+                {data.about
+                  .filter((row) => row.action === 'banned' || row.action === 'ban')
+                  .map((row) => (
+                    <p
+                      key={`banned-${row.caseId}`}
+                      className="mt-2 hidden text-body-5 text-neutral-3 lg:block"
+                    >
+                      Banned from case {row.number}
+                      {row.byName ? ` by ${row.byName}` : ''}
+                    </p>
+                  ))}
                 <ul className="mt-3 space-y-3 lg:hidden">
                   {data.about.map((row) => (
                     <li

@@ -12,6 +12,12 @@ const listFields = {
   createdAt: true,
 } as const;
 
+/** F11 X7.2: a suspended account is told nothing else while the ban lasts. */
+export async function recipientBanned(ctx: DbContext, userId: string): Promise<boolean> {
+  const row = await db(ctx).user.findUnique({ where: { id: userId }, select: { banned: true } });
+  return row?.banned === true;
+}
+
 export function insertNotification(
   ctx: DbContext,
   data: { userId: string; type: string; title: string; body: string; link?: string },

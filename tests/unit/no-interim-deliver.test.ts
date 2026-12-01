@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -16,16 +16,16 @@ const GONE = [
   'OpenInMapsLink',
 ];
 
+/** One directory listing per folder (no stat per file), so a busy machine walks it quickly. */
 function filesUnder(dir: string): string[] {
-  return readdirSync(dir).flatMap((name) => {
-    const path = join(dir, name);
-    if (statSync(path).isDirectory()) return filesUnder(path);
-    return /\.(ts|tsx)$/.test(name) ? [path] : [];
-  });
+  return readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && /\.(ts|tsx)$/.test(entry.name))
+    .map((entry) => join(entry.parentPath, entry.name));
 }
 
 describe("F7's interim deliver screen", () => {
-  it('leaves nothing behind', () => {
+  // It reads every source file: under a full verify the default 5 seconds can run out.
+  it('leaves nothing behind', { timeout: 30_000 }, () => {
     const found = ROOTS.flatMap(filesUnder).flatMap((file) => {
       const text = readFileSync(file, 'utf8');
       return GONE.filter((needle) => text.includes(needle)).map((needle) => `${file}: ${needle}`);

@@ -1,5 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { channelPeriod } from '@/lib/realtime/channels';
 
 const KEY = 'test-key';
 const SECRET = 'test-secret';
@@ -38,10 +39,13 @@ beforeEach(() => {
   mocks.enforceRateLimit.mockResolvedValue();
 });
 
+const PERIOD = () => channelPeriod(Date.now());
+const ORDER_CHANNEL = () => `private-order-${ORDER}.e${PERIOD()}`;
+
 function subscribe(
   fields: Record<string, string> = {
     socket_id: '1234.5678',
-    channel_name: `private-order-${ORDER}`,
+    channel_name: ORDER_CHANNEL(),
   },
   origin: string | null = SITE,
 ) {
@@ -63,7 +67,7 @@ describe('/api/realtime/auth', () => {
 
     expect(response.status).toBe(200);
     const expected = createHmac('sha256', SECRET)
-      .update(`1234.5678:private-order-${ORDER}`)
+      .update(`1234.5678:${ORDER_CHANNEL()}`)
       .digest('hex');
     expect(await response.json()).toEqual({ auth: `${KEY}:${expected}` });
     expect(mocks.canSubscribe).toHaveBeenCalledWith(
@@ -77,6 +81,16 @@ describe('/api/realtime/auth', () => {
     const response = await subscribe();
     expect(response.status).toBe(403);
     expect(await response.text()).not.toContain('auth');
+  });
+
+  it.each([
+    ['a bare channel name', () => `private-order-${ORDER}`],
+    ['a period two ahead', () => `private-order-${ORDER}.e${PERIOD() + 2}`],
+    ['a period two behind', () => `private-order-${ORDER}.e${PERIOD() - 2}`],
+  ])('refuses %s (F11 Y3.2)', async (_label, name) => {
+    const response = await subscribe({ socket_id: '1.2', channel_name: name() });
+    expect(response.status).toBe(403);
+    expect(mocks.canSubscribe).not.toHaveBeenCalled();
   });
 
   it('refuses visitors who are not signed in, before looking at the channel', async () => {

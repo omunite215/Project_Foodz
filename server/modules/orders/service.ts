@@ -15,7 +15,7 @@ import { logger } from '@/server/logger';
 import { getCustomerDispatch } from '@/server/modules/delivery/service';
 import { getOrderRatingView, orderListFlags } from '@/server/modules/ratings/service';
 import { getOrderHelpView, orderListHelp } from '@/server/modules/support/help';
-import { getCustomerTracking } from '@/server/modules/tracking/service';
+import { getCustomerDeliveryProblem, getCustomerTracking } from '@/server/modules/tracking/service';
 import { cityAndZip } from '@/server/modules/delivery/text';
 import { getAddress, getAddressBook } from '@/server/modules/addresses/service';
 import { ADDRESS_LIMIT } from '@/server/modules/addresses/schema';
@@ -763,16 +763,29 @@ export async function getOrderView(
   ]);
   if (!row) return null;
   const view = toOrderView(row, store, now);
-  const dispatch = await getCustomerDispatch(actor, parsed.data.orderId);
   // F8 B7: the live map, estimate and code, for her own order from the courier's accept on.
   const tracking = await getCustomerTracking(actor, parsed.data.orderId);
+  // F11 (S6.2): a courier banned while carrying it. Nothing of them is sent from then on: no
+  // name, photo link, vehicle or rating (security S3).
+  const problem = tracking ? await getCustomerDeliveryProblem(actor, parsed.data.orderId) : null;
+  const dispatch = await getCustomerDispatch(actor, parsed.data.orderId, {
+    hideCourier: problem !== null,
+  });
   // F9 (B4): the rating card, from delivery for 7 days.
   const rating = await getOrderRatingView(actor, parsed.data.orderId, now);
-  // F10 (contract §4.2): "Get help" and her request card.
-  const help = await getOrderHelpView(actor, parsed.data.orderId, now);
+  // F10 (contract §4.2): "Get help" and her request card ("the courier" while signed out).
+  const helpView = await getOrderHelpView(actor, parsed.data.orderId, now);
+  const help = helpView && problem ? { ...helpView, courierFirstName: null } : helpView;
   return {
     ...view,
-    progress: { ...view.progress, ...(dispatch && { dispatch }), tracking, rating, help },
+    progress: {
+      ...view.progress,
+      ...(dispatch && { dispatch }),
+      tracking,
+      rating,
+      help,
+      delivery: { problem },
+    },
   };
 }
 

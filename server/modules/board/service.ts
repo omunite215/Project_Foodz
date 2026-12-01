@@ -2,7 +2,7 @@ import 'server-only';
 import { z } from 'zod';
 import { can, type Permission } from '@/server/auth/roles';
 import { requirePermission, type UserActor } from '@/server/auth/session';
-import { type DbContext, runAs } from '@/server/db/context';
+import { type DbContext, runAs, runAsSystem } from '@/server/db/context';
 import type { OrderStatus } from '@/server/db/enums';
 import { AppError, forbidden, invalidInput, unauthenticated } from '@/server/errors';
 import { logger } from '@/server/logger';
@@ -22,7 +22,7 @@ import { readyLateMinutes } from '@/server/modules/orders/progress';
 import { staffOrderFeedbackIn } from '@/server/modules/ratings/service';
 import { passStepUp, stepUpFreshUntilFor } from '@/server/modules/staff/service';
 import { getOrderSupport, timelineCases } from '@/server/modules/support/queue';
-import { STEP_UP_WINDOW_MS } from '@/server/modules/staff/schema';
+import { stepUpWindowMs } from '@/server/modules/staff/schema';
 import { isRealtimeConfigured } from '@/server/realtime/config';
 import { type BoardEffect, runBoardEffects } from './effects';
 import {
@@ -31,6 +31,8 @@ import {
   type BoardLineRow,
   type BoardOrderRow,
   countRecentAudits,
+  findBanFacts,
+  findBanFlags,
   findDish,
   findOrder as findOrderRow,
   findOrderByNumber,
@@ -62,6 +64,7 @@ import {
   findOrderInput,
   type FindOrderResult,
   type ForwardMove,
+  type FullOrderDetail,
   LATENESS,
   markDeliveredInput,
   markPickedUpInput,
@@ -77,6 +80,7 @@ import {
   type SetDishAvailabilityResult,
   STAFF_CANCEL_ALERT_AT,
   staffCancelEventData,
+  banCancelEventData,
   staffCancelInput,
   type StaffCancelResult,
   type StaffOrderDetail,
@@ -308,14 +312,44 @@ export async function getBoard(actor: UserActor, now = new Date()): Promise<Boar
   if (isKitchenView(viewer.role)) return { ...snapshot, cards, couriers: await couriersCount() };
   // F8 A48, A49: the Out-for-delivery lines and the stuck deliveries (never for the kitchen).
   const tracking = await boardTracking(viewer, snapshot.store.timeZone, now);
+  const flagged = await withBanFlags(actor, viewer, cards);
   return {
     ...snapshot,
-    cards: cards.map((card) =>
-      Object.assign(card, { delivery: tracking.lines.get(card.id) ?? null }),
+    cards: sortCards(
+      flagged.map((card) => Object.assign(card, { delivery: tracking.lines.get(card.id) ?? null })),
     ),
     couriers: await couriersCount(),
     attention: tracking.attention,
   };
+}
+
+/** F11 4.1: the ban chips on Ready and Out-for-delivery cards (SUPPORT, ADMIN; never demo). */
+async function withBanFlags(
+  actor: UserActor,
+  viewer: Viewer,
+  cards: BoardCard[],
+): Promise<BoardCard[]> {
+  if (viewer.isDemo || isKitchenView(viewer.role)) return cards;
+  const ids = cards
+    .filter((card) => card.status === 'READY' || card.status === 'PICKED_UP')
+    .map((card) => card.id);
+  const rows = await runAs(actor, (ctx) => findBanFlags(ctx, ids));
+  const byId = new Map(rows.map((row) => [row.orderId, row]));
+  return cards.map((card) => {
+    const row = byId.get(card.id);
+    if (card.view !== 'full' || !row) return card;
+    const banFlag =
+      row.signedOut && row.courierName
+        ? {
+            kind: 'courier-signed-out' as const,
+            courierName: row.courierName,
+            phone: row.courierPhone,
+          }
+        : row.finish
+          ? { kind: 'hand-over-by-phone' as const }
+          : null;
+    return Object.assign(card, { banFlag });
+  });
 }
 
 /** A34.1: each Ready and Out-for-delivery card's courier line, in one read for the page. */
@@ -356,8 +390,9 @@ export async function getBoardCards(
     }
     return { asOf: now.toISOString(), cards: sortCards(cards), gone };
   }).then(async (result) => {
-    const cards = await withCouriers(viewer, result.cards, now);
-    if (isKitchenView(viewer.role)) return { ...result, cards };
+    const couriered = await withCouriers(viewer, result.cards, now);
+    if (isKitchenView(viewer.role)) return { ...result, cards: couriered };
+    const cards = await withBanFlags(actor, viewer, couriered);
     // F8 (A48, design 3.8): the Out-for-delivery line comes with the card a change named, so
     // "asked to wait" or a lock reads on the card within 2 s, not at the next full read.
     const tracking = await boardTracking(viewer, STORE_TIME_ZONE, now);
@@ -470,7 +505,21 @@ export async function getStaffOrderDetail(
     ...(detail.view === 'full' &&
       (viewer.role === 'support' || viewer.role === 'admin') && {
         support: await getOrderSupport(actor, found.order.id),
+        ban: viewer.isDemo ? null : await banFactsOf(actor, found.order.id),
       }),
+  };
+}
+
+async function banFactsOf(actor: UserActor, orderId: string): Promise<FullOrderDetail['ban']> {
+  const row = await runAs(actor, (ctx) => findBanFacts(ctx, orderId));
+  if (!row) return null;
+  return {
+    customerUserId: row.customerUserId,
+    courierSignedOut:
+      row.signedOut && row.courierName ? { name: row.courierName, phone: row.courierPhone } : null,
+    pendingBan: row.pendingBan,
+    finishByStaff:
+      row.finishNote && row.finishBy ? { note: row.finishNote, byName: row.finishBy } : null,
   };
 }
 
@@ -905,7 +954,7 @@ async function cancelFlow(
       if (stepUpNeeded(stepUpFacts(current.order), fresh, now)) {
         await passStepUp(actor, stepUp, now);
         steppedUp = true;
-        fresh = new Date(now.getTime() + STEP_UP_WINDOW_MS);
+        fresh = new Date(now.getTime() + stepUpWindowMs());
       }
     }
   }
@@ -924,7 +973,7 @@ async function cancelFlow(
         403,
         {
           action: 'refund',
-          windowMinutes: STEP_UP_WINDOW_MS / MINUTE_MS,
+          windowMinutes: stepUpWindowMs() / MINUTE_MS,
         },
       );
     }
@@ -1237,4 +1286,117 @@ export async function setDishAvailability(
     await runBoardEffects([{ kind: 'dish', dishId, available, at: now }]);
   }
   return { dishId, title: outcome.title, available, changed: outcome.changed };
+}
+
+// ------------------------------------------------------------------ a ban's cancellations (F11 A90.1)
+
+export interface BanCancelResult {
+  outcome: 'cancelled' | 'already' | 'not-cancellable';
+  orderNumber: string;
+  refundCents: number;
+}
+
+/**
+ * "Cancel it" for a banned customer's order before pickup, run by the ban's job as the platform:
+ * F5's staff cancellation with the ban's own reason and no cancel code. The ban's code covered the
+ * refund step (A90.1), and `by` is the staff member who banned, kept on the timeline.
+ */
+export async function cancelOrderForBan(
+  orderId: string,
+  banId: string,
+  by: { id: string | null; name: string; role: 'support' | 'admin' },
+  now = new Date(),
+): Promise<BanCancelResult> {
+  const outcome = await runAsSystem('ban cancellation', async (ctx) => {
+    const { order } = await loadLocked(ctx, orderId);
+    if (order.status === 'CANCELLED') {
+      return {
+        result: {
+          outcome: 'already',
+          orderNumber: order.number,
+          refundCents: 0,
+        } satisfies BanCancelResult,
+        effects: [] as BoardEffect[],
+      };
+    }
+    if (!STAFF_CANCELLABLE.includes(order.status)) {
+      return {
+        result: {
+          outcome: 'not-cancellable',
+          orderNumber: order.number,
+          refundCents: 0,
+        } satisfies BanCancelResult,
+        effects: [] as BoardEffect[],
+      };
+    }
+    const kind = refundKindOf(order);
+    const refundCents = kind === 'card' ? refundableCents(order) : 0;
+    await applyStatusChange(ctx, orderId, order.version, {
+      status: 'CANCELLED',
+      cancelledAt: now,
+      cancelReason: 'account-banned',
+      cancelLineIds: [],
+      ...(kind === 'card' && { autoRefundReason: 'account-banned' as const }),
+    });
+    const released = await releaseOrderCode(ctx, orderId);
+    await insertEvent(ctx, {
+      orderId,
+      type: 'cancelled',
+      fromStatus: order.status,
+      toStatus: 'CANCELLED',
+      actorId: by.id,
+      data: banCancelEventData.parse({
+        actor: 'staff',
+        by: { name: by.name.slice(0, 120), role: by.role },
+        reason: 'account-banned',
+        banId,
+        refundCents,
+        refundAnnounced: kind === 'card',
+        sample: kind === 'sample',
+        codeReleased: released.code,
+        creditReleasedCents: released.creditCents,
+      }),
+      at: now,
+    });
+    await audit(ctx, {
+      action: 'order.cancelled-by-staff',
+      targetType: 'order',
+      targetId: orderId,
+      data: {
+        orderId,
+        number: order.number,
+        reason: 'account-banned',
+        banId,
+        byId: by.id,
+        refundCents,
+      },
+    });
+    const effects: BoardEffect[] = [
+      { kind: 'order', effect: published(orderId, now, order.status) },
+      {
+        kind: 'order',
+        effect: {
+          kind: 'email',
+          orderId,
+          email: 'cancelled',
+          change: 'cancelled',
+          ...(kind === 'card' && { refundCents, at: now.toISOString() }),
+        },
+      },
+      ...(kind === 'card'
+        ? [{ kind: 'order' as const, effect: { kind: 'refund' as const, orderId } }]
+        : []),
+      { kind: 'cancelled', orderId, at: now },
+    ];
+    return {
+      result: {
+        outcome: 'cancelled',
+        orderNumber: order.number,
+        refundCents,
+      } satisfies BanCancelResult,
+      effects,
+    };
+  });
+  await runBoardEffects(outcome.effects);
+  return outcome.result;
 }
