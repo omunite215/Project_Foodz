@@ -23,6 +23,7 @@ import {
   pushAddress,
   ResultsBox,
   ToolbarSelect,
+  usePatchedRows,
   useStableRows,
   useWash,
 } from '@/components/admin/list-kit';
@@ -478,15 +479,18 @@ export function CampaignsList({
   const timelineView = address.view === 'timeline';
   const list = useCampaignsList(query, initial, !ended && !timelineView);
   const now = usePlacementsNow(initialNow, !ended);
+  // The server's timeline answers its own week and placement only.
+  const [firstTimelineKey] = useState(() => `${address.from}|${query.placement}`);
   const timeline = useTimeline(
     address.from,
     query.placement,
-    initialTimeline,
+    `${address.from}|${query.placement}` === firstTimelineKey ? initialTimeline : null,
     !ended && timelineView,
   );
   const raw = list.data ?? initial;
   const pending = list.isPlaceholderData && list.isFetching;
-  const page = useStableRows(raw, list.isPlaceholderData);
+  const stable = useStableRows(raw, list.isPlaceholderData);
+  const [page, patchRow] = usePatchedRows<CampaignRow, CampaignsPage>(raw, stable);
   const pageChanging = pending && raw.page !== query.page;
   const skeleton = useSkeletonFlag(pageChanging);
   const failed = list.isError && (list.isPlaceholderData || !list.data);
@@ -502,6 +506,8 @@ export function CampaignsList({
     onChanged: async (result) => {
       if (result?.campaign) {
         const id = result.campaign.id;
+        // The answer first: the row shows its new status even once it leaves this tab.
+        patchRow(result.campaign);
         await list.refetch();
         setWashes((current) => new Map(current).set(id, Date.now()));
       }
@@ -577,7 +583,7 @@ export function CampaignsList({
         {limited && failure ? failure.message : "We couldn't load campaigns. Try again."}
       </FormAlert>
     );
-  } else if (page.total === 0 && !skeleton && !pending) {
+  } else if (page.total === 0 && page.rows.length === 0 && !skeleton && !pending) {
     const filtered = page.query.q || page.query.placement !== 'all';
     const empty = EMPTY[page.query.tab];
     results = (

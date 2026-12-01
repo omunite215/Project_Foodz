@@ -33,6 +33,7 @@ import {
   pushAddress,
   ResultsBox,
   ToolbarSelect,
+  usePatchedRows,
   useStableRows,
   useWash,
 } from '@/components/admin/list-kit';
@@ -751,7 +752,8 @@ export function CouponsList({
   const list = useCouponsList(query, initial, !ended);
   const raw = list.data ?? initial;
   const pending = list.isPlaceholderData && list.isFetching;
-  const page = useStableRows(raw, list.isPlaceholderData);
+  const stable = useStableRows(raw, list.isPlaceholderData);
+  const [page, patchRow] = usePatchedRows<CouponRow, CouponsPage>(raw, stable);
   const pageChanging = pending && raw.page !== query.page;
   const skeleton = useSkeletonFlag(pageChanging);
   const failed = list.isError && (list.isPlaceholderData || !list.data);
@@ -766,6 +768,23 @@ export function CouponsList({
 
   const actions = useCouponActions({
     onChanged: async (result) => {
+      if (result) {
+        // The answer first: the row shows "Off" and its Undo even once it leaves this tab.
+        const coupon = result.coupon;
+        const row = page.rows.find((item) => item.id === coupon.id);
+        if (row) {
+          patchRow({
+            ...row,
+            status: coupon.status,
+            statusWords: coupon.statusWords,
+            // The answer has no spoken form: the chip and its words are read as drawn.
+            statusSpoken: '',
+            version: coupon.version,
+            actions: coupon.actions,
+            undo: result.undo ?? coupon.undo,
+          });
+        }
+      }
       await list.refetch();
       if (result) setWashes((current) => new Map(current).set(result.coupon.id, Date.now()));
     },
@@ -826,7 +845,7 @@ export function CouponsList({
     );
   } else if (credit && page.credit) {
     results = <StoreCredit credit={page.credit} caption={page.captionWords} />;
-  } else if (page.total === 0 && !skeleton && !pending) {
+  } else if (page.total === 0 && page.rows.length === 0 && !skeleton && !pending) {
     const filtered = page.query.q || couponFilterCount(page.query) > 0;
     const tab = page.query.tab === 'credit' ? 'on' : page.query.tab;
     results = (

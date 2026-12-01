@@ -470,6 +470,32 @@ export function useStableRows<Q, R extends { id: string }, P extends PageWithRow
   return held.key === key || placeholder ? held.page : page;
 }
 
+/**
+ * Rows an action answered for (a pause, a switch-off), drawn over the list's own until the server's
+ * list holds them again: a row that left its tab still shows its new chip where it stood.
+ */
+export function usePatchedRows<R extends { id: string }, P extends { rows: R[] }>(
+  latest: { rows: readonly { id: string }[] },
+  page: P,
+) {
+  const [patches, setPatches] = useState<ReadonlyMap<string, R>>(new Map());
+  const [seen, setSeen] = useState(latest);
+  if (latest !== seen) {
+    setSeen(latest);
+    if (patches.size > 0) {
+      const next = new Map(patches);
+      for (const row of latest.rows) next.delete(row.id);
+      if (next.size !== patches.size) setPatches(next);
+    }
+  }
+  const patched =
+    patches.size === 0
+      ? page
+      : { ...page, rows: page.rows.map((row) => patches.get(row.id) ?? row) };
+  const patch = (row: R) => setPatches((current) => new Map(current).set(row.id, row));
+  return [patched, patch] as const;
+}
+
 /** A results box's empty or no-match state inside the list's frame. */
 export function ResultsBox({ children }: { children: ReactNode }) {
   return <div className="rounded-2xl border border-neutral-6 bg-white px-4 py-10">{children}</div>;

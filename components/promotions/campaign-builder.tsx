@@ -624,8 +624,11 @@ function Builder({
     requestAnimationFrame(() => restoreRef.current?.focus());
   };
 
+  // The last quick action's Undo, from its answer (the page's read may not carry it yet).
+  const [answeredUndo, setAnsweredUndo] = useState<CampaignView['undo']>(null);
   const quick = useCampaignQuickActions({
-    onChanged: async () => {
+    onChanged: async (result) => {
+      setAnsweredUndo(result?.campaign?.undo ?? null);
       await refetch?.();
     },
     focusAfterUndo: () => headingRef.current?.focus(),
@@ -1745,9 +1748,13 @@ function Builder({
         </header>
         {current && ref ? (
           <UndoStrip
-            undo={current.undo}
-            words={current.undo?.step === 'end' ? 'Ended just now.' : 'Paused just now.'}
-            buttonLabel={current.undo?.step === 'end' ? 'Undo end' : 'Undo pause'}
+            undo={current.undo ?? answeredUndo}
+            words={
+              (current.undo ?? answeredUndo)?.step === 'end'
+                ? 'Ended just now.'
+                : 'Paused just now.'
+            }
+            buttonLabel={(current.undo ?? answeredUndo)?.step === 'end' ? 'Undo end' : 'Undo pause'}
             onUndo={(eventId) => void quick.undo(ref, eventId)}
             onGone={() => headingRef.current?.focus()}
           />

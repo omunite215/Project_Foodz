@@ -53,6 +53,12 @@ const refusalText = (failure: ActionFailure) => {
 
 const UNDO_NAMES = { pause: 'pausing', end: 'ending' } as const;
 
+/** The answer's row with its Undo, so the inline Undo shows beside the control that acted. */
+function withUndo(result: CampaignActionResult, step: 'pause' | 'end'): CampaignActionResult {
+  if (!result.campaign || !result.undo) return result;
+  return { ...result, campaign: { ...result.campaign, undo: { ...result.undo, step } } };
+}
+
 export interface QuickActionsOptions {
   /** After any change: refetch what the screen shows (the page applies its answer first). */
   onChanged?: (result: CampaignActionResult | null) => void | Promise<void>;
@@ -140,7 +146,7 @@ export function useCampaignQuickActions({ onChanged, focusAfterUndo }: QuickActi
       await refresh(null);
       return null;
     }
-    await refresh(outcome.data);
+    await refresh(kind === 'pause' ? withUndo(outcome.data, 'pause') : outcome.data);
     if (kind === 'pause') announceDone(campaign, outcome.data, 'pause');
     else showBoardNotice(outcome.data.noticeWords);
     return outcome.data;
@@ -181,7 +187,7 @@ export function useCampaignQuickActions({ onChanged, focusAfterUndo }: QuickActi
         return;
       }
       setDialog(null);
-      await refresh(outcome.data);
+      await refresh(withUndo(outcome.data, 'end'));
       announceDone(campaign, outcome.data, 'end');
       return;
     }
