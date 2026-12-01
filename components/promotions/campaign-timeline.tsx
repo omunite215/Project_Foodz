@@ -11,7 +11,7 @@ import { BLOCKED_BUTTON_CLASS } from '@/components/forms/submit-button';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { campaignHref } from '@/lib/admin/promotions-url';
-import { toStoreWall, weekdayOfDate } from '@/lib/store-time';
+import { resolveStoreTime, toStoreWall, weekdayOfDate } from '@/lib/store-time';
 import { cn } from '@/lib/utils';
 import { CampaignStatusChip } from './chips';
 
@@ -22,6 +22,13 @@ import { CampaignStatusChip } from './chips';
  */
 
 const DAY_MS = 86_400_000;
+
+/**
+ * The store date the timeline starts on. The server draws from 14 hours before that date's UTC
+ * midnight (so the first evening in Boston is in view); the date itself is 14 hours later.
+ */
+export const firstDayOf = (timeline: Pick<Timeline, 'from'>) =>
+  new Date(Date.parse(timeline.from) + 14 * 3_600_000).toISOString().slice(0, 10);
 
 /** A store date `days` later ("2027-01-01" + 28). */
 export function addDays(date: string, days: number): string {
@@ -74,15 +81,17 @@ function Graph({ timeline, zone }: { timeline: Timeline; zone: string }) {
   const to = Date.parse(timeline.to);
   const span = Math.max(1, to - from);
   const at = (iso: string) => Math.min(100, Math.max(0, ((Date.parse(iso) - from) / span) * 100));
-  const firstDate = toStoreWall(new Date(from), zone).date;
+  const firstDate = firstDayOf(timeline);
   const days = Math.round(span / DAY_MS);
   const today = toStoreWall(new Date(timeline.serverNow), zone).date;
   const mondays = Array.from({ length: days }, (_, index) => addDays(firstDate, index)).filter(
     (date) => weekdayOfDate(date) === 'mon',
   );
-  const dayLeft = (date: string) =>
-    ((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${firstDate}T00:00:00Z`)) / (days * DAY_MS)) *
-    100;
+  // A store date's midnight, as an instant on the same scale as the bars.
+  const dayLeft = (date: string) => {
+    const midnight = resolveStoreTime(date, '00:00', zone);
+    return at(midnight.ok ? midnight.at.toISOString() : `${date}T05:00:00Z`);
+  };
   const nowIn = Date.parse(timeline.serverNow) >= from && Date.parse(timeline.serverNow) <= to;
 
   const bar = (item: TimelineBar, index: number, layered: boolean) => {
@@ -286,7 +295,7 @@ export function CampaignTimeline({
   hrefFor: (from: string | null) => Route;
   busy: boolean;
 }) {
-  const first = toStoreWall(new Date(timeline.from), zone).date;
+  const first = firstDayOf(timeline);
   return (
     <div aria-busy={busy || undefined}>
       <div className="flex flex-wrap items-center justify-between gap-3">
