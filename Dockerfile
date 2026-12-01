@@ -2,7 +2,8 @@
 
 FROM node:24-alpine AS base
 ENV NEXT_TELEMETRY_DISABLED=1
-RUN apk add --no-cache libc6-compat
+# Alpine's security fixes can land before the node image is rebuilt with them (OpenSSL, 1 Dec 2026).
+RUN apk add --no-cache libc6-compat && apk upgrade --no-cache libcrypto3 libssl3
 WORKDIR /app
 
 # ---------------------------------------------------------------- dependencies
