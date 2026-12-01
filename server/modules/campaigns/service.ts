@@ -881,13 +881,16 @@ export async function undoCampaign(
     });
   }
   const step = outcome.step === 'end' ? 'end' : 'pause';
+  // As for pause and resume: the database decided the undo at its own clock, so the words follow
+  // the status it read at that instant, not this server's read a moment later or behind.
+  const after = text(outcome.status);
   return {
     campaign: row ?? null,
     noticeWords: undoneNotice(
       row?.title ?? 'The campaign',
       step,
       row?.endsAt ? new Date(row.endsAt) : null,
-      row?.status ?? 'live',
+      after ? statusOrLive(after) : (row?.status ?? 'live'),
       now,
       zone,
     ),
