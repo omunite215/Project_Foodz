@@ -61,8 +61,29 @@ describe('seed:promotions', () => {
     const checked = migrator.$transaction(
       async (tx) => {
         await resetPromotionFixtures(tx, people, at);
+        // A run that switched LASTONE off and stopped there: the next reset puts it back on.
+        await tx.coupon.upsert({
+          where: { code: 'LASTONE' },
+          update: { isActive: false, usedCount: 1, disabledAt: at },
+          create: {
+            code: 'LASTONE',
+            description: '$2 off, while it lasts',
+            type: 'FIXED',
+            value: 200,
+            usageLimit: 1,
+            usedCount: 1,
+            isActive: false,
+            disabledAt: at,
+          },
+        });
         const second = await resetPromotionFixtures(tx, people, at);
         expect(second.campaigns).toBeGreaterThanOrEqual(5);
+        expect(
+          await tx.coupon.findUniqueOrThrow({
+            where: { code: 'LASTONE' },
+            select: { isActive: true, usedCount: true, disabledAt: true },
+          }),
+        ).toEqual({ isActive: true, usedCount: 0, disabledAt: null });
 
         const statuses = await tx.$queryRaw<{ title: string; status: string }[]>`
           SELECT title, app_campaign_status(c, app_now()) AS status FROM campaigns c

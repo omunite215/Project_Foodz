@@ -143,7 +143,7 @@ async function clearPromotionFixtures(tx: Tx) {
   await tx.$executeRaw`DELETE FROM orders WHERE id = ANY (${orderIds}::uuid[])`;
   // The fixture codes keep their rows (orders may hold them); their history starts again.
   await tx.$executeRaw`DELETE FROM coupon_events c USING coupons k
-    WHERE c.coupon_id = k.id AND k.code IN ('THAI20', 'FIRSTBITE')`;
+    WHERE c.coupon_id = k.id AND k.code IN ('THAI20', 'FIRSTBITE', 'LASTONE')`;
 }
 
 async function couponId(tx: Tx, code: string) {
@@ -215,8 +215,12 @@ async function seedCoupons(tx: Tx, people: PromotionPeople, at: Date) {
         ${people.admin.id}::uuid, ${people.admin.name}, 'admin', 1, ${at}::timestamp(3)
       FROM coupons c WHERE c.id = ${id}::uuid`;
   }
-  // LASTONE has its one use back; FIRST100 counted to its limit with no orders (A115.4).
-  await tx.coupon.updateMany({ where: { code: 'LASTONE' }, data: { usedCount: 0 } });
+  // LASTONE is on with its one use back (a switch-off a run left behind goes too); FIRST100
+  // counted to its limit with no orders (A115.4).
+  await tx.coupon.updateMany({
+    where: { code: 'LASTONE' },
+    data: { usedCount: 0, isActive: true, disabledAt: null, disabledBy: null },
+  });
   const first100 = await couponId(tx, 'FIRST100');
   if (first100) {
     await tx.coupon.update({ where: { id: first100 }, data: { usedCount: 100, usageLimit: 100 } });
