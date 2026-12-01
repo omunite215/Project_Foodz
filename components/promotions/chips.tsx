@@ -157,8 +157,8 @@ export function ShowingLine({
           aria-hidden
         />
         {hidden ? 'Hidden' : 'Not showing'}
-        <span className="sr-only">:</span>
       </span>
+      <span className="sr-only">: </span>
       <span className="min-w-0">{showing.words}</span>
     </p>
   );

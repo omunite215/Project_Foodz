@@ -533,7 +533,7 @@ function StoreCredit({ credit, caption }: { credit: StoreCreditPage; caption: st
                       {row.caseLink ? (
                         <Link
                           href={caseHref(row.caseLink.caseId)}
-                          className="mt-1 block font-medium underline underline-offset-4"
+                          className="flex min-h-11 items-center font-medium underline underline-offset-4"
                         >
                           {row.caseLink.words}
                         </Link>
@@ -579,7 +579,7 @@ function CreditSource({ row }: { row: StoreCreditPage['rows'][number] }) {
       {row.source.orderNumber && row.source.orderId ? (
         <Link
           href={orderHref(row.source.orderId)}
-          className="block underline-offset-4 hover:underline"
+          className="flex min-h-11 items-center underline-offset-4 hover:underline"
         >
           Order {row.source.orderNumber}
         </Link>
@@ -587,7 +587,7 @@ function CreditSource({ row }: { row: StoreCreditPage['rows'][number] }) {
       {row.source.caseNumber && row.source.caseId ? (
         <Link
           href={caseHref(row.source.caseId)}
-          className="block underline-offset-4 hover:underline"
+          className="flex min-h-11 items-center underline-offset-4 hover:underline"
         >
           Case {row.source.caseNumber}
         </Link>

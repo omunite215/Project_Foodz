@@ -296,7 +296,7 @@ export function CampaignPreview({
             <p className="sr-only">
               A picture of the banner as customers will see it. Its words are the words in the form.
             </p>
-            <div inert>
+            <div inert aria-hidden>
               {width === 'phone' ? (
                 <div className="mx-auto max-w-[375px]">
                   <Scaled width={375}>
@@ -355,7 +355,7 @@ export function CampaignPreview({
           <DialogDescription className="sr-only">
             The banner as customers on a 1440 px screen will see it.
           </DialogDescription>
-          <div inert className="mt-2 overflow-hidden rounded-xl bg-neutral-7 p-2">
+          <div inert aria-hidden className="mt-2 overflow-hidden rounded-xl bg-neutral-7 p-2">
             <Scaled width={1440}>{stage('desktop')}</Scaled>
           </div>
         </DialogContent>
