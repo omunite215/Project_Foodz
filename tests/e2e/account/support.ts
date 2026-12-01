@@ -220,14 +220,21 @@ export async function listenToLiveRegion(page: Page) {
  * Passes once the live region has said `text` since `listenToLiveRegion`. The announcer gathers
  * messages that arrive close together into one, so `text` may be part of a longer announcement.
  */
-export async function expectHeard(page: Page, text: string) {
+export async function expectHeard(
+  page: Page,
+  text: string,
+  { timeout }: { timeout?: number } = {},
+) {
   await expect
-    .poll(async () => {
-      const heard = await page.evaluate(
-        () => (window as { foodzHeard?: string[] }).foodzHeard ?? [],
-      );
-      return heard.some((said) => said.includes(text));
-    })
+    .poll(
+      async () => {
+        const heard = await page.evaluate(
+          () => (window as { foodzHeard?: string[] }).foodzHeard ?? [],
+        );
+        return heard.some((said) => said.includes(text));
+      },
+      { timeout },
+    )
     .toBe(true);
 }
 

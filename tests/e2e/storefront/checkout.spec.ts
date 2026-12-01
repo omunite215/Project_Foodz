@@ -631,7 +631,11 @@ test.describe('Checkout', () => {
     await expect(dialog.getByRole('heading', { name: 'Add an address' })).toBeFocused();
     // One announcement: what to do, then the delivery check, so neither cuts the other off. (It
     // may already have been cleared by the time a slow machine looks, so check what was said.)
-    await expectHeard(page, 'Add the apartment and instructions, then save. We deliver here');
+    // The check is decided on the server and waits behind the page's first total, so it gets the
+    // same 20 s as the result below.
+    await expectHeard(page, 'Add the apartment and instructions, then save. We deliver here', {
+      timeout: 20_000,
+    });
     await expect(dialog.getByRole('combobox', { name: 'Address' })).toHaveValue(/Faneuil Hall/);
     await expect(dialog.locator('#delivery-result')).toHaveText(/^We deliver here/, {
       timeout: 20_000,
