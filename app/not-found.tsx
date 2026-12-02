@@ -1,9 +1,6 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
-import { PageContainer } from '@/components/layout/page-container';
 import { StorefrontChrome } from '@/components/layout/storefront-chrome';
-import { EmptyState } from '@/components/states/empty-state';
-import { Button } from '@/components/ui/button';
+import { PageNotFound } from '@/components/states/page-not-found';
 
 export const metadata: Metadata = { title: 'Page not found' };
 
@@ -11,24 +8,15 @@ export const metadata: Metadata = { title: 'Page not found' };
  * Any address the site does not have, with the storefront's header and footer. Dish addresses
  * get their own message (app/(storefront)/menu). Customers and couriers who open a staff address
  * land here too, with no hint that staff tools exist (F5 A1.3).
+ *
+ * Next sends this element with every route of the app, staff pages included, so it carries no
+ * promotion: no announcement bar (F12 A118.3, "no promotion data in any payload"). A storefront
+ * page's own "not found" keeps the bar (app/(storefront)/not-found.tsx).
  */
 export default function NotFound() {
   return (
-    <StorefrontChrome>
-      <PageContainer className="py-15 md:py-20">
-        <EmptyState
-          size="page"
-          titleAs="h1"
-          illustration="pageEaten"
-          title="We couldn't find that page"
-          description="It may have been moved, or eaten."
-          action={
-            <Button asChild size="touch">
-              <Link href="/menu">Back to the menu</Link>
-            </Button>
-          }
-        />
-      </PageContainer>
+    <StorefrontChrome announcement={false}>
+      <PageNotFound />
     </StorefrontChrome>
   );
 }

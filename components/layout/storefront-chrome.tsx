@@ -30,11 +30,20 @@ import { SkipLink } from './skip-link';
  * notices, the footer and the hearts' first state. Every storefront route renders inside it
  * (app/(storefront)/layout.tsx), and so does the site's 404, which customers also reach from
  * staff addresses (F5 A1.3). Staff tools under /admin have their own shell and never this one.
+ *
+ * `announcement={false}` leaves the bar out and never reads the promotions: the root 404 is
+ * sent with every route, staff pages too, and carries no promotion data (F12 A118.3).
  */
-export async function StorefrontChrome({ children }: { children: ReactNode }) {
+export async function StorefrontChrome({
+  children,
+  announcement: withAnnouncement = true,
+}: {
+  children: ReactNode;
+  announcement?: boolean;
+}) {
   const [status, promotions, session, notices, requestHeaders] = await Promise.all([
     loadStoreStatus(),
-    loadStorefrontPromotions(),
+    withAnnouncement ? loadStorefrontPromotions() : null,
     loadSignedIn(),
     readNotices(),
     headers(),

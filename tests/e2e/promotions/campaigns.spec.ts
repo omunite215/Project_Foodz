@@ -287,6 +287,14 @@ test('the kitchen tablet gets no campaign or coupon data and hears none of their
 }, testInfo) => {
   test.skip(!testInfo.project.name.endsWith('-1024'), 'The kitchen tablet is 1024 wide.');
   const site = new URL(baseURL ?? '');
+  // The bar live as the test runs, whichever campaign holds it (the seed's clock moves on): read
+  // from the storefront a guest gets, before the kitchen signs in.
+  const home = await (await page.request.get('/')).text();
+  const bar = /campaignId\\?":\\?"([0-9a-f-]{36})\\?",\\?"title\\?":\\?"([^"\\]+)\\?"/.exec(home);
+  expect(bar, 'a campaign holds the announcement bar').not.toBeNull();
+  const barId = bar?.[1] ?? '';
+  const barTitle = bar?.[2] ?? '';
+  const barCode = /\\?"code\\?":\\?"([A-Z0-9]+)\\?"/.exec(home.slice(bar?.index ?? 0))?.[1];
   const bodies: Promise<string>[] = [];
   page.on('response', (response) => {
     const url = new URL(response.url());
@@ -311,6 +319,11 @@ test('the kitchen tablet gets no campaign or coupon data and hears none of their
   for (const title of ['Korean BBQ weekend', 'Thai Friday flash', 'Lunar New Year feast']) {
     expect(read).not.toContain(title);
   }
+  // Nor the live bar, not even in the site's 404 that Next sends with every page (A118.3).
+  expect(read).not.toContain(barId);
+  expect(read).not.toContain(barTitle);
+  if (barCode) expect(read).not.toContain(barCode);
+  expect(read).not.toContain('campaignId');
   // Nor may it listen for their changes.
   const period = Math.floor(Date.now() / 30_000);
   for (const channel of ['private-campaigns', 'private-coupons']) {
