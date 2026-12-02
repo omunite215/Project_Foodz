@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { FormAlert } from '@/components/forms/form-alert';
 import { Button } from '@/components/ui/button';
+import { scrollToClear } from '@/lib/admin/notice-clearance';
 import { announce } from '@/lib/announce';
 import { useMotion } from '@/lib/motion';
 
@@ -40,10 +41,44 @@ const MAX_NOTICES = 3;
 
 let notices: BoardNotice[] = [];
 let nextId = 1;
+// Extra room at the page's end while notices show, so a row near it can scroll clear of them.
+let room = 0;
 const listeners = new Set<() => void>();
 const emit = () => {
+  if (notices.length === 0) room = 0;
   for (const listener of listeners) listener();
 };
+
+// Under the sticky top bar (h-14) with a little air.
+const TOP_INSET_PX = 64;
+
+/**
+ * F12 design 3.1: after a row's action, its inline Undo sits right after the control that acted,
+ * so the notice it raised must not cover the row. Once the notice is drawn, the page scrolls the
+ * row up above the stack (at once under reduced motion), adding room at its end when it can't
+ * scroll that far. Focus stays where it is.
+ */
+export function keepClearOfNotices(target: Element | null): void {
+  if (!target) return;
+  requestAnimationFrame(() => {
+    const stack = document.querySelector('[data-board-notices]');
+    if (!stack || !target.isConnected) return;
+    const by = scrollToClear(target.getBoundingClientRect(), stack.getBoundingClientRect(), {
+      topInset: TOP_INSET_PX,
+    });
+    if (by <= 0) return;
+    const scroller = document.scrollingElement ?? document.documentElement;
+    const left = scroller.scrollHeight - window.innerHeight - window.scrollY;
+    if (left < by) {
+      room = Math.ceil(by - left);
+      emit();
+    }
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    requestAnimationFrame(() =>
+      window.scrollBy({ top: by, behavior: reduced ? 'instant' : 'smooth' }),
+    );
+  });
+}
 
 export function showBoardNotice(
   text: string,
@@ -228,12 +263,23 @@ export function BoardNotices() {
     () => notices,
     () => EMPTY,
   );
+  const extra = useSyncExternalStore(
+    subscribe,
+    () => room,
+    () => 0,
+  );
   if (current.length === 0) return null;
   return (
-    <div className="fixed inset-x-4 bottom-4 z-40 flex flex-col gap-2 md:right-6 md:bottom-6 md:left-auto md:w-[400px]">
-      {current.map((notice) => (
-        <Notice key={notice.id} notice={notice} />
-      ))}
-    </div>
+    <>
+      {extra > 0 ? <div aria-hidden className="shrink-0" style={{ height: extra }} /> : null}
+      <div
+        data-board-notices
+        className="fixed inset-x-4 bottom-4 z-40 flex flex-col gap-2 md:right-6 md:bottom-6 md:left-auto md:w-[400px]"
+      >
+        {current.map((notice) => (
+          <Notice key={notice.id} notice={notice} />
+        ))}
+      </div>
+    </>
   );
 }
