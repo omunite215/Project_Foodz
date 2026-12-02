@@ -132,7 +132,8 @@ function EditedCell({ row, zone, now }: { row: CampaignRow; zone: string; now: D
     <>
       <span className="[overflow-wrap:anywhere]">{row.editedBy}</span>
       <span className="block text-neutral-3">
-        {dayWords(at, zone, now)}, {clockZoneWords(at, zone)}
+        {dayWords(at, zone, now)},{' '}
+        <span className="whitespace-nowrap">{clockZoneWords(at, zone)}</span>
       </span>
     </>
   );
@@ -140,7 +141,7 @@ function EditedCell({ row, zone, now }: { row: CampaignRow; zone: string; now: D
 
 function CodeCell({ code }: { code: string | null }) {
   return code ? (
-    <span className="font-medium tracking-wider [overflow-wrap:anywhere]">{code}</span>
+    <span className="font-medium tracking-wider whitespace-nowrap">{code}</span>
   ) : (
     <>
       <span aria-hidden>—</span>
@@ -222,13 +223,14 @@ function ResultsTable({
   const table = useTable({ features, columns, data: page.rows, getRowId: (row) => row.id });
   const current = campaignSortOf(address.query);
   const width: Record<string, string> = {
-    campaign: 'w-[30%] xl:w-[20%]',
-    status: 'w-[30%] xl:w-[24%]',
-    code: 'w-[12%]',
+    campaign: 'w-[27%] xl:w-[20%]',
+    status: 'w-[28%] xl:w-[22%]',
+    // Wide enough for the longest public code at tracking-wider (FREEDELIVERY): codes never split.
+    code: 'w-[14%] xl:w-[12%]',
     dishes: 'hidden xl:table-cell xl:w-[7%] text-right',
     starts: 'hidden xl:table-cell xl:w-[11%]',
     ends: 'w-[13%] xl:w-[11%]',
-    edited: 'w-[15%]',
+    edited: 'w-[18%] xl:w-[17%]',
     actions: 'w-14',
   };
   return (
