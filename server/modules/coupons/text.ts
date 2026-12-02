@@ -574,6 +574,27 @@ export const SUPPORT_READ_ONLY =
   'Support can look up codes and their uses. Only an admin can change them.';
 export const DEMO_READ_ONLY = 'Read-only in the demo';
 
+/**
+ * The coupon page's lock (design 6.2), counted as its header is ("4 uses · no limit"): orders
+ * beyond the counted uses are named for why they don't count, "Used by 5 orders (1 given back)."
+ */
+export function lockWords(facts: {
+  usedCount: number;
+  orders: number;
+  held: number;
+  givenBack: number;
+}): string {
+  const why = [
+    ...(facts.held > 0 ? [`${facts.held} on hold`] : []),
+    ...(facts.givenBack > 0 ? [`${facts.givenBack} given back`] : []),
+  ];
+  const used =
+    facts.orders > facts.usedCount && why.length > 0
+      ? `Used by ${plural(facts.orders, 'order')} (${why.join(', ')}).`
+      : `Used ${plural(Math.max(facts.usedCount, facts.orders), 'time')}.`;
+  return `${used} The code and discount type can't change, because orders keep them. Create a new coupon instead.`;
+}
+
 export function headerWords(facts: {
   counted: number;
   limit: number | null;

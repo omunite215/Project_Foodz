@@ -57,6 +57,7 @@ import {
   givesWords,
   GUESSING_WARNING,
   headerWords,
+  lockWords,
   inProgressWords,
   minimumWords,
   pickerWords,
@@ -356,7 +357,12 @@ export async function getCouponView(
         code: locks.code,
         type: locks.type,
         words: locks.code
-          ? `Used ${locks.uses === 1 ? '1 time' : `${locks.uses} times`}. The code and discount type can't change, because orders keep them. Create a new coupon instead.`
+          ? lockWords({
+              usedCount: row.usedCount,
+              orders: counts.rows,
+              held: counts.held,
+              givenBack: Math.max(0, counts.rows - counts.held - counts.used),
+            })
           : null,
       },
       minUsageLimit: row.usedCount,
