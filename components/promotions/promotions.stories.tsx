@@ -12,6 +12,8 @@ import {
   CampaignStatus,
   CodeCheckedChip,
   CouponStatus,
+  CreditStatus,
+  FirstOrderOnlyChip,
   FirstOrderTag,
   PlacementChip,
   ShowingLine,
@@ -335,11 +337,18 @@ export const Chips: Story = {
           <CouponStatus status="used-up" words="100 of 100 used" />
         </div>
         <div className="flex flex-wrap gap-3">
+          <FirstOrderOnlyChip />
           <FirstOrderTag />
           <UseStatusChip status="used" words="Used" />
           <UseStatusChip status="on-hold" words="On hold · unpaid order 1092" />
           <UseStatusChip status="given-back-cancelled" words="Given back · order cancelled" />
           <CodeCheckedChip />
+        </div>
+        <div className="flex flex-wrap gap-3">
+          <CreditStatus status="available" words="Available" />
+          <CreditStatus status="on-hold" words="On hold for order 1061" />
+          <CreditStatus status="used" words="Used on order 1052" />
+          <CreditStatus status="expired" words="Expired Nov 19" />
         </div>
       </div>
     );

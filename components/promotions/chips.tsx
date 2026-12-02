@@ -238,11 +238,22 @@ export function CouponStatus({
   );
 }
 
-export function FirstOrderTag({ label = 'First order only' }: { label?: string }) {
+/** "First order only": a coupon's who, a neutral chip in tables and on its page (design 5.3). */
+export function FirstOrderOnlyChip() {
+  return (
+    <span className={cn(CHIP, 'bg-neutral-7')}>
+      <UserRoundCheck className="size-3.5 shrink-0 text-neutral-3" aria-hidden />
+      First order only
+    </span>
+  );
+}
+
+/** "First order": a use's tag in Uses, the blue one (design 0, 6.6). */
+export function FirstOrderTag() {
   return (
     <span className={cn(CHIP, 'bg-tag-3-bg')}>
       <UserRoundCheck className="size-3.5 shrink-0 text-tag-3" aria-hidden />
-      {label}
+      First order
     </span>
   );
 }

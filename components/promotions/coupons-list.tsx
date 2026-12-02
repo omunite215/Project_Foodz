@@ -79,7 +79,7 @@ import { markSessionEnded, useSessionEnded } from '@/lib/session-ended';
 import { cn } from '@/lib/utils';
 import { focusRowMenu, RowUndoButton, UndoStrip } from './campaign-actions';
 import { DISABLED_ITEM } from './campaign-row-menu';
-import { CouponStatus, CreditStatus, FirstOrderTag } from './chips';
+import { CouponStatus, CreditStatus, FirstOrderOnlyChip } from './chips';
 import { type CouponRef, useCouponActions } from './coupon-actions';
 import { failureOf, promotionKeys, signedOutError, useCouponsList } from './queries';
 import { noteServerNow } from './server-time';
@@ -356,7 +356,7 @@ function CouponsTable({
                     <span className="block text-neutral-3">{row.minimumWords}</span>
                   </td>
                   <td className={cn(td, 'hidden xl:table-cell')}>
-                    {row.firstOrderOnly ? <FirstOrderTag /> : row.whoWords}
+                    {row.firstOrderOnly ? <FirstOrderOnlyChip /> : row.whoWords}
                   </td>
                   <td className={cn(td, 'text-right tabular-nums')}>
                     <Uses row={row} />

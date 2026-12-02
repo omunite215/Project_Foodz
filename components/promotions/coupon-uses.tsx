@@ -263,7 +263,7 @@ export function CouponUses({ couponId, enabled }: { couponId: string; enabled: b
                       </Link>
                       {row.firstOrder ? (
                         <span className="mt-1 block">
-                          <FirstOrderTag label="First order" />
+                          <FirstOrderTag />
                         </span>
                       ) : null}
                     </td>
@@ -297,7 +297,7 @@ export function CouponUses({ couponId, enabled }: { couponId: string; enabled: b
                   >
                     Order {row.orderNumber}
                   </Link>
-                  {row.firstOrder ? <FirstOrderTag label="First order" /> : null}
+                  {row.firstOrder ? <FirstOrderTag /> : null}
                 </p>
                 <div className="mt-2">
                   <UseStatusChip status={row.status} words={row.statusWords} />

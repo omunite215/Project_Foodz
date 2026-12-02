@@ -65,7 +65,7 @@ import { markSessionEnded, useSessionEnded } from '@/lib/session-ended';
 import { useOnline } from '@/lib/use-online';
 import { cn } from '@/lib/utils';
 import { UndoStrip } from './campaign-actions';
-import { CouponStatus, FirstOrderTag } from './chips';
+import { CouponStatus, FirstOrderOnlyChip } from './chips';
 import { type CouponRef, useCouponActions, useStepUp } from './coupon-actions';
 import { CouponHistory, CouponUses } from './coupon-uses';
 import { signedOutError, useCoupon, useCustomerWords } from './queries';
@@ -1207,7 +1207,7 @@ function Editor({
               {current ? (
                 <CouponStatus status={current.status} words={current.statusWords} />
               ) : null}
-              {current?.firstOrderOnly ? <FirstOrderTag /> : null}
+              {current?.firstOrderOnly ? <FirstOrderOnlyChip /> : null}
             </div>
             {current?.description ? (
               <p className="mt-2 text-body-4 text-neutral-1">{current.description}</p>
