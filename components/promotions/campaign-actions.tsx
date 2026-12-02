@@ -30,7 +30,7 @@ import { isSitePath } from '@/lib/navigation';
 import { announce } from '@/lib/announce';
 import { useMotion } from '@/lib/motion';
 import { promotionKeys } from './queries';
-import { undoDeadline, useUndoOpen } from './server-time';
+import { undoDeadline, undoOpen, useUndoOpen } from './server-time';
 
 /*
  * Pause, resume, end, delete a draft, duplicate, and the 10-second Undo (F12 design 3). The
@@ -412,8 +412,15 @@ function useUndoState<T extends UndoRef>(
   const shown = pressed ?? undo;
   const open = useUndoOpen(shown?.until);
   const visible = undoShown({ undo: shown, open, pressed: pressed !== null, done });
+  // The Undo last on screen: once its answer is in, the screen's own may be gone already (the
+  // refetch after a refusal), and the answer is matched against the one that was pressed.
+  const last = useRef<T | null>(null);
+  useEffect(() => {
+    if (shown) last.current = shown;
+  });
   useUndoGone(visible, ref, () => {
-    const left = undoLeft({ undo: shown, open, done });
+    const was = shown ?? last.current;
+    const left = undoLeft({ undo: was, open: shown ? open : undoOpen(was?.until), done });
     if (left === 'undone') return;
     onGone();
     if (left === 'timed-out') announce('The time to undo is over.');
