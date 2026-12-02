@@ -649,6 +649,31 @@ describe('pause, resume, end now, undo and delete (§5.4, §5.5)', () => {
 
 // ------------------------------------------------------------------ jobs (§7)
 
+describe('the timeline (§6.3, design 1.9)', () => {
+  it('says a paused campaign is not on the site, over eight whole weeks', async () => {
+    const campaign = await live(taylor);
+    switchBrowser(taylor.browser);
+    await actions.pauseCampaignAction({ campaignId: campaign.id, idempotencyKey: uuid() });
+    switchBrowser(taylor.browser);
+    const timeline = (await actions.campaignsTimelineAction({ placement: 'home' }))?.data;
+    const bar = timeline?.lanes.flatMap((lane) => lane.bars).find((b) => b.id === campaign.id);
+    expect(bar?.status).toBe('paused');
+    expect(bar?.listLineWords).toBe('Paused: not on the site');
+    expect(bar?.tooltipWords).not.toContain('shows first');
+
+    const from = Date.parse(`${timeline?.from}T00:00:00Z`);
+    expect(Date.parse(`${timeline?.to}T00:00:00Z`) - from).toBe(56 * 86_400_000);
+    const last = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'UTC',
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    }).format(new Date(from + 56 * 86_400_000));
+    expect(timeline?.rangeWords.endsWith(` to ${last}`)).toBe(true);
+  });
+});
+
 describe('starting and ending on time (§7)', () => {
   it('acts only for its version, records a paused campaign’s end, and the sweep catches what was missed', async () => {
     const campaign = await scheduled(taylor);

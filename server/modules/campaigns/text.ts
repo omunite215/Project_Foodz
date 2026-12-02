@@ -617,6 +617,9 @@ export const sharedDishWords = (dish: string, other: string, code: string | null
   `${dish} is also in ${other}, which ends sooner.${code ? ` Its page names ${code}.` : ''}`;
 export const slideWords = (position: number, of: number, after: string | null) =>
   `At the start this is slide ${position} of ${of} on Home${after ? `, after ${after}` : ''}.`;
+/** The timeline list's line under a paused campaign, which shows nowhere (design 1.9). */
+export const TIMELINE_PAUSED_WORDS = 'Paused: not on the site';
+
 export const BAR_NOTE_WORDS =
   "People who closed this bar won't see it again during their visit, even after you edit it.";
 export const unknownPageWords = (path: string) =>

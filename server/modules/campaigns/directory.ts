@@ -73,6 +73,7 @@ import {
   slideCountWords,
   startLockedWords,
   STATUS_NAMES,
+  TIMELINE_PAUSED_WORDS,
   statusWords,
   summaryWords,
   versionLineWords,
@@ -512,6 +513,10 @@ export async function getPlacementsNow(actor: UserActor, now = new Date()): Prom
 
 const DAY_MS = 86_400_000;
 
+/** A store date `days` later ("2026-12-04" + 56 is "2027-01-29"). */
+const addStoreDays = (date: string, days: number) =>
+  new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
+
 export async function getTimeline(
   actor: UserActor,
   input: unknown,
@@ -524,7 +529,9 @@ export async function getTimeline(
   const fromDate = parsed.from && parsed.from > today ? parsed.from : today;
   const from = new Date(`${fromDate}T00:00:00Z`);
   const fromAt = new Date(from.getTime() - 14 * 3_600_000);
-  const toAt = new Date(fromAt.getTime() + 56 * DAY_MS);
+  // Eight whole weeks on the scale (design 1.9: "Fri, Dec 4 to Fri, Jan 29"), read with a margin.
+  const toDate = addStoreDays(fromDate, 56);
+  const toAt = new Date(Date.parse(`${toDate}T00:00:00Z`) + 14 * 3_600_000);
   const placements =
     parsed.placement && parsed.placement !== 'all'
       ? [PLACEMENT_FILTER[parsed.placement]]
@@ -563,12 +570,16 @@ export async function getTimeline(
           kind: reason ? 'hidden' : 'shows',
         });
       const window = windowWords(c.startsAt, c.endsAt, zone, now);
-      const first = out.length === 0 && !reason;
-      const line = reason
-        ? `Hidden: ${hiddenLine(reason, codeFactsOf(rows.find((r) => r.id === c.id)), now, zone).words}`
-        : first
-          ? 'shows first'
-          : comesSecondShortWords(out[0]?.to ?? c.endsAt, now, zone);
+      // A paused campaign shows nowhere: it never "shows first" (design 1.9).
+      const paused = c.status === 'paused';
+      const first = !paused && out.length === 0 && !reason;
+      const line = paused
+        ? TIMELINE_PAUSED_WORDS
+        : reason
+          ? `Hidden: ${hiddenLine(reason, codeFactsOf(rows.find((r) => r.id === c.id)), now, zone).words}`
+          : first
+            ? 'shows first'
+            : comesSecondShortWords(out[0]?.to ?? c.endsAt, now, zone);
       const changes = clockChangesBetween(c.startsAt, c.endsAt, zone);
       const change = changes[0];
       return {
@@ -600,12 +611,11 @@ export async function getTimeline(
     direction: change.direction,
     words: change.direction === 'forward' ? 'Clocks go forward' : 'Clocks go back',
   }));
-  const last = new Date(fromAt.getTime() + 56 * DAY_MS - DAY_MS);
   return {
     serverNow: now.toISOString(),
     from: fromDate,
-    to: toStoreWall(last, zone).date,
-    rangeWords: `${dayWords(from, 'UTC', new Date(0))} to ${dayWords(new Date(`${toStoreWall(last, zone).date}T00:00:00Z`), 'UTC', new Date(0))}`,
+    to: toDate,
+    rangeWords: `${dayWords(from, 'UTC', new Date(0))} to ${dayWords(new Date(`${toDate}T00:00:00Z`), 'UTC', new Date(0))}`,
     earlierAllowed: fromDate > today,
     lanes,
     clockChanges: changes,
