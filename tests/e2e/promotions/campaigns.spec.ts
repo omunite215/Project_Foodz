@@ -133,17 +133,19 @@ test("a live campaign's builder: placement and start locked, then its history", 
   await expectNoSidewaysScroll(page);
   await expectAccessibleBothThemes(page);
 
-  await page
-    .getByRole('navigation', { name: 'Campaign sections' })
-    .getByRole('link', { name: 'History' })
-    .click();
+  // From the keyboard, focus goes to the panel's heading and back (design 4, F11 2.1).
+  const sections = page.getByRole('navigation', { name: 'Campaign sections' });
+  await sections.getByRole('link', { name: 'History' }).press('Enter');
   await expect(page).toHaveURL(/view=history/);
   await expect(page).toHaveTitle('Korean BBQ weekend history | Foodz Admin');
-  await expect(page.getByRole('heading', { level: 2, name: 'History' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'History' })).toBeFocused();
   const compare = page.getByRole('button', { name: 'Compare with now' }).first();
   await compare.click();
   await expect(compare).toHaveAttribute('aria-expanded', 'true');
   await expectAccessibleBothThemes(page);
+  await sections.getByRole('link', { name: 'Campaign' }).press('Enter');
+  await expect(page).not.toHaveURL(/view=history/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Korean BBQ weekend' })).toBeFocused();
 });
 
 test('a dialog from a row menu gives focus back to the menu', async ({ page }, testInfo) => {

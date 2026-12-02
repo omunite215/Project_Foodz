@@ -477,6 +477,16 @@ function Builder({
     return () => clearTimeout(timer);
   }, [notesInput]);
   const notes = useCampaignNotes(debouncedNotes, !ended && !readOnly && view === 'campaign');
+
+  // Switching between Campaign and History moves focus to the panel's heading (design 4, F11
+  // 2.1); the view the page opened on keeps the page's own focus.
+  const shownView = useRef(view);
+  useEffect(() => {
+    if (shownView.current === view) return;
+    shownView.current = view;
+    if (view === 'history') document.getElementById('history-title')?.focus();
+    else headingRef.current?.focus();
+  }, [view]);
   const noteData = notes.data ?? null;
 
   // The chosen placement's sections (design, Motion): the layout opens at once and each section

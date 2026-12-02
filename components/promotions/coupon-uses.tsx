@@ -92,7 +92,7 @@ export function CouponUses({ couponId, enabled }: { couponId: string; enabled: b
 
   return (
     <section aria-labelledby={`${id}-title`} className="space-y-4">
-      <h2 id={`${id}-title`} className="sr-only">
+      <h2 id={`${id}-title`} tabIndex={-1} data-panel-title className="sr-only">
         Uses
       </h2>
       {figures.data ? (
@@ -406,6 +406,7 @@ export function CouponHistory({ couponId, enabled }: { couponId: string; enabled
       <h2
         id="coupon-history-title"
         tabIndex={-1}
+        data-panel-title
         className="text-body-2 font-semibold text-neutral-1 outline-none"
       >
         History

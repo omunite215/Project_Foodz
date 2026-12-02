@@ -343,6 +343,16 @@ function Editor({
   const online = useOnline();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
+
+  // Switching to Uses or History moves focus to the panel's heading, and back to Details to the
+  // h1 (F11 2.1); the view the page opened on keeps the page's own focus.
+  const shownView = useRef(view);
+  useEffect(() => {
+    if (shownView.current === view) return;
+    shownView.current = view;
+    if (view === 'details') headingRef.current?.focus();
+    else document.querySelector<HTMLElement>('[data-panel-title]')?.focus();
+  }, [view]);
   const conflictRef = useRef<HTMLDivElement>(null);
   const isNew = current === null;
   const canWrite = !shell.readOnly && (isNew || current.actions.save);
