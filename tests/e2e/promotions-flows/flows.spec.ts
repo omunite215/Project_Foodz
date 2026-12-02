@@ -174,8 +174,17 @@ test('Taylor ends First 100 orders from its page: focus on its heading, then she
   // Done: the heading takes focus, never the page itself (the focus table).
   await expect(heading).toBeFocused();
 
-  await page.getByRole('button', { name: 'Undo end', exact: true }).click();
-  await expectHeard(page, 'First 100 orders is back on until');
+  // While the Undo waits for its answer the strip keeps its own words.
+  await holdAnswers(page, (body) => body.includes('"eventId"'), 1_500);
+  try {
+    await page.getByRole('button', { name: 'Undo end', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Undoing…' })).toBeVisible();
+    await expect(page.getByText('Ended just now.', { exact: true })).toBeVisible();
+    await expect(page.getByText('Paused just now.', { exact: true })).toHaveCount(0);
+    await expectHeard(page, 'First 100 orders is back on until');
+  } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  }
   await expect(header.getByText('Live', { exact: true })).toBeVisible();
   await expect(heading).toBeFocused();
 });

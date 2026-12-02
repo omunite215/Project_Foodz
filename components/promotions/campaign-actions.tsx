@@ -520,6 +520,12 @@ export function UndoStrip({
   const { visible, shown, waiting, press } = useUndoState(undo, ref, onGone);
   // "Undoing…" only when the answer takes longer than 300 ms (design 3.1).
   const slow = useSlowPending(waiting);
+  // The words as pressed: a refetch while it waits may drop the screen's Undo, and with it the
+  // step its words came from ("Ended just now." must not turn into "Paused just now.").
+  const [held, setHeld] = useState<{ words: string; buttonLabel: string; name?: string } | null>(
+    null,
+  );
+  const label = held ?? { words, buttonLabel, name };
   // A strip that comes with an action fades in over 150 ms; one drawn with the page is just there.
   const drawnWith = useRef(undo && visible ? undo.eventId : null);
   const showing = shown && visible ? shown.eventId : null;
@@ -546,18 +552,22 @@ export function UndoStrip({
         >
           <p className="flex items-center gap-2 text-body-4 text-neutral-1">
             <Undo2 className="size-4 shrink-0 text-tag-3" aria-hidden />
-            {words}
+            {label.words}
           </p>
           <Button
             type="button"
             variant="outline"
             size="kitchen"
             className="bg-white"
-            aria-label={slow ? undefined : name}
+            aria-label={slow ? undefined : label.name}
             aria-disabled={waiting || undefined}
-            onClick={() => void press(onUndo)}
+            onClick={() => {
+              if (waiting) return;
+              setHeld({ words, buttonLabel, ...(name ? { name } : {}) });
+              void press(onUndo).finally(() => setHeld(null));
+            }}
           >
-            {slow ? 'Undoing…' : buttonLabel}
+            {slow ? 'Undoing…' : label.buttonLabel}
           </Button>
         </div>
       ) : null}
