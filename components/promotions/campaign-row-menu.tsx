@@ -11,6 +11,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import Link from 'next/link';
+import { useRef } from 'react';
 import type { CampaignRow } from '@/server/modules/campaigns/schema';
 import { Button } from '@/components/ui/button';
 import {
@@ -68,6 +69,8 @@ export function CampaignRowMenu({
   className?: string;
 }) {
   const { main, danger } = itemsFor(row, readOnly);
+  // This menu's own button: the list draws the row twice (table and card), one of them hidden.
+  const trigger = useRef<HTMLButtonElement>(null);
   const draw = (item: Item) => (
     <DropdownMenuItem
       key={item.kind}
@@ -78,8 +81,7 @@ export function CampaignRowMenu({
           event.preventDefault();
           return;
         }
-        const trigger = document.querySelector<HTMLElement>(`[data-row-menu="${row.id}"]`);
-        onAction(item.kind, trigger);
+        onAction(item.kind, trigger.current);
       }}
     >
       <item.icon
@@ -96,6 +98,7 @@ export function CampaignRowMenu({
           type="button"
           variant="ghost"
           size="icon-touch"
+          ref={trigger}
           data-row-menu={row.id}
           aria-label={`More actions for ${row.title}`}
           className={className}

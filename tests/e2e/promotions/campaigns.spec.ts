@@ -146,6 +146,20 @@ test("a live campaign's builder: placement and start locked, then its history", 
   await expectAccessibleBothThemes(page);
 });
 
+test('a dialog from a row menu gives focus back to the menu', async ({ page }, testInfo) => {
+  await signInStaff(page, STAFF.editor, '/admin/campaigns?q=Korean');
+  const row = itemFor(page, testInfo, 'Korean BBQ weekend');
+  const menu = row.getByRole('button', { name: 'More actions for Korean BBQ weekend' });
+
+  // A dialog opened from a row's menu returns focus to that menu's button (the focus table).
+  await menu.click();
+  await page.getByRole('menuitem', { name: 'End now…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'End Korean BBQ weekend now?' });
+  await dialog.getByRole('button', { name: 'Keep it live' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(menu).toBeFocused();
+});
+
 test('support gets the gate at campaigns, with no campaign data', async ({ page }) => {
   await signInStaff(page, STAFF.support, '/admin/campaigns');
   await expect(

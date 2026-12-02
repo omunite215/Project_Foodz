@@ -17,7 +17,7 @@ import {
 import type { CampaignActionResult, CampaignUndo } from '@/server/modules/campaigns/schema';
 import { dismissBoardNotice, showBoardNotice } from '@/components/admin/board-notices';
 import { useStaffShell } from '@/components/admin/staff-shell-context';
-import { ActionDialog } from '@/components/board/dialogs/action-dialog';
+import { ActionDialog, focusIfShown } from '@/components/board/dialogs/action-dialog';
 import { OutcomeBox } from '@/components/board/dialogs/dialog-fields';
 import { FormAlert } from '@/components/forms/form-alert';
 import { useSlowPending } from '@/components/forms/submit-button';
@@ -245,14 +245,7 @@ export function useCampaignQuickActions({
         setDialog(null);
         setDialogRefusal(null);
       }}
-      onCloseFocus={() => {
-        const opener = dialog.opener;
-        if (opener?.isConnected) {
-          opener.focus();
-          return true;
-        }
-        return false;
-      }}
+      onCloseFocus={() => focusIfShown(dialog.opener)}
       onSubmit={() => void submitDialog()}
     >
       {dialogRefusal ? <FormAlert variant="error">{dialogRefusal.text}</FormAlert> : null}

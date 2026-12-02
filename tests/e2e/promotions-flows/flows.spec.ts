@@ -248,10 +248,18 @@ test('Daniel switches LASTONE off, reads what happens, and undoes it', async ({
   const secret = skipWithoutAdmin();
   await signInAdmin(page, secret, '/admin/coupons?q=LASTONE');
   const row = itemFor(page, testInfo, 'LASTONE');
-  await row.getByRole('button', { name: 'More actions for LASTONE' }).click();
-  await page.getByRole('menuitem', { name: 'Switch off…' }).click();
-
+  const menu = row.getByRole('button', { name: 'More actions for LASTONE' });
   const dialog = page.getByRole('dialog', { name: 'Switch off LASTONE?' });
+
+  // Kept on, focus goes back to the menu's button (the focus table), at 375 the card's.
+  await menu.click();
+  await page.getByRole('menuitem', { name: 'Switch off…' }).click();
+  await dialog.getByRole('button', { name: 'Keep it on' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(menu).toBeFocused();
+
+  await menu.click();
+  await page.getByRole('menuitem', { name: 'Switch off…' }).click();
   await expect(dialog.getByText(/Customers who try LASTONE will read/)).toBeVisible();
   await expectAccessibleBothThemes(page);
   await dialog.getByRole('button', { name: 'Switch off' }).click();
@@ -282,9 +290,16 @@ test('Daniel creates a coupon through the review, then deletes it', async ({ pag
   await page.getByText('$ off the food', { exact: true }).click();
   await page.getByLabel('Amount off').fill('3');
   await page.getByLabel('Uses in total').fill('10');
-  await page.getByRole('button', { name: 'Create coupon' }).click();
+  const createButton = page.getByRole('button', { name: 'Create coupon' });
+  await createButton.click();
 
+  // "Keep editing" gives focus back to the button that opened the review.
   const review = page.getByRole('dialog', { name: `Create ${code}?` });
+  await expect(review.getByText('What changes')).toBeVisible();
+  await review.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(review).toHaveCount(0);
+  await expect(createButton).toBeFocused();
+  await createButton.click();
   await expect(review.getByText('What changes')).toBeVisible();
   await expectAccessibleBothThemes(page);
   await review.getByRole('button', { name: 'Create coupon' }).click();

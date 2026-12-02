@@ -128,6 +128,8 @@ function CouponRowMenu({
   onAction: (kind: MenuKind, opener: HTMLElement | null) => void;
   className?: string;
 }) {
+  // This menu's own button: the list draws the row twice (table and card), one of them hidden.
+  const trigger = useRef<HTMLButtonElement>(null);
   const a = row.actions;
   const items: { kind: MenuKind; label: string; icon: LucideIcon; danger?: boolean }[] = [];
   if (a.switchOff || (readOnly && (row.status === 'on' || row.status === 'scheduled'))) {
@@ -144,6 +146,7 @@ function CouponRowMenu({
           type="button"
           variant="ghost"
           size="icon-touch"
+          ref={trigger}
           data-row-menu={row.id}
           aria-label={`More actions for ${row.code}`}
           className={className}
@@ -190,8 +193,7 @@ function CouponRowMenu({
                 event.preventDefault();
                 return;
               }
-              const trigger = document.querySelector<HTMLElement>(`[data-row-menu="${row.id}"]`);
-              onAction(item.kind, trigger);
+              onAction(item.kind, trigger.current);
             }}
           >
             <item.icon

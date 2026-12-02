@@ -14,6 +14,13 @@ import { cn } from '@/lib/utils';
  * inert, and a double press sends once.
  */
 
+/** Focus `element` when it's on the page and drawn (not in a hidden table or card); true if so. */
+export function focusIfShown(element: HTMLElement | null | undefined): boolean {
+  if (!element?.isConnected || element.getClientRects().length === 0) return false;
+  element.focus();
+  return true;
+}
+
 export function ActionDialog({
   open,
   title,
@@ -51,7 +58,7 @@ export function ActionDialog({
   blockedReason?: string | null;
   onClose: () => void;
   onSubmit: () => void;
-  /** Where focus goes when the dialog closes; the opener by default. */
+  /** Where focus goes when the dialog closes; otherwise what had focus when it opened. */
   onCloseFocus?: () => boolean;
   formRef?: RefObject<HTMLFormElement | null>;
   /** The order changed and the action no longer applies: one "Close" button (design 3.4). */
@@ -64,6 +71,8 @@ export function ActionDialog({
 }) {
   const titleRef = useRef<HTMLHeadingElement>(null);
   const reasonId = useId();
+  // What had focus when it opened: with no trigger of its own, the dialog gives focus back here.
+  const openerRef = useRef<HTMLElement | null>(null);
 
   return (
     <Dialog
@@ -77,10 +86,18 @@ export function ActionDialog({
         {...(description ? {} : { 'aria-describedby': undefined })}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
+          const active = document.activeElement;
+          openerRef.current =
+            active instanceof HTMLElement && active !== document.body ? active : null;
           titleRef.current?.focus();
         }}
         onCloseAutoFocus={(event) => {
-          if (onCloseFocus?.()) event.preventDefault();
+          if (onCloseFocus?.()) {
+            event.preventDefault();
+            return;
+          }
+          const opener = openerRef.current;
+          if (opener && focusIfShown(opener)) event.preventDefault();
         }}
         onEscapeKeyDown={(event) => {
           if (pending) event.preventDefault();

@@ -11,7 +11,7 @@ import {
 } from '@/server/modules/coupons/actions';
 import type { CouponSwitchResult } from '@/server/modules/coupons/schema';
 import { dismissBoardNotice, showBoardNotice } from '@/components/admin/board-notices';
-import { ActionDialog } from '@/components/board/dialogs/action-dialog';
+import { ActionDialog, focusIfShown } from '@/components/board/dialogs/action-dialog';
 import { OutcomeBox } from '@/components/board/dialogs/dialog-fields';
 import { type StepUpMethod, StepUpField } from '@/components/board/dialogs/step-up-field';
 import { FormAlert } from '@/components/forms/form-alert';
@@ -260,14 +260,7 @@ export function useCouponActions({
         danger={kind !== 'on'}
         closeOnly={refusal?.closeOnly ?? false}
         onClose={close}
-        onCloseFocus={() => {
-          const opener = dialog.opener;
-          if (opener?.isConnected) {
-            opener.focus();
-            return true;
-          }
-          return false;
-        }}
+        onCloseFocus={() => focusIfShown(dialog.opener)}
         onSubmit={() => void submit()}
       >
         {refusal ? <FormAlert variant="error">{refusal.text}</FormAlert> : null}

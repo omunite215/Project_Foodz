@@ -418,6 +418,10 @@ function Editor({
     if (first) focusField(first.field);
   };
 
+  // Where focus goes as the review closes: the h1 after a save; nowhere when a refusal has sent it
+  // to a field or the conflict; otherwise back to the button that opened it.
+  const reviewCloseTo = useRef<'heading' | 'moved' | null>(null);
+
   const save = async (terms: CouponTermsInput) => {
     setPending(true);
     const outcome = current
@@ -442,6 +446,7 @@ function Editor({
     if (!outcome.ok) {
       const failure = outcome.error;
       if (stepUp.handle(failure)) return;
+      reviewCloseTo.current = failure.code === 'STALE_VERSION' ? 'moved' : null;
       setReview(null);
       stepUp.reset();
       if (failure.code === 'STALE_VERSION') {
@@ -454,20 +459,24 @@ function Editor({
         for (const [field, messages] of Object.entries(failure.fieldErrors)) {
           if (messages[0]) next[couponFieldOf(field)] ??= messages[0];
         }
+        reviewCloseTo.current = 'moved';
         showFields(next);
         return;
       }
       if (failure.code === 'CODE_TAKEN' || failure.code === 'CODE_RESERVED') {
+        reviewCloseTo.current = 'moved';
         showFields({ code: failure.message });
         return;
       }
       if (failure.code === 'LIMIT_BELOW_USES') {
+        reviewCloseTo.current = 'moved';
         showFields({ usageLimit: failure.message });
         return;
       }
       setFormAlert(failure.message);
       return;
     }
+    reviewCloseTo.current = 'heading';
     setReview(null);
     stepUp.reset();
     key.current = newKey();
@@ -1303,8 +1312,15 @@ function Editor({
           pendingLabel={isNew ? 'Creating…' : 'Saving…'}
           blocked={!preview && !review.error}
           onClose={() => {
+            reviewCloseTo.current = null;
             setReview(null);
             stepUp.reset();
+          }}
+          onCloseFocus={() => {
+            const to = reviewCloseTo.current;
+            reviewCloseTo.current = null;
+            if (to === 'heading') headingRef.current?.focus();
+            return to !== null;
           }}
           onSubmit={() => void save(review.terms)}
         >
