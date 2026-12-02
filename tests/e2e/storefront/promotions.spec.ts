@@ -64,7 +64,13 @@ test("Home's offer names itself in its button and ends in place at its end (S4.5
     .filter({ has: page.getByRole('heading', { name: title, exact: true }) })
     .last();
   const order = banner.getByRole('link', { name: /^Order now, / }).first();
-  if (await order.count()) await expect(order).toBeVisible();
+  if (await order.count()) {
+    await expect(order).toBeVisible();
+    // Side by side from 375; two rows only at 320 (design 8.2).
+    const copy = banner.getByRole('button', { name: 'Copy code' }).first();
+    const [a, b] = [await order.boundingBox(), await copy.boundingBox()];
+    if (a && b) expect(Math.abs(a.y - b.y)).toBeLessThan(2);
+  }
   await expect(banner.getByText(/^Ends in /).first()).toBeVisible();
 
   // Past every running offer's end: each ends where it stands, without a reload.
