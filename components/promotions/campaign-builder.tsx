@@ -693,12 +693,30 @@ function Builder({
 
   // The last quick action's Undo, from its answer (the page's read may not carry it yet).
   const [answeredUndo, setAnsweredUndo] = useState<CampaignView['undo']>(null);
+  // The header action that takes focus once the answer has drawn it: Pause gives "Resume", Resume
+  // gives "Pause" (the focus table); a refused or spent Undo gives the first action in its place.
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const focusNext = useRef<string | null>(null);
+  useEffect(() => {
+    const wanted = focusNext.current;
+    if (!wanted) return;
+    const button = actionsRef.current?.querySelector<HTMLElement>(`[data-action="${wanted}"]`);
+    if (!button) return;
+    focusNext.current = null;
+    button.focus();
+  });
+  const focusFirstAction = () => {
+    const first = actionsRef.current?.querySelector<HTMLElement>('button');
+    if (first) first.focus();
+    else headingRef.current?.focus();
+  };
   const quick = useCampaignQuickActions({
     onChanged: async (result) => {
       setAnsweredUndo(result?.campaign?.undo ?? null);
       await refetch?.();
     },
     focusAfterUndo: () => headingRef.current?.focus(),
+    focusAfterRefusal: () => focusFirstAction(),
   });
   const ref = current
     ? {
@@ -720,9 +738,16 @@ function Builder({
     const demo = shell.readOnly;
     const buttons: ReactNode[] = [];
     const disabledProps = demo ? { 'aria-disabled': true, 'aria-describedby': `${id}-demo` } : {};
-    const act = (fn: () => void) => () => {
-      if (!demo) fn();
+    const act = (fn: () => void | Promise<void>) => () => {
+      if (!demo) void fn();
     };
+    const swap = (kind: 'pause' | 'resume', next: string) =>
+      act(async () => {
+        if (!ref) return;
+        focusNext.current = next;
+        const answer = await quick[kind](ref);
+        if (!answer && focusNext.current === next) focusNext.current = null;
+      });
     if (a.pause || (demo && (current.status === 'live' || current.status === 'scheduled'))) {
       buttons.push(
         <Button
@@ -730,8 +755,9 @@ function Builder({
           type="button"
           variant="outline"
           size="kitchen"
+          data-action="pause"
           {...disabledProps}
-          onClick={act(() => void quick.pause(ref))}
+          onClick={swap('pause', 'resume')}
         >
           <CirclePause className="size-5" aria-hidden />
           Pause
@@ -744,8 +770,9 @@ function Builder({
           key="resume"
           type="button"
           size="kitchen"
+          data-action="resume"
           {...disabledProps}
-          onClick={act(() => void quick.resume(ref))}
+          onClick={swap('resume', 'pause')}
         >
           <CirclePlay className="size-5" aria-hidden />
           Resume
@@ -804,7 +831,10 @@ function Builder({
       );
     }
     return (
-      <div className="flex flex-col gap-2 md:flex-row md:flex-wrap xl:flex-nowrap xl:justify-end">
+      <div
+        ref={actionsRef}
+        className="flex flex-col gap-2 md:flex-row md:flex-wrap xl:flex-nowrap xl:justify-end"
+      >
         {buttons}
         {demo ? (
           <p id={`${id}-demo`} className="text-body-5 text-neutral-3 xl:self-center">
@@ -1828,8 +1858,8 @@ function Builder({
                 : 'Paused just now.'
             }
             buttonLabel={(current.undo ?? answeredUndo)?.step === 'end' ? 'Undo end' : 'Undo pause'}
-            onUndo={(eventId) => void quick.undo(ref, eventId)}
-            onGone={() => headingRef.current?.focus()}
+            onUndo={(eventId) => quick.undo(ref, eventId)}
+            onGone={focusFirstAction}
           />
         ) : null}
         {othersSaved || wentLive ? (

@@ -75,7 +75,7 @@ import { channels } from '@/lib/realtime/channels';
 import { useChannelEvent } from '@/lib/realtime/client';
 import { markSessionEnded, useSessionEnded } from '@/lib/session-ended';
 import { cn } from '@/lib/utils';
-import { RowUndoButton, UndoStrip } from './campaign-actions';
+import { focusRowMenu, RowUndoButton, UndoStrip } from './campaign-actions';
 import { CouponStatus, FirstOrderTag } from './chips';
 import { type CouponRef, useCouponActions } from './coupon-actions';
 import { failureOf, promotionKeys, signedOutError, useCouponsList } from './queries';
@@ -280,7 +280,7 @@ function CouponsTable({
   skeleton: boolean;
   washes: ReadonlyMap<string, number>;
   onAction: OnAction;
-  onUndo: (row: CouponRow, eventId: string) => void;
+  onUndo: (row: CouponRow, eventId: string) => Promise<boolean>;
 }) {
   const td = 'px-3 py-3 text-body-5 text-neutral-1';
   return (
@@ -371,11 +371,7 @@ function CouponsTable({
                         undo={row.undo}
                         name={`Undo switching off ${row.code}`}
                         onUndo={(eventId) => onUndo(row, eventId)}
-                        onGone={() =>
-                          document
-                            .querySelector<HTMLElement>(`[data-row-menu="${row.id}"]`)
-                            ?.focus()
-                        }
+                        onGone={() => focusRowMenu(row.id)}
                       />
                     </td>
                   ) : null}
@@ -400,7 +396,7 @@ function CouponCard({
   readOnly: boolean;
   stamp: number;
   onAction: OnAction;
-  onUndo: (row: CouponRow, eventId: string) => void;
+  onUndo: (row: CouponRow, eventId: string) => Promise<boolean>;
 }) {
   const ref = useRef<HTMLLIElement>(null);
   useWash(ref, stamp);
@@ -446,7 +442,7 @@ function CouponCard({
           buttonLabel="Undo switch-off"
           name={`Undo switching off ${row.code}`}
           onUndo={(eventId) => onUndo(row, eventId)}
-          onGone={() => document.querySelector<HTMLElement>(`[data-row-menu="${row.id}"]`)?.focus()}
+          onGone={() => focusRowMenu(row.id)}
           className="relative z-10 mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-tag-3-bg px-4 py-3"
         />
       ) : null}
@@ -788,10 +784,8 @@ export function CouponsList({
       await list.refetch();
       if (result) setWashes((current) => new Map(current).set(result.coupon.id, Date.now()));
     },
-    focusAfterUndo: (id) =>
-      requestAnimationFrame(() =>
-        document.querySelector<HTMLElement>(`[data-row-menu="${id}"]`)?.focus(),
-      ),
+    focusAfterUndo: (id) => requestAnimationFrame(() => focusRowMenu(id)),
+    focusAfterRefusal: (id) => requestAnimationFrame(() => focusRowMenu(id)),
   });
 
   useChannelEvent(ended ? null : channels.coupons, 'coupons.changed', ({ id }) => {
@@ -816,7 +810,7 @@ export function CouponsList({
     else if (kind === 'delete') actions.openDelete(refOf(row), opener);
     else actions.openSwitch(refOf(row), kind === 'on', opener);
   };
-  const onUndo = (row: CouponRow, eventId: string) => void actions.undo(row, eventId);
+  const onUndo = (row: CouponRow, eventId: string) => actions.undo(row, eventId);
 
   const credit = query.tab === 'credit';
   const failure = failureOf(list.error);

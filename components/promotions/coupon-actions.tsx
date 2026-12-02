@@ -10,7 +10,7 @@ import {
   undoCouponSwitchAction,
 } from '@/server/modules/coupons/actions';
 import type { CouponSwitchResult } from '@/server/modules/coupons/schema';
-import { showBoardNotice } from '@/components/admin/board-notices';
+import { dismissBoardNotice, showBoardNotice } from '@/components/admin/board-notices';
 import { ActionDialog } from '@/components/board/dialogs/action-dialog';
 import { OutcomeBox } from '@/components/board/dialogs/dialog-fields';
 import { type StepUpMethod, StepUpField } from '@/components/board/dialogs/step-up-field';
@@ -110,9 +110,12 @@ type Dialog = { kind: 'off' | 'on' | 'delete'; coupon: CouponRef; opener: HTMLEl
 export function useCouponActions({
   onChanged,
   focusAfterUndo,
+  focusAfterRefusal,
 }: {
   onChanged?: (result: CouponSwitchResult | null) => void | Promise<void>;
   focusAfterUndo?: (couponId: string) => void;
+  /** After a refused Undo from the notice, when focus has nowhere to be: the control in its place. */
+  focusAfterRefusal?: (couponId: string) => void;
 } = {}) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -122,6 +125,8 @@ export function useCouponActions({
   const [lines, setLines] = useState<string[] | null>(null);
   const stepUp = useStepUp();
   const key = useRef(newKey());
+  // Each Undo's notice, so an answer to the Undo takes its notice away with the strip.
+  const undoNotices = useRef(new Map<string, number>());
 
   // The switch-off dialog's four lines come from the server when it opens.
   useEffect(() => {
@@ -144,15 +149,24 @@ export function useCouponActions({
     await queryClient.invalidateQueries({ queryKey: promotionKeys.coupons });
   };
 
-  const undo = async (coupon: { id: string; code: string }, eventId: string) => {
+  /** True when it was undone; a refusal is shown in its own words and the screen is read again. */
+  const undo = async (coupon: { id: string; code: string }, eventId: string): Promise<boolean> => {
     const outcome = await callAction(() => undoCouponSwitchAction({ eventId }));
+    const notice = undoNotices.current.get(eventId);
+    if (notice !== undefined) {
+      undoNotices.current.delete(eventId);
+      dismissBoardNotice(notice);
+    }
     if (!outcome.ok) {
       showBoardNotice(refusalText(outcome.error), { variant: 'error' });
-      return;
+      await refresh(null);
+      if (document.activeElement === document.body) focusAfterRefusal?.(coupon.id);
+      return false;
     }
     await refresh(outcome.data);
     focusAfterUndo?.(coupon.id);
     showBoardNotice(outcome.data.noticeWords);
+    return true;
   };
 
   const close = () => {
@@ -206,7 +220,7 @@ export function useCouponActions({
     await refresh(outcome.data);
     const result = outcome.data;
     const until = result.undo?.until;
-    showBoardNotice(
+    const notice = showBoardNotice(
       result.noticeWords,
       result.undo && until
         ? {
@@ -219,6 +233,7 @@ export function useCouponActions({
           }
         : {},
     );
+    if (result.undo && until) undoNotices.current.set(result.undo.eventId, notice);
   };
 
   let dialogs: ReactNode = null;

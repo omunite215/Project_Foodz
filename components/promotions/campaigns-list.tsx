@@ -53,7 +53,12 @@ import { channels } from '@/lib/realtime/channels';
 import { useChannelEvent } from '@/lib/realtime/client';
 import { markSessionEnded, useSessionEnded } from '@/lib/session-ended';
 import { cn } from '@/lib/utils';
-import { RowUndoButton, UndoStrip, useCampaignQuickActions } from './campaign-actions';
+import {
+  focusRowMenu,
+  RowUndoButton,
+  UndoStrip,
+  useCampaignQuickActions,
+} from './campaign-actions';
 import { type CampaignMenuAction, CampaignRowMenu } from './campaign-row-menu';
 import { CampaignTimeline } from './campaign-timeline';
 import { CampaignStatus, PartHiddenLines, ShowingLine } from './chips';
@@ -196,7 +201,7 @@ function ResultsTable({
   washes: ReadonlyMap<string, number>;
   zone: string;
   onAction: OnAction;
-  onUndo: (row: CampaignRow, eventId: string) => void;
+  onUndo: (row: CampaignRow, eventId: string) => Promise<boolean>;
 }) {
   const now = new Date(page.serverNow);
   const columns = useMemo(
@@ -354,11 +359,7 @@ function ResultsTable({
                           title={row.title}
                           undo={row.undo}
                           onUndo={(eventId) => onUndo(row, eventId)}
-                          onGone={() =>
-                            document
-                              .querySelector<HTMLElement>(`[data-row-menu="${row.id}"]`)
-                              ?.focus()
-                          }
+                          onGone={() => focusRowMenu(row.id)}
                         />
                       </td>
                     </>
@@ -388,7 +389,7 @@ function Card({
   zone: string;
   now: Date;
   onAction: OnAction;
-  onUndo: (row: CampaignRow, eventId: string) => void;
+  onUndo: (row: CampaignRow, eventId: string) => Promise<boolean>;
 }) {
   const ref = useRef<HTMLLIElement>(null);
   useWash(ref, stamp);
@@ -429,7 +430,7 @@ function Card({
         buttonLabel={row.undo?.step === 'end' ? 'Undo end' : 'Undo pause'}
         name={`Undo ${row.undo?.step === 'end' ? 'ending' : 'pausing'} ${row.title}`}
         onUndo={(eventId) => onUndo(row, eventId)}
-        onGone={() => document.querySelector<HTMLElement>(`[data-row-menu="${row.id}"]`)?.focus()}
+        onGone={() => focusRowMenu(row.id)}
         className="relative z-10 mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-tag-3-bg px-4 py-3"
       />
     </li>
@@ -513,11 +514,8 @@ export function CampaignsList({
       }
       void now.refetch();
     },
-    focusAfterUndo: (id) => {
-      requestAnimationFrame(() =>
-        document.querySelector<HTMLElement>(`[data-row-menu="${id}"]`)?.focus(),
-      );
-    },
+    focusAfterUndo: (id) => requestAnimationFrame(() => focusRowMenu(id)),
+    focusAfterRefusal: (id) => requestAnimationFrame(() => focusRowMenu(id)),
   });
 
   // Live (A103.6): a changed campaign's row and the counts refresh in place; the cards refetch.
@@ -553,10 +551,7 @@ export function CampaignsList({
     else actions.openDelete(ref, opener);
   };
   const onUndo = (row: CampaignRow, eventId: string) =>
-    void actions.undo(
-      { id: row.id, title: row.title, code: row.code, version: row.version },
-      eventId,
-    );
+    actions.undo({ id: row.id, title: row.title, code: row.code, version: row.version }, eventId);
 
   const failure = failureOf(list.error);
   const serverNow = new Date(page.serverNow);

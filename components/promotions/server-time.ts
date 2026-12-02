@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 import { offsetFrom } from '@/lib/server-clock';
 
 /*
@@ -25,17 +25,18 @@ export const undoOpen = (until: string | null | undefined) =>
 
 /**
  * True while `until` is ahead; flips to false at the deadline (one timer), so an inline Undo goes
- * when its notice does.
+ * when its notice does. The answer is read from the clock on every render, never kept: a value
+ * kept from the render that showed the Undo would hold it open past its deadline.
  */
 export function useUndoOpen(until: string | null | undefined): boolean {
-  const [, setTick] = useState(0);
-  const open = undoOpen(until);
-  useEffect(() => {
-    if (!until) return undefined;
-    const wait = toLocalMs(until) - Date.now();
-    if (wait <= 0) return undefined;
-    const timer = setTimeout(() => setTick((tick) => tick + 1), wait + 20);
-    return () => clearTimeout(timer);
-  }, [until]);
-  return open;
+  const subscribe = useCallback(
+    (changed: () => void) => {
+      if (!until) return () => undefined;
+      const timer = setTimeout(changed, Math.max(0, toLocalMs(until) - Date.now()) + 20);
+      return () => clearTimeout(timer);
+    },
+    [until],
+  );
+  const read = () => undoOpen(until);
+  return useSyncExternalStore(subscribe, read, read);
 }

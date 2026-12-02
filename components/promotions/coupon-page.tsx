@@ -362,11 +362,19 @@ function Editor({
     if (event.id === current?.id) void refetch?.();
   });
 
+  // A refused or spent Undo gives focus to the first action in its place ("Switch on").
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const focusFirstAction = () => {
+    const first = actionsRef.current?.querySelector<HTMLElement>('button');
+    if (first) first.focus();
+    else headingRef.current?.focus();
+  };
   const actions = useCouponActions({
     onChanged: async () => {
       await refetch?.();
     },
     focusAfterUndo: () => headingRef.current?.focus(),
+    focusAfterRefusal: () => focusFirstAction(),
   });
   const ref: CouponRef | null = current
     ? {
@@ -1045,7 +1053,10 @@ function Editor({
   const demoProps = demo ? { 'aria-disabled': true, 'aria-describedby': `${id}-demo` } : {};
   const headerActions =
     current && ref && admin ? (
-      <div className="flex flex-col gap-2 md:flex-row md:flex-wrap xl:flex-nowrap xl:justify-end">
+      <div
+        ref={actionsRef}
+        className="flex flex-col gap-2 md:flex-row md:flex-wrap xl:flex-nowrap xl:justify-end"
+      >
         {a?.switchOn || (demo && current.status === 'off') ? (
           <Button
             type="button"
@@ -1181,8 +1192,8 @@ function Editor({
             undo={current.undo}
             words="Switched off just now."
             buttonLabel="Undo switch-off"
-            onUndo={(eventId) => void actions.undo(ref, eventId)}
-            onGone={() => headingRef.current?.focus()}
+            onUndo={(eventId) => actions.undo(ref, eventId)}
+            onGone={focusFirstAction}
           />
         ) : null}
         {campaignAlert ? (

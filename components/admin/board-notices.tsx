@@ -60,11 +60,12 @@ export function showBoardNotice(
     link?: BoardNotice['link'];
     until?: number;
   } = {},
-): void {
+): number {
+  const id = nextId++;
   notices = [
     ...notices,
     {
-      id: nextId++,
+      id,
       text,
       variant,
       ...(action ? { action } : {}),
@@ -74,6 +75,7 @@ export function showBoardNotice(
   ].slice(-MAX_NOTICES);
   emit();
   announce(text, { assertive });
+  return id;
 }
 
 export function dismissBoardNotice(id: number): void {

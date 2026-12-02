@@ -1,6 +1,6 @@
 import { execSync } from 'node:child_process';
 import type { Locator, Page } from '@playwright/test';
-import { liveRegion, open } from '../account/support';
+import { expectHeard, listenToLiveRegion, liveRegion, open } from '../account/support';
 import { STAFF } from '../admin/support';
 import { expectAccessibleBothThemes } from '../support/support';
 import {
@@ -47,6 +47,66 @@ test('Taylor pauses First 100 orders from the list and undoes it', async ({ page
   await expect(liveRegion(page)).toContainText('First 100 orders is live again.');
   await expect(row.getByText('Live', { exact: true })).toBeVisible();
   await expectAccessibleBothThemes(page);
+});
+
+test('Taylor pauses Korean BBQ weekend from its page, and an Undo too late gives Resume back', async ({
+  page,
+}, testInfo) => {
+  await signInStaff(page, STAFF.editor, '/admin/campaigns?q=Korean');
+  await itemFor(page, testInfo, 'Korean BBQ weekend')
+    .getByRole('link', { name: 'Korean BBQ weekend', exact: true })
+    .click();
+  const heading = page.getByRole('heading', { level: 1, name: 'Korean BBQ weekend' });
+  await expect(heading).toBeVisible();
+  await listenToLiveRegion(page);
+  const header = page.locator('header').filter({ has: heading });
+  const pause = header.getByRole('button', { name: 'Pause', exact: true });
+  const resume = header.getByRole('button', { name: 'Resume', exact: true });
+  const undo = page.getByRole('button', { name: /^Undo(ing…| pause)$/ });
+
+  // Focus moves to the control now in Pause's place, and the strip's Undo follows the header
+  // (design 3.1, the focus table).
+  await pause.click();
+  await expectHeard(page, 'Korean BBQ weekend is paused.');
+  await expect(resume).toBeFocused();
+  await expect(undo).toBeVisible();
+
+  // Left alone, the Undo goes at the server's deadline and focus comes back to Resume.
+  await undo.focus();
+  await expect(undo).toHaveCount(0, { timeout: 15_000 });
+  await expectHeard(page, 'The time to undo is over.');
+  await expect(resume).toBeFocused();
+
+  // Resume gives Pause back, focused.
+  await resume.press('Enter');
+  await expectHeard(page, 'Korean BBQ weekend is live again.');
+  await expect(pause).toBeFocused();
+
+  // An Undo that reaches the server after the window is refused in words; the strip doesn't
+  // stay on "Undoing…", the campaign stays paused, and focus is on Resume.
+  await pause.click();
+  await expect(resume).toBeFocused();
+  let held = false;
+  await page.route('**/*', async (route) => {
+    const request = route.request();
+    if (!held && request.method() === 'POST' && request.headers()['next-action']) {
+      held = true;
+      await new Promise((done) => setTimeout(done, 11_000));
+    }
+    await route.fallback();
+  });
+  await undo.click();
+  await expect(undo).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.getByText('The time to undo is over.').first()).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(resume).toBeFocused();
+  await page.unrouteAll({ behavior: 'wait' });
+  await expect(header.getByText('Paused', { exact: true })).toBeVisible();
+
+  await resume.click();
+  await expectHeard(page, 'Korean BBQ weekend is live again.');
+  await expect(header.getByText('Live', { exact: true })).toBeVisible();
 });
 
 test('Taylor saves a new Home draft, then deletes it', async ({ page }) => {
