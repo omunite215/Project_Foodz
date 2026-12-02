@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { scheduleProblems } from './rules';
 import {
+  BAR_NOTE_WORDS,
   REFUSALS,
   codeWarningsFor,
   duplicateTitle,
@@ -448,5 +449,11 @@ describe('the builder header (design 2.2)', () => {
     expect(
       headerStatusWords({ status: 'live', words: 'Live', spoken: 'Live', endsAt: null }, T, ZONE),
     ).toEqual({ words: 'Live', spoken: 'Live' });
+  });
+});
+
+describe('the bar preview (design 2.11)', () => {
+  it('tells an editor of a live bar what visitors who closed it see, not the placement note', () => {
+    expect(BAR_NOTE_WORDS).toBe("Visitors who closed the bar today won't see this one change.");
   });
 });

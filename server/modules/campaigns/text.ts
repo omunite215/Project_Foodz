@@ -672,8 +672,8 @@ export const slideWords = (position: number, of: number, after: string | null) =
 /** The timeline list's line under a paused campaign, which shows nowhere (design 1.9). */
 export const TIMELINE_PAUSED_WORDS = 'Paused: not on the site';
 
-export const BAR_NOTE_WORDS =
-  "People who closed this bar won't see it again during their visit, even after you edit it.";
+/** The bar preview's line while a live bar is edited (2.11); the placement note says the rest. */
+export const BAR_NOTE_WORDS = "Visitors who closed the bar today won't see this one change.";
 export const unknownPageWords = (path: string) =>
   `We couldn't find a page at ${path}. Check it opens before you save.`;
 
