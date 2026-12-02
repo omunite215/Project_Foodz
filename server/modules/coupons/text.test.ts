@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lockWords } from './text';
+import { cartsGetWords, givesWords, headerWords, lockWords } from './text';
 
 const REST =
   "The code and discount type can't change, because orders keep them. Create a new coupon instead.";
@@ -22,6 +22,37 @@ describe("the coupon page's lock (design 6.2)", () => {
     );
     expect(lockWords({ usedCount: 1, orders: 1, held: 0, givenBack: 0 })).toBe(
       `Used 1 time. ${REST}`,
+    );
+  });
+});
+
+describe('the review and the header (design 6.1, 6.4)', () => {
+  const zone = 'America/New_York';
+  const now = new Date('2026-12-01T19:36:00Z');
+
+  it('says what carts get in dollars and cents', () => {
+    const terms = { type: 'FIXED' as const, value: 900, maxDiscountCents: null, cuisines: [] };
+    expect(cartsGetWords(givesWords(terms, 'full'))).toBe(
+      'Carts get $9.00 off on their next quote.',
+    );
+    // The list keeps its short form.
+    expect(givesWords(terms)).toBe('$9 off');
+  });
+
+  it('names who created a coupon, the seed included', () => {
+    const facts = {
+      counted: 4,
+      limit: null,
+      createdAt: new Date('2026-12-01T15:00:00Z'),
+      version: 1,
+      now,
+      zone,
+    };
+    expect(headerWords({ ...facts, createdBy: 'Foodz Admin' })).toBe(
+      '4 uses · no limit · created by Foodz Admin on Tue, Dec 1 · v1',
+    );
+    expect(headerWords({ ...facts, createdBy: null })).toBe(
+      '4 uses · no limit · created by the seed on Tue, Dec 1 · v1',
     );
   });
 });

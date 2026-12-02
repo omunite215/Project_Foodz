@@ -324,7 +324,8 @@ export async function getCouponView(
     const counts = context.uses.get(row.id) ?? { held: 0, used: 0, rows: 0 };
     const locks = locksFor({ usedCount: row.usedCount, redemptions: counts.rows });
     const [latest] = await repo.latestEvents(ctx, [row.id]);
-    const createdBy = row.createdBy ? (context.names.get(row.createdBy) ?? null) : null;
+    // No creator: it came with the seed. A creator whose name can't be read is "someone".
+    const createdBy = row.createdBy ? (context.names.get(row.createdBy) ?? 'someone') : null;
     const status = base.status;
     const lastLines = latest ? changeLines(changesOf(latest.changes), row.type, now, zone) : [];
     const lastBy = latest
@@ -701,7 +702,7 @@ export async function previewCouponChange(
     const lines = changeLines(changes, next.type, now, zone);
     const effects: string[] = [];
     if (stored && changes.some((c) => c.field !== 'description')) {
-      effects.push(cartsGetWords(givesWords(next)));
+      effects.push(cartsGetWords(givesWords(next, 'full')));
       const orders = row ? await repo.ordersInProgress(ctx, row.id) : [];
       effects.push(
         inProgressWords(

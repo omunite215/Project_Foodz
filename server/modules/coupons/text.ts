@@ -28,13 +28,16 @@ const cuisineList = (cuisines: readonly Cuisine[]) => {
 /** "$5 off Korean dishes" · "20% off Thai dishes, up to $8" · "10% off, up to $10" · "Free delivery". */
 export function givesWords(
   terms: Pick<CouponTerms, 'type' | 'value' | 'maxDiscountCents' | 'cuisines'>,
+  /** "short" for lists ("$9 off"); "full" for sentences about money ("$9.00 off", design 6.4). */
+  form: 'short' | 'full' = 'short',
 ): string {
   if (terms.type === 'FREE_DELIVERY') return 'Free delivery';
-  const off = terms.type === 'PERCENT' ? `${terms.value}% off` : `${shortMoney(terms.value)} off`;
+  const cash = form === 'full' ? money : shortMoney;
+  const off = terms.type === 'PERCENT' ? `${terms.value}% off` : `${cash(terms.value)} off`;
   const dishes = terms.cuisines.length > 0 ? ` ${cuisineList(terms.cuisines)} dishes` : '';
   const upTo =
     terms.type === 'PERCENT' && terms.maxDiscountCents !== null
-      ? `, up to ${shortMoney(terms.maxDiscountCents)}`
+      ? `, up to ${cash(terms.maxDiscountCents)}`
       : '';
   return `${off}${dishes}${upTo}`;
 }
@@ -608,9 +611,8 @@ export function headerWords(facts: {
     facts.limit === null
       ? `${plural(facts.counted, 'use')} · no limit`
       : `${facts.counted} of ${facts.limit} uses`;
-  const by = facts.createdBy
-    ? `created by ${facts.createdBy} on ${dayWords(facts.createdAt, facts.zone, facts.now)}`
-    : `created ${dayWords(facts.createdAt, facts.zone, facts.now)}`;
+  // A coupon with no creator came with the seed (the builder's "v1 · created by the seed").
+  const by = `created by ${facts.createdBy ?? 'the seed'} on ${dayWords(facts.createdAt, facts.zone, facts.now)}`;
   return `${uses} · ${by} · v${facts.version}`;
 }
 
