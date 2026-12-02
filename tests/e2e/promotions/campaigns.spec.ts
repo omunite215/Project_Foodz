@@ -197,8 +197,16 @@ test("a live campaign's builder: placement and start locked, then its history", 
   await expect(page).toHaveURL(/view=history/);
   await expect(page).toHaveTitle('Korean BBQ weekend history | Foodz Admin');
   await expect(page.getByRole('heading', { level: 2, name: 'History' })).toBeFocused();
-  // The current version says so once (design 4).
-  await expect(page.getByText(/^v\d+ · current$/)).toBeVisible();
+  // The current version says so once (design 4), however many quick actions came after it: the
+  // fixtures keep the history earlier runs and reviews gave Korean BBQ weekend.
+  const current = page.getByText(/^v\d+ · current$/);
+  const older = page.getByRole('button', { name: 'Show older entries' });
+  for (let pages = 0; pages < 10 && !(await current.isVisible()); pages += 1) {
+    if (!(await older.isVisible())) break;
+    await older.click();
+    await expect(page.getByRole('button', { name: 'Loading…' })).toHaveCount(0);
+  }
+  await expect(current).toBeVisible();
   const compare = page.getByRole('button', { name: 'Compare with now' }).first();
   await compare.click();
   await expect(compare).toHaveAttribute('aria-expanded', 'true');
@@ -347,6 +355,10 @@ test('the kitchen tablet gets no campaign or coupon data and hears none of their
   const barId = bar?.[1] ?? '';
   const barTitle = bar?.[2] ?? '';
   const barCode = /\\?"code\\?":\\?"([A-Z0-9]+)\\?"/.exec(home.slice(bar?.index ?? 0))?.[1];
+  await signInStaff(page, STAFF.kitchen, '/admin/orders');
+  await expect(page.getByRole('heading', { level: 1, name: 'Order board' })).toBeVisible();
+  // From here on, what the kitchen reads: the sign-in page before it is the storefront's, bar and
+  // all, which any guest gets.
   const bodies: Promise<string>[] = [];
   page.on('response', (response) => {
     const url = new URL(response.url());
@@ -355,7 +367,7 @@ test('the kitchen tablet gets no campaign or coupon data and hears none of their
     const late = new Promise<string>((resolve) => setTimeout(() => resolve(''), 5_000));
     bodies.push(Promise.race([response.text().catch(() => ''), late]));
   });
-  await signInStaff(page, STAFF.kitchen, '/admin/orders');
+  await open(page, '/admin/orders');
   await expect(page.getByRole('heading', { level: 1, name: 'Order board' })).toBeVisible();
   await expect(page.getByRole('link', { name: /^(Campaigns|Coupons)$/ })).toHaveCount(0);
   await open(page, '/admin/campaigns');
