@@ -45,8 +45,11 @@ export async function signInAdmin(page: Page, secret: string, path: string) {
 
 /** A campaign's or coupon's row (from lg) or card (below lg) by its link text. */
 export function itemFor(page: Page, testInfo: TestInfo, name: string | RegExp) {
-  // Cards are a `ul`; "On the site now" lists its slides in an `ol`, so it never matches here.
-  const scope = isPhone(testInfo) ? page.locator('main ul > li') : page.getByRole('row');
+  // Cards are a `ul`; "On the site now" lists its slides in an `ol` and its lines (a hidden
+  // campaign's title is a link) in a card's `ul`, so its articles are left out.
+  const scope = isPhone(testInfo)
+    ? page.locator('main ul:not(article ul) > li')
+    : page.getByRole('row');
   return scope
     .filter({ has: page.getByRole('link', { name, exact: typeof name === 'string' }) })
     .filter({ visible: true })
