@@ -1,4 +1,4 @@
-import { CUISINE_LABELS, formatPrice, plural } from '@/lib/format';
+import { CUISINE_LABELS, formatPrice, offerTimeLeft, plural } from '@/lib/format';
 import { toStoreWall } from '@/lib/store-time';
 import type { Cuisine } from '@/server/db/enums';
 import {
@@ -47,6 +47,23 @@ export function minimumWords(terms: Pick<CouponTerms, 'minSubtotalCents' | 'cuis
   if (terms.minSubtotalCents === 0) return 'Every order';
   const of = terms.cuisines.length > 0 ? ` of ${cuisineList(terms.cuisines)} dishes` : '';
   return `Orders over ${shortMoney(terms.minSubtotalCents)}${of}`;
+}
+
+/**
+ * "What customers see" (design 6.3): the cart row's own countdown, "Ends in 29 days" · "Ends in
+ * 5 h" (F3's OfferCountdown, lib/format); null with no end, or once it's over.
+ */
+export const customerEndsWords = (endsAt: Date | null, now: Date): string | null =>
+  endsAt ? offerTimeLeft(endsAt.toISOString(), now) : null;
+
+/** "For example, a cart with $12.50 of Korean dishes." · "… with $7.50."; null with no minimum. */
+export function exampleCartWords(
+  terms: Pick<CouponTerms, 'minSubtotalCents' | 'cuisines'>,
+): string | null {
+  if (terms.minSubtotalCents <= 0) return null;
+  const example = Math.round(terms.minSubtotalCents / 2);
+  const of = terms.cuisines.length > 0 ? ` of ${cuisineList(terms.cuisines)} dishes` : '';
+  return `For example, a cart with ${formatPrice(example)}${of}.`;
 }
 
 /** "Everyone" · "1 per customer" · "First order only". */

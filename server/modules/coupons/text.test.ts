@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   cartsGetWords,
   couponStatusWords,
+  customerEndsWords,
+  exampleCartWords,
   givesWords,
   headerWords,
   lockWords,
@@ -96,5 +98,30 @@ describe('an end today keeps its time (design 0)', () => {
     expect(pickerWords({ ...code, startsAt: on.startsAt, endsAt: later }, now, zone).dates).toBe(
       'until Sun, Dec 20',
     );
+  });
+});
+
+describe('"What customers see" (design 6.3)', () => {
+  const now = new Date('2026-12-02T12:30:00Z');
+
+  it("ends with the cart row's own countdown", () => {
+    // KBBQ5 ends Thu, Dec 31 at 9 pm: the cart's row reads "Ends in 29 days".
+    expect(customerEndsWords(new Date('2027-01-01T02:00:00Z'), now)).toBe('Ends in 29 days');
+    expect(customerEndsWords(new Date('2026-12-02T17:30:00Z'), now)).toBe('Ends in 5 h');
+    expect(customerEndsWords(null, now)).toBeNull();
+    expect(customerEndsWords(new Date('2026-12-01T00:00:00Z'), now)).toBeNull();
+  });
+
+  it('names the cuisine in the example cart', () => {
+    expect(exampleCartWords({ minSubtotalCents: 2500, cuisines: ['KOREAN'] })).toBe(
+      'For example, a cart with $12.50 of Korean dishes.',
+    );
+    expect(exampleCartWords({ minSubtotalCents: 2500, cuisines: ['KOREAN', 'THAI'] })).toBe(
+      'For example, a cart with $12.50 of Korean and Thai dishes.',
+    );
+    expect(exampleCartWords({ minSubtotalCents: 1500, cuisines: [] })).toBe(
+      'For example, a cart with $7.50.',
+    );
+    expect(exampleCartWords({ minSubtotalCents: 0, cuisines: ['KOREAN'] })).toBeNull();
   });
 });

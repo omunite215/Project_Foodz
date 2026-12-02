@@ -52,8 +52,10 @@ import {
   couponCountWords,
   couponHistoryWords,
   couponStatusWords,
+  customerEndsWords,
   DEMO_READ_ONLY,
   endedWords,
+  exampleCartWords,
   givesWords,
   GUESSING_WARNING,
   headerWords,
@@ -651,7 +653,7 @@ export async function previewCustomerWords(
     offerWords: {
       code,
       description: terms.description,
-      endsWords: terms.endsAt ? `Ends ${dayWords(terms.endsAt, zone, now)}` : null,
+      endsWords: customerEndsWords(terms.endsAt, now),
     },
     cartLineWords:
       terms.type === 'FREE_DELIVERY' ? null : `Promo · ${code} −${formatPrice(lineCents)}`,
@@ -659,10 +661,7 @@ export async function previewCustomerWords(
       terms.type === 'FREE_DELIVERY'
         ? 'Free delivery is on us. Your courier is still paid in full.'
         : null,
-    exampleWords:
-      terms.minSubtotalCents > 0
-        ? `For example, a cart with ${formatPrice(example)}${terms.cuisines.length ? ' of these dishes' : ''}.`
-        : null,
+    exampleWords: exampleCartWords(terms),
     refusals,
     warnings: guessable(terms) ? [GUESSING_WARNING] : [],
   };

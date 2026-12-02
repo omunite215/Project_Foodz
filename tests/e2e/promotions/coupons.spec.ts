@@ -54,6 +54,12 @@ test('Morgan finds KBBQ5, reads its terms, uses and history, and changes nothing
   await expect(sees.getByText('Promo · KBBQ5 −$5.00')).toBeVisible();
   await expect(sees.getByRole('heading', { name: "When it doesn't apply" })).toBeVisible();
   await expect(sees.getByText(/^KBBQ5 needs \$25\.00 of Korean dishes\./)).toBeVisible();
+  // The cart row's own countdown, and an example cart that names its cuisine.
+  await expect(sees.getByText(/^Ends in \d+ (days?|h|min)$/)).toBeVisible();
+  await expect(sees.getByText(/^Ends [A-Z][a-z]{2}, /)).toHaveCount(0);
+  await expect(
+    sees.getByText('For example, a cart with $12.50 of Korean dishes.', { exact: true }),
+  ).toBeVisible();
   await expectNoSidewaysScroll(page);
   await expectAccessibleBothThemes(page);
 
