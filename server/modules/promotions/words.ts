@@ -124,13 +124,22 @@ export function durationWords(hours: number): string {
     : `${plural(days, 'day')} and ${plural(leftHours, 'hour')}`;
 }
 
-/** "in 30 days", "in 3 hours", "in 12 minutes" (status words count from the server's clock). */
-export function inWords(ms: number): string {
-  const minutes = Math.max(1, Math.ceil(ms / 60_000));
-  if (minutes < 60) return `in ${plural(minutes, 'minute')}`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 48) return `in ${plural(hours, 'hour')}`;
-  return `in ${plural(Math.round(hours / 24), 'day')}`;
+/**
+ * "in 30 min", "in 5 h", "in 30 days", with the spoken "in 30 minutes" (design 0, the storefront
+ * countdown's rule): minutes under an hour rounded up but never 60, hours under a day rounded down,
+ * whole days after that. Status words count from the server's clock.
+ */
+export function relativeWords(ms: number): { words: string; spoken: string } {
+  if (ms < 3_600_000) {
+    const minutes = Math.min(59, Math.max(1, Math.ceil(ms / 60_000)));
+    return { words: `in ${minutes} min`, spoken: `in ${plural(minutes, 'minute')}` };
+  }
+  if (ms < 86_400_000) {
+    const hours = Math.floor(ms / 3_600_000);
+    return { words: `in ${hours} h`, spoken: `in ${plural(hours, 'hour')}` };
+  }
+  const days = `in ${plural(Math.floor(ms / 86_400_000), 'day')}`;
+  return { words: days, spoken: days };
 }
 
 /** "1st", "2nd", "3rd", "6th". */

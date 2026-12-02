@@ -29,12 +29,16 @@ const SHOW_AS: { value: ShowAs; label: string }[] = [
   { value: 'after', label: 'Just after the end' },
 ];
 
+/**
+ * The moment the countdown is drawn at. The start is taken to the minute, as the form's end is: a
+ * start kept from "Now" carries seconds, and 31 days less a few seconds would read "30 days".
+ */
 function fixedNowOf(showAs: ShowAs, startsAt: string | null, endsAt: string | null) {
   if (!endsAt) return undefined;
   const end = Date.parse(endsAt);
   switch (showAs) {
     case 'start':
-      return startsAt ? Date.parse(startsAt) : undefined;
+      return startsAt ? Math.floor(Date.parse(startsAt) / 60_000) * 60_000 : undefined;
     case 'hour':
       return end - 3_600_000;
     case 'minute':

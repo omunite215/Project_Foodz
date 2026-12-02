@@ -46,7 +46,14 @@ describe('status words', () => {
     expect(
       statusWords({ ...facts, status: 'scheduled', startsAt: at('2026-12-04T23:00:00Z') }, T, ZONE)
         .words,
-    ).toBe('starts in 30 minutes · Fri, Dec 4, 6:00 pm');
+    ).toBe('starts in 30 min · Fri, Dec 4, 6:00 pm');
+    expect(
+      statusWords({ ...facts, status: 'scheduled', startsAt: at('2026-12-04T23:00:00Z') }, T, ZONE)
+        .spoken,
+    ).toBe('Scheduled, starts in 30 minutes, Fri, Dec 4, 6:00 pm');
+    expect(statusWords({ ...facts, effectiveEndsAt: at('2026-12-04T22:47:00Z') }, T, ZONE)).toEqual(
+      { words: 'ends in 17 min', spoken: 'Live, ends in 17 minutes' },
+    );
     expect(
       statusWords(
         {

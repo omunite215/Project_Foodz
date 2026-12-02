@@ -12,7 +12,7 @@ import {
   dayWords,
   durationWords,
   fullDateTimeWords,
-  inWords,
+  relativeWords,
   ordinal,
   sameStoreDay,
   toMinute,
@@ -118,13 +118,18 @@ export function statusWords(
   switch (facts.status) {
     case 'live': {
       const end = facts.effectiveEndsAt ?? facts.endsAt;
-      const words = end ? `ends ${inWords(end.getTime() - now.getTime())}` : 'Live';
-      return { words, spoken: `${name}, ${words}` };
+      if (!end) return { words: 'Live', spoken: name };
+      const left = relativeWords(end.getTime() - now.getTime());
+      return { words: `ends ${left.words}`, spoken: `${name}, ends ${left.spoken}` };
     }
     case 'scheduled': {
       if (!facts.startsAt) return { words: 'Scheduled', spoken: name };
-      const words = `starts ${inWords(facts.startsAt.getTime() - now.getTime())} · ${dateTimeWords(facts.startsAt, zone, now)}`;
-      return { words, spoken: `${name}, ${words.replace(' · ', ', ')}` };
+      const left = relativeWords(facts.startsAt.getTime() - now.getTime());
+      const at = dateTimeWords(facts.startsAt, zone, now);
+      return {
+        words: `starts ${left.words} · ${at}`,
+        spoken: `${name}, starts ${left.spoken}, ${at}`,
+      };
     }
     case 'paused': {
       const by = facts.pausedBy ?? 'staff';

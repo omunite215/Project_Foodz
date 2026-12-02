@@ -133,6 +133,20 @@ test("a live campaign's builder: placement and start locked, then its history", 
   await expectNoSidewaysScroll(page);
   await expectAccessibleBothThemes(page);
 
+  // "The start" shows the storefront's own words at the start: the seed runs it from a day ago
+  // for 30 more days, so 31 days whatever the start's seconds (design 2.11).
+  const tabs = testInfo.project.name !== 'promotions-1440';
+  if (tabs) await page.getByRole('tab', { name: 'Preview' }).click();
+  const preview = page.getByRole('complementary', { name: 'Preview' });
+  await expect(preview.getByLabel('Show as at')).toHaveValue('start');
+  await expect(
+    preview
+      .getByRole('region', { name: 'Preview, phone width' })
+      .getByText('Ends in 31 days')
+      .first(),
+  ).toBeVisible();
+  if (tabs) await page.getByRole('tab', { name: 'Edit' }).click();
+
   // From the keyboard, focus goes to the panel's heading and back (design 4, F11 2.1).
   const sections = page.getByRole('navigation', { name: 'Campaign sections' });
   await sections.getByRole('link', { name: 'History' }).press('Enter');
