@@ -398,6 +398,17 @@ describe('history words', () => {
     expect(
       historyWords({ ...base, kind: 'seeded', version: 1, actorKind: 'seed' }, T, ZONE).sentence,
     ).toBe('v1 · Created by the seed');
+    // The current version says so once (design 4): a first version keeps how it began.
+    expect(
+      historyWords(
+        { ...base, kind: 'seeded', version: 1, actorKind: 'seed', current: true },
+        T,
+        ZONE,
+      ).sentence,
+    ).toBe('v1 · Created by the seed · current');
+    expect(
+      historyWords({ ...base, kind: 'saved', version: 6, current: true }, T, ZONE).sentence,
+    ).toBe('v6 · current');
   });
 
   it('cuts a duplicate’s title to 60 characters', () => {

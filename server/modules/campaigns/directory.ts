@@ -833,7 +833,7 @@ export async function getCampaignHistory(
               restoredFrom: v.restoredFrom,
               duplicatedFromTitle: v.duplicatedFrom ? (titles.get(v.duplicatedFrom) ?? null) : null,
               data: {},
-              current: current && kind === 'saved',
+              current,
             },
             now,
             zone,

@@ -144,9 +144,7 @@ function Entry({
         <Icon className="size-3.5 text-neutral-3" />
       </span>
       <div className="min-w-0 flex-1">
-        <p className="text-body-4 text-neutral-1 [overflow-wrap:anywhere]">
-          {entry.current && version !== null ? `${entry.sentence} · current` : entry.sentence}
-        </p>
+        <p className="text-body-4 text-neutral-1 [overflow-wrap:anywhere]">{entry.sentence}</p>
         {entry.details.map((detail) => (
           <p key={detail} className="mt-0.5 text-body-5 text-neutral-2 [overflow-wrap:anywhere]">
             {detail}

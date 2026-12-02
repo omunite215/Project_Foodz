@@ -164,6 +164,8 @@ test("a live campaign's builder: placement and start locked, then its history", 
   await expect(page).toHaveURL(/view=history/);
   await expect(page).toHaveTitle('Korean BBQ weekend history | Foodz Admin');
   await expect(page.getByRole('heading', { level: 2, name: 'History' })).toBeFocused();
+  // The current version says so once (design 4).
+  await expect(page.getByText(/^v\d+ · current$/)).toBeVisible();
   const compare = page.getByRole('button', { name: 'Compare with now' }).first();
   await compare.click();
   await expect(compare).toHaveAttribute('aria-expanded', 'true');

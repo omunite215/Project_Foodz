@@ -711,14 +711,16 @@ export function historyWords(
 ): { sentence: string; details: string[] } {
   const by = actorOf(facts);
   const v = facts.version ? `v${facts.version}` : '';
+  // The current version says so once; a first version keeps how it began (design 4).
+  const currentMark = facts.current ? ' · current' : '';
   switch (facts.kind) {
     case 'created':
-      return { sentence: `${v} · Created by ${by}`, details: [] };
+      return { sentence: `${v} · Created by ${by}${currentMark}`, details: [] };
     case 'seeded':
-      return { sentence: `${v} · Created by the seed`, details: [] };
+      return { sentence: `${v} · Created by the seed${currentMark}`, details: [] };
     case 'duplicated':
       return {
-        sentence: `${v} · Duplicated from ${facts.duplicatedFromTitle ?? 'another campaign'} by ${by}`,
+        sentence: `${v} · Duplicated from ${facts.duplicatedFromTitle ?? 'another campaign'} by ${by}${currentMark}`,
         details: [],
       };
     case 'saved': {
