@@ -148,7 +148,10 @@ test("a live campaign's builder: placement and start locked, then its history", 
   await expect(page.getByRole('heading', { level: 1, name: 'Korean BBQ weekend' })).toBeFocused();
 });
 
-test('a dialog from a row menu gives focus back to the menu', async ({ page }, testInfo) => {
+test('the list gives focus back after a dialog, dates every edit, and says when it is offline', async ({
+  page,
+  context,
+}, testInfo) => {
   await signInStaff(page, STAFF.editor, '/admin/campaigns?q=Korean');
   const row = itemFor(page, testInfo, 'Korean BBQ weekend');
   const menu = row.getByRole('button', { name: 'More actions for Korean BBQ weekend' });
@@ -160,6 +163,38 @@ test('a dialog from a row menu gives focus back to the menu', async ({ page }, t
   await dialog.getByRole('button', { name: 'Keep it live' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(menu).toBeFocused();
+
+  // A card dates an edit made on another day; the time alone is for today (design 0).
+  if (isPhone(testInfo)) {
+    await open(page, '/admin/campaigns?tab=ended');
+    await expect(
+      page
+        .locator('main ul > li p span')
+        .filter({
+          hasText:
+            /^Edited by .+ · (Mon|Tue|Wed|Thu|Fri|Sat|Sun), [A-Z][a-z]{2} \d{1,2}(, \d{4})?, \d{1,2}:\d{2} [ap]m$/,
+        })
+        .first(),
+    ).toBeVisible();
+    return;
+  }
+
+  // Offline, another tab says so instead of showing this tab's rows as its own (design, States).
+  await open(page, '/admin/campaigns');
+  await context.setOffline(true);
+  try {
+    await page.getByRole('link', { name: /^Scheduled, \d+ campaigns?$/ }).click();
+    await expect(
+      page.getByText("You're offline. This list shows when you're back online."),
+    ).toBeVisible();
+    await expect(page.locator('main table').first()).toHaveAttribute('aria-busy', 'true');
+  } finally {
+    await context.setOffline(false);
+  }
+  await expect(
+    page.getByText("You're offline. This list shows when you're back online."),
+  ).toHaveCount(0);
+  await expect(page.locator('main table caption').first()).toHaveText(/^Scheduled campaigns/);
 });
 
 test('support gets the gate at campaigns, with no campaign data', async ({ page }) => {

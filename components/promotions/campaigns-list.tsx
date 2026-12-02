@@ -2,7 +2,7 @@
 
 import { useQueryClient } from '@tanstack/react-query';
 import { createColumnHelper, tableFeatures, useTable } from '@tanstack/react-table';
-import { ChartGantt, List, Plus } from 'lucide-react';
+import { ChartGantt, List, Plus, WifiOff } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
@@ -13,13 +13,14 @@ import type {
   PlacementsNow,
   Timeline,
 } from '@/server/modules/campaigns/schema';
-import { clockZoneWords, dayWords } from '@/server/modules/promotions/words';
+import { clockZoneWords, dayWords, listWhenWords } from '@/server/modules/promotions/words';
 import { AdminPage } from '@/components/admin/admin-page';
 import {
   AddressLink,
   ListPager,
   ListSearch,
   ListTabs,
+  OFFLINE_LIST_WORDS,
   pushAddress,
   ResultsBox,
   ToolbarSelect,
@@ -420,8 +421,7 @@ function Card({
         {row.code ? <span className="tracking-wider">{row.code}</span> : null}
         {row.dishCount > 0 ? <span>{dishWords(row.dishCount)}</span> : null}
         <span>
-          Edited by {row.editedBy} · {clockZoneWords(edited, zone)}
-          <span className="sr-only">, {dayWords(edited, zone, now)}</span>
+          Edited by {row.editedBy} · {listWhenWords(edited, zone, now)}
         </span>
       </p>
       <UndoStrip
@@ -489,7 +489,9 @@ export function CampaignsList({
     !ended && timelineView,
   );
   const raw = list.data ?? initial;
-  const pending = list.isPlaceholderData && list.isFetching;
+  // A tab change offline waits (paused) rather than fetching: it's still the old tab's rows.
+  const offlineWait = list.isPlaceholderData && list.isPaused;
+  const pending = list.isPlaceholderData && (list.isFetching || list.isPaused);
   const stable = useStableRows(raw, list.isPlaceholderData);
   const [page, patchRow] = usePatchedRows<CampaignRow, CampaignsPage>(raw, stable);
   const pageChanging = pending && raw.page !== query.page;
@@ -798,6 +800,11 @@ export function CampaignsList({
                   menuText: `${CAMPAIGN_TAB_LABELS[tab]} (${page.counts[tab]})`,
                 }))}
               />
+              {offlineWait ? (
+                <FormAlert variant="info" icon={WifiOff}>
+                  {OFFLINE_LIST_WORDS}
+                </FormAlert>
+              ) : null}
               <div className="flex flex-wrap items-end gap-3">
                 <ListSearch
                   label="Search title or code"

@@ -12,6 +12,7 @@ import {
   PowerOff,
   SlidersHorizontal,
   Trash2,
+  WifiOff,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -30,6 +31,7 @@ import {
   ListPager,
   ListSearch,
   ListTabs,
+  OFFLINE_LIST_WORDS,
   pushAddress,
   ResultsBox,
   ToolbarSelect,
@@ -749,7 +751,9 @@ export function CouponsList({
   const query = useMemo(() => queryOf(new URLSearchParams(params.toString())), [params]);
   const list = useCouponsList(query, initial, !ended);
   const raw = list.data ?? initial;
-  const pending = list.isPlaceholderData && list.isFetching;
+  // A tab change offline waits (paused) rather than fetching: it's still the old tab's rows.
+  const offlineWait = list.isPlaceholderData && list.isPaused;
+  const pending = list.isPlaceholderData && (list.isFetching || list.isPaused);
   const stable = useStableRows(raw, list.isPlaceholderData);
   const [page, patchRow] = usePatchedRows<CouponRow, CouponsPage>(raw, stable);
   const pageChanging = pending && raw.page !== query.page;
@@ -956,6 +960,11 @@ export function CouponsList({
             menuText: `${COUPON_TAB_LABELS[tab]} (${page.counts[tab]})`,
           }))}
         />
+        {offlineWait ? (
+          <FormAlert variant="info" icon={WifiOff}>
+            {OFFLINE_LIST_WORDS}
+          </FormAlert>
+        ) : null}
         <div className="flex flex-wrap items-end gap-3">
           <ListSearch
             label={credit ? 'Search customer or last 4' : 'Search code or description'}

@@ -77,6 +77,11 @@ export function fullDateTimeWords(at: Date, zone: string): string {
 export const sameStoreDay = (a: Date, b: Date, zone: string) =>
   toStoreWall(a, zone).date === toStoreWall(b, zone).date;
 
+/** A list's time: "11:10 am" today, "Mon, Nov 30, 11:10 am" on any other day (design 0). */
+export function listWhenWords(at: Date, zone: string, now: Date): string {
+  return sameStoreDay(at, now, zone) ? clockZoneWords(at, zone) : dateTimeWords(at, zone, now);
+}
+
 /** "today 6:00 pm", "tomorrow 9:00 am", or the date and time. */
 export function whenWords(at: Date, zone: string, now: Date): string {
   if (sameStoreDay(at, now, zone)) return `today ${clockZoneWords(at, zone)}`;

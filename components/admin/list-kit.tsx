@@ -157,6 +157,9 @@ export function ListTabs({
 
 // ------------------------------------------------------------------ search
 
+/** Another tab's rows can't load offline: the old rows stay busy under this line (F12 States). */
+export const OFFLINE_LIST_WORDS = "You're offline. This list shows when you're back online.";
+
 export const MIN_SEARCH = 2;
 
 /**
