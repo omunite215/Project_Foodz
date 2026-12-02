@@ -1,3 +1,4 @@
+import type { Locator } from '@playwright/test';
 import { expectNoSidewaysScroll, open } from '../account/support';
 import { signInDemoAdmin, STAFF } from '../admin/support';
 import { expectAccessibleBothThemes } from '../support/support';
@@ -267,6 +268,57 @@ test('the staff rail keeps Earnings and payouts with Partners, above the promoti
   const earnings = await nav.getByRole('link', { name: 'Earnings and payouts' }).boundingBox();
   const campaigns = await nav.getByRole('link', { name: 'Campaigns', exact: true }).boundingBox();
   expect(earnings?.y).toBeLessThan(campaigns?.y ?? 0);
+});
+
+/** An `aria-disabled` control drawn disabled: half opacity and the not-allowed cursor. */
+async function looksDisabled(button: Locator) {
+  await expect(button).toHaveAttribute('aria-disabled', 'true');
+  await expect(button).toHaveCSS('opacity', '0.5');
+  await expect(button).toHaveCSS('cursor', 'not-allowed');
+}
+
+/** A field's fill, border and text colours. */
+function fieldLook(element: Element) {
+  const style = getComputedStyle(element);
+  return [style.backgroundColor, style.borderTopColor, style.color].join(' ');
+}
+
+test('the demo admin sees every change drawn disabled, and read-only fields alike', async ({
+  page,
+}, testInfo) => {
+  test.skip(isPhone(testInfo), 'One width with the header actions as buttons is enough.');
+  await signInDemoAdmin(page, '/admin/campaigns?q=Korean');
+  await itemFor(page, testInfo, 'Korean BBQ weekend')
+    .getByRole('link', { name: 'Korean BBQ weekend', exact: true })
+    .click();
+  const heading = page.getByRole('heading', { level: 1, name: 'Korean BBQ weekend' });
+  await expect(heading).toBeVisible();
+  const header = page.locator('header').filter({ has: heading });
+  for (const name of ['Pause', 'Duplicate', 'End now']) {
+    await looksDisabled(header.getByRole('button', { name, exact: true }));
+  }
+  // End now isn't drawn destructive while it can't be used: neutral, like the others.
+  const end = header.getByRole('button', { name: 'End now', exact: true });
+  const pause = header.getByRole('button', { name: 'Pause', exact: true });
+  await expect(end).toHaveCSS('color', await pause.evaluate((el) => getComputedStyle(el).color));
+  await expect(end).toHaveCSS(
+    'border-top-color',
+    await pause.evaluate((el) => getComputedStyle(el).borderTopColor),
+  );
+  // The Subtitle reads as read-only, as Title does.
+  const title = await page.getByRole('textbox', { name: 'Title', exact: true }).evaluate(fieldLook);
+  expect(await page.getByRole('textbox', { name: 'Subtitle (optional)' }).evaluate(fieldLook)).toBe(
+    title,
+  );
+
+  await open(page, '/admin/coupons?q=KBBQ5');
+  await itemFor(page, testInfo, 'KBBQ5').getByRole('link', { name: 'KBBQ5' }).click();
+  const code = page.getByRole('heading', { level: 1, name: 'KBBQ5' });
+  await expect(code).toBeVisible();
+  const couponHeader = page.locator('header').filter({ has: code });
+  for (const name of ['Duplicate', 'Switch off']) {
+    await looksDisabled(couponHeader.getByRole('button', { name, exact: true }));
+  }
 });
 
 test('support gets the gate at campaigns, with no campaign data', async ({ page }) => {

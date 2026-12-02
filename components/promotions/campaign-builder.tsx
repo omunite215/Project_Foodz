@@ -101,6 +101,7 @@ import { useMediaQuery } from '@/lib/use-media-query';
 import { useOnline } from '@/lib/use-online';
 import { cn } from '@/lib/utils';
 import { UndoStrip, useCampaignQuickActions } from './campaign-actions';
+import { READ_ONLY_LOOK } from './read-only-look';
 import { CampaignHistory, type RestoreRequest } from './campaign-history';
 import { CampaignPreview } from './campaign-preview';
 import {
@@ -126,7 +127,7 @@ import { noteServerNow } from './server-time';
 
 const CARD = 'rounded-2xl border border-neutral-6 bg-white p-5 md:p-6';
 // The order list's arrows stay focusable at the ends (`aria-disabled`, design 2.10), drawn faded.
-const ARROW_CLASS = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
+const ARROW_CLASS = READ_ONLY_LOOK.plain;
 const H2 = 'text-body-3 font-semibold text-neutral-1';
 const LABEL = 'block text-body-4 font-medium text-neutral-1';
 const HINT = 'mt-1 text-body-5 text-neutral-3';
@@ -773,6 +774,7 @@ function Builder({
           type="button"
           variant="outline"
           size="kitchen"
+          className={READ_ONLY_LOOK.outline}
           data-action="pause"
           {...disabledProps}
           onClick={swap('pause', 'resume')}
@@ -788,6 +790,7 @@ function Builder({
           key="resume"
           type="button"
           size="kitchen"
+          className={READ_ONLY_LOOK.filled}
           data-action="resume"
           {...disabledProps}
           onClick={swap('resume', 'pause')}
@@ -804,6 +807,7 @@ function Builder({
           type="button"
           variant={current.status === 'ended' ? 'default' : 'outline'}
           size="kitchen"
+          className={current.status === 'ended' ? READ_ONLY_LOOK.filled : READ_ONLY_LOOK.outline}
           {...disabledProps}
           onClick={act(() => void quick.duplicate(ref))}
         >
@@ -819,7 +823,7 @@ function Builder({
           type="button"
           variant="outline"
           size="kitchen"
-          className="border-destructive text-destructive hover:bg-tag-4-bg hover:text-destructive"
+          className={READ_ONLY_LOOK.destructive}
           {...disabledProps}
           onClick={(event) => {
             if (!demo) quick.openEnd(ref, event.currentTarget);
@@ -837,7 +841,7 @@ function Builder({
           type="button"
           variant="outline"
           size="kitchen"
-          className="border-destructive text-destructive hover:bg-tag-4-bg hover:text-destructive"
+          className={READ_ONLY_LOOK.destructive}
           {...disabledProps}
           onClick={(event) => {
             if (!demo) quick.openDelete(ref, event.currentTarget);

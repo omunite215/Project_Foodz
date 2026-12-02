@@ -67,6 +67,7 @@ import { cn } from '@/lib/utils';
 import { UndoStrip } from './campaign-actions';
 import { CouponStatus, FirstOrderOnlyChip } from './chips';
 import { type CouponRef, useCouponActions, useStepUp } from './coupon-actions';
+import { READ_ONLY_LOOK } from './read-only-look';
 import { CouponHistory, CouponUses } from './coupon-uses';
 import { signedOutError, useCoupon, useCustomerWords } from './queries';
 import { arriveAt, arrivedAt } from './section-arrival';
@@ -1094,6 +1095,7 @@ function Editor({
           <Button
             type="button"
             size="kitchen"
+            className={READ_ONLY_LOOK.filled}
             {...demoProps}
             onClick={(event) => !demo && actions.openSwitch(ref, true, event.currentTarget)}
           >
@@ -1108,6 +1110,11 @@ function Editor({
               current.status === 'ended' || current.status === 'used-up' ? 'default' : 'outline'
             }
             size="kitchen"
+            className={
+              current.status === 'ended' || current.status === 'used-up'
+                ? READ_ONLY_LOOK.filled
+                : READ_ONLY_LOOK.outline
+            }
             {...demoProps}
             onClick={() => !demo && actions.duplicate(current.id)}
           >
@@ -1120,7 +1127,7 @@ function Editor({
             type="button"
             variant="outline"
             size="kitchen"
-            className="border-destructive text-destructive hover:bg-tag-4-bg hover:text-destructive"
+            className={READ_ONLY_LOOK.destructive}
             {...demoProps}
             onClick={(event) => !demo && actions.openSwitch(ref, false, event.currentTarget)}
           >
@@ -1133,7 +1140,7 @@ function Editor({
             type="button"
             variant="outline"
             size="kitchen"
-            className="border-destructive text-destructive hover:bg-tag-4-bg hover:text-destructive"
+            className={READ_ONLY_LOOK.destructive}
             {...demoProps}
             onClick={(event) => !demo && actions.openDelete(ref, event.currentTarget)}
           >
