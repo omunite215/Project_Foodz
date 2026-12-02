@@ -32,6 +32,9 @@ import { cn } from '@/lib/utils';
  * is 44 px tall: pause is two taps from the list, End now three with its dialog (A109.6).
  */
 
+/** A demo admin's item: drawn faded and neutral, never red, under "Read-only in the demo". */
+export const DISABLED_ITEM = 'data-[disabled]:text-neutral-3 data-[disabled]:opacity-50';
+
 export type CampaignMenuAction = 'pause' | 'resume' | 'end' | 'duplicate' | 'delete';
 
 interface Item {
@@ -75,7 +78,11 @@ export function CampaignRowMenu({
     <DropdownMenuItem
       key={item.kind}
       disabled={readOnly}
-      className={cn('h-11 gap-3', item.danger && 'text-destructive focus:text-destructive')}
+      className={cn(
+        'h-11 gap-3',
+        DISABLED_ITEM,
+        item.danger && !readOnly && 'text-destructive focus:text-destructive',
+      )}
       onSelect={(event) => {
         if (readOnly) {
           event.preventDefault();
@@ -85,7 +92,7 @@ export function CampaignRowMenu({
       }}
     >
       <item.icon
-        className={cn('size-4', item.danger ? 'text-destructive' : 'text-neutral-3')}
+        className={cn('size-4', item.danger && !readOnly ? 'text-destructive' : 'text-neutral-3')}
         aria-hidden
       />
       {item.label}
@@ -121,7 +128,7 @@ export function CampaignRowMenu({
         {row.actions.duplicate || readOnly ? (
           <DropdownMenuItem
             disabled={readOnly}
-            className="h-11 gap-3"
+            className={cn('h-11 gap-3', DISABLED_ITEM)}
             onSelect={(event) => {
               if (readOnly) {
                 event.preventDefault();

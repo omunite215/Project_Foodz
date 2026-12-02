@@ -117,6 +117,8 @@ import { noteServerNow } from './server-time';
  */
 
 const CARD = 'rounded-2xl border border-neutral-6 bg-white p-5 md:p-6';
+// The order list's arrows stay focusable at the ends (`aria-disabled`, design 2.10), drawn faded.
+const ARROW_CLASS = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 const H2 = 'text-body-3 font-semibold text-neutral-1';
 const LABEL = 'block text-body-4 font-medium text-neutral-1';
 const HINT = 'mt-1 text-body-5 text-neutral-3';
@@ -1602,6 +1604,7 @@ function Builder({
                       size="icon-touch"
                       aria-label={`Move ${values.title || 'this campaign'} up`}
                       aria-disabled={index === 0 || undefined}
+                      className={ARROW_CLASS}
                       onClick={() => move(-1)}
                     >
                       <ArrowUp className="size-5" aria-hidden />
@@ -1612,6 +1615,7 @@ function Builder({
                       size="icon-touch"
                       aria-label={`Move ${values.title || 'this campaign'} down`}
                       aria-disabled={index === orderIds.length - 1 || undefined}
+                      className={ARROW_CLASS}
                       onClick={() => move(1)}
                     >
                       <ArrowDown className="size-5" aria-hidden />

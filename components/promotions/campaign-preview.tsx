@@ -273,7 +273,7 @@ export function CampaignPreview({
               const next = SHOW_AS.find((item) => item.value === event.target.value);
               if (next) setShowAs(next.value);
             }}
-            className="mt-1.5 h-11 w-full rounded-xl border border-input bg-white px-3 text-body-4 text-neutral-2 disabled:bg-neutral-7 disabled:text-neutral-3 md:w-72"
+            className="mt-1.5 h-11 w-full rounded-xl border border-input bg-white px-3 text-body-4 text-neutral-2 disabled:cursor-not-allowed disabled:border-neutral-6 disabled:bg-neutral-7 disabled:text-neutral-3 disabled:opacity-60 md:w-72"
           >
             {SHOW_AS.map((item) => (
               <option key={item.value} value={item.value}>

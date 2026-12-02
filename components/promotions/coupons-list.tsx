@@ -78,6 +78,7 @@ import { useChannelEvent } from '@/lib/realtime/client';
 import { markSessionEnded, useSessionEnded } from '@/lib/session-ended';
 import { cn } from '@/lib/utils';
 import { focusRowMenu, RowUndoButton, UndoStrip } from './campaign-actions';
+import { DISABLED_ITEM } from './campaign-row-menu';
 import { CouponStatus, FirstOrderTag } from './chips';
 import { type CouponRef, useCouponActions } from './coupon-actions';
 import { failureOf, promotionKeys, signedOutError, useCouponsList } from './queries';
@@ -171,7 +172,7 @@ function CouponRowMenu({
         {a.duplicate || readOnly ? (
           <DropdownMenuItem
             disabled={readOnly}
-            className="h-11 gap-3"
+            className={cn('h-11 gap-3', DISABLED_ITEM)}
             onSelect={(event) => {
               if (readOnly) {
                 event.preventDefault();
@@ -189,7 +190,11 @@ function CouponRowMenu({
           <DropdownMenuItem
             key={item.kind}
             disabled={readOnly}
-            className={cn('h-11 gap-3', item.danger && 'text-destructive focus:text-destructive')}
+            className={cn(
+              'h-11 gap-3',
+              DISABLED_ITEM,
+              item.danger && !readOnly && 'text-destructive focus:text-destructive',
+            )}
             onSelect={(event) => {
               if (readOnly) {
                 event.preventDefault();
@@ -199,7 +204,10 @@ function CouponRowMenu({
             }}
           >
             <item.icon
-              className={cn('size-4', item.danger ? 'text-destructive' : 'text-neutral-3')}
+              className={cn(
+                'size-4',
+                item.danger && !readOnly ? 'text-destructive' : 'text-neutral-3',
+              )}
               aria-hidden
             />
             {item.label}
