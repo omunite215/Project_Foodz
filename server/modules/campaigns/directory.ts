@@ -469,13 +469,19 @@ export async function getPlacementsNow(actor: UserActor, now = new Date()): Prom
           kind: 'outranked',
           campaignId: c.id,
           words: comesSecondWords(c.title, out.untilAt, now, zone),
+          title: null,
         });
     }
     for (const hidden of result.hidden) {
       const c = live.find((x) => x.id === hidden.id);
       if (c) {
         const sentence = hiddenLine(hidden.reason, codeFactsOf(byId.get(c.id)), now, zone).words;
-        lines.push({ kind: 'hidden', campaignId: c.id, words: hiddenCardWords(c.title, sentence) });
+        lines.push({
+          kind: 'hidden',
+          campaignId: c.id,
+          words: hiddenCardWords(c.title, sentence),
+          title: c.title,
+        });
       }
     }
     const next = candidates
@@ -495,6 +501,7 @@ export async function getPlacementsNow(actor: UserActor, now = new Date()): Prom
         kind: 'next',
         campaignId: next.id,
         words: nextWords(next.title, next.startsAt, next.endsAt, position, placement, now, zone),
+        title: null,
       });
     }
     return {

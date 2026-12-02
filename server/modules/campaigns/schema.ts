@@ -413,7 +413,13 @@ export interface PlacementCard {
   limitWords: string;
   shown: { id: string; title: string; metaWords: string }[];
   countWords: string | null;
-  lines: { kind: 'outranked' | 'hidden' | 'next'; campaignId: string; words: string }[];
+  lines: {
+    kind: 'outranked' | 'hidden' | 'next';
+    campaignId: string;
+    words: string;
+    /** A hidden line's title, at the start of its words, drawn as a link to it (design 1.3). */
+    title: string | null;
+  }[];
   nothingWords: string | null;
 }
 

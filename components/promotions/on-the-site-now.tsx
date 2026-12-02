@@ -120,7 +120,21 @@ function Card({ card }: { card: PlacementCard }) {
                 className="flex items-start gap-2 text-body-5 text-neutral-1 [overflow-wrap:anywhere]"
               >
                 <look.icon className={cn('mt-0.5 size-4 shrink-0', look.mark)} aria-hidden />
-                <span>{line.words}</span>
+                <span>
+                  {line.title && line.words.startsWith(line.title) ? (
+                    <>
+                      <Link
+                        href={campaignHref(line.campaignId)}
+                        className="font-medium underline underline-offset-4"
+                      >
+                        {line.title}
+                      </Link>
+                      {line.words.slice(line.title.length)}
+                    </>
+                  ) : (
+                    line.words
+                  )}
+                </span>
               </li>
             );
           })}

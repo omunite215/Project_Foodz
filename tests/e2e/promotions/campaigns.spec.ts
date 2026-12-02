@@ -20,6 +20,13 @@ test('Taylor lands on campaigns and reads what the site shows now', async ({ pag
   await expect(now.getByRole('article', { name: 'Top of the menu' })).toBeVisible();
   // A hidden live campaign says why, in words (A103.4).
   await expect(now.getByText(/Hidden: FIRST100 has run out/)).toBeVisible();
+  // Its title links to it (1.3).
+  await expect(
+    now
+      .getByRole('listitem')
+      .filter({ hasText: /Hidden: FIRST100/ })
+      .getByRole('link', { name: 'First 100 orders', exact: true }),
+  ).toHaveAttribute('href', /^\/admin\/campaigns\/[0-9a-f-]{36}$/);
 
   if (!isPhone(testInfo)) {
     await expect(page.getByRole('link', { name: 'Campaigns', exact: true })).toHaveAttribute(
