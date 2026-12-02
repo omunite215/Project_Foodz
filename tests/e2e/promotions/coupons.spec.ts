@@ -1,3 +1,4 @@
+import type { Locator } from '@playwright/test';
 import { expectNoSidewaysScroll, open } from '../account/support';
 import { STAFF } from '../admin/support';
 import { expectAccessibleBothThemes } from '../support/support';
@@ -78,13 +79,37 @@ test('Morgan finds KBBQ5, reads its terms, uses and history, and changes nothing
   await expect(page.getByRole('heading', { level: 2, name: 'History' })).toBeVisible();
 });
 
-test('store credit is read-only, with last fours only', async ({ page }) => {
+/** Where an element's text starts, whatever box it sits in. */
+const textTop = (link: Locator) =>
+  link.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return range.getBoundingClientRect().top;
+  });
+
+test('store credit is read-only, with last fours only', async ({ page }, testInfo) => {
   await signInStaff(page, STAFF.support, '/admin/coupons?tab=credit');
   await expect(
     page.getByText('Store credit is read-only here. To remove a credit, open its case or order.'),
   ).toBeVisible();
   // A store credit's code is never shown beyond its last four (A116.1).
   await expect(page.getByText(/CREDIT-[A-Z0-9]{5,}/)).toHaveCount(0);
+  // The table as 5.7 has it: the customer links to their account, "Open case …" ends the row,
+  // and every cell starts on the row's first line.
+  const withCase = page
+    .getByRole('row')
+    .filter({ has: page.getByRole('link', { name: /^Open case \d+$/ }) });
+  if (!isPhone(testInfo) && (await withCase.count()) > 0) {
+    const row = withCase.first();
+    const cells = row.getByRole('cell');
+    await expect(cells.last().getByRole('link', { name: /^Open case \d+$/ })).toBeVisible();
+    await expect(cells.last()).not.toContainText('••••');
+    const customer = cells.first().getByRole('link');
+    await expect(customer).toHaveAttribute('href', /^\/admin\/users\//);
+    await expect(customer).toHaveCSS('text-decoration-line', 'underline');
+    const from = cells.nth(3).getByRole('link').first();
+    expect(Math.abs((await textTop(from)) - (await textTop(customer)))).toBeLessThan(3);
+  }
   await expect(page.getByRole('button', { name: 'Filters' })).toHaveCount(0);
   await expectNoSidewaysScroll(page);
   await expectAccessibleBothThemes(page);

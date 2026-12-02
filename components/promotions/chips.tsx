@@ -1,8 +1,10 @@
 import {
   CalendarClock,
+  Check,
   CircleCheck,
   CirclePause,
   CircleStop,
+  Clock,
   Eye,
   EyeOff,
   FilePenLine,
@@ -27,7 +29,7 @@ import type {
   CampaignStatus,
   ShowingLine as ShowingLineData,
 } from '@/server/modules/campaigns/schema';
-import type { CouponStatus, UseStatus } from '@/server/modules/coupons/schema';
+import type { CouponStatus, StoreCreditRow, UseStatus } from '@/server/modules/coupons/schema';
 import { cn } from '@/lib/utils';
 
 /*
@@ -258,6 +260,35 @@ const USE_STATUS: Record<
 export function UseStatusChip({ status, words }: { status: UseStatus; words: string }) {
   const kind = status === 'used' ? 'used' : status === 'on-hold' ? 'on-hold' : 'given-back';
   const look = USE_STATUS[kind];
+  const Icon = look.icon;
+  return (
+    <span className={cn(CHIP, look.box)}>
+      <Icon className={cn('size-3.5 shrink-0', look.mark)} aria-hidden />
+      {words}
+    </span>
+  );
+}
+
+const CREDIT_STATUS: Partial<
+  Record<StoreCreditRow['status'], { box: string; icon: LucideIcon; mark: string }>
+> = {
+  available: { box: 'bg-brand-soft', icon: Check, mark: 'text-brand-strong' },
+  'on-hold': { box: 'bg-tag-6-bg', icon: Clock, mark: 'text-warning-strong' },
+};
+
+/**
+ * A store credit's status (design 5.7): "Available" and "On hold for order 1061" as chips, the
+ * rest ("Used on order 1052", "Expired Nov 19", "Removed · Given by mistake") as words.
+ */
+export function CreditStatus({
+  status,
+  words,
+}: {
+  status: StoreCreditRow['status'];
+  words: string;
+}) {
+  const look = CREDIT_STATUS[status];
+  if (!look) return <span className="text-body-5 text-neutral-1">{words}</span>;
   const Icon = look.icon;
   return (
     <span className={cn(CHIP, look.box)}>

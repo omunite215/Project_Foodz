@@ -79,7 +79,7 @@ import { markSessionEnded, useSessionEnded } from '@/lib/session-ended';
 import { cn } from '@/lib/utils';
 import { focusRowMenu, RowUndoButton, UndoStrip } from './campaign-actions';
 import { DISABLED_ITEM } from './campaign-row-menu';
-import { CouponStatus, FirstOrderTag } from './chips';
+import { CouponStatus, CreditStatus, FirstOrderTag } from './chips';
 import { type CouponRef, useCouponActions } from './coupon-actions';
 import { failureOf, promotionKeys, signedOutError, useCouponsList } from './queries';
 import { noteServerNow } from './server-time';
@@ -490,12 +490,12 @@ function StoreCredit({ credit, caption }: { credit: StoreCreditPage; caption: st
               <thead className="bg-neutral-7">
                 <tr>
                   {[
-                    ['Customer', 'w-[22%]'],
-                    ['Amount', 'w-[10%] text-right'],
-                    ['Status', 'w-[20%]'],
-                    ['From', 'w-[22%]'],
-                    ['Expires', 'w-[12%]'],
-                    ['Code', 'w-[14%]'],
+                    ['Customer', 'w-[20%]'],
+                    ['Amount', 'w-[9%] text-right'],
+                    ['Status', 'w-[19%]'],
+                    ['From', 'w-[18%]'],
+                    ['Expires', 'w-[10%]'],
+                    ['Code', 'w-[11%]'],
                   ].map(([label, width]) => (
                     <th
                       key={label}
@@ -508,27 +508,24 @@ function StoreCredit({ credit, caption }: { credit: StoreCreditPage; caption: st
                       {label}
                     </th>
                   ))}
+                  {/* The row's end: its case, never an action on the credit itself (5.7). */}
+                  <th scope="col" className="h-11 w-[13%] px-3">
+                    <span className="sr-only">Case</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {credit.rows.map((row) => (
                   <tr key={row.couponId} className="border-t border-neutral-6 align-top">
                     <td className="px-3 py-3 text-body-5 text-neutral-1">
-                      {row.customer.userId && !row.customer.masked ? (
-                        <Link
-                          href={accountHref(row.customer.userId)}
-                          className="underline-offset-4 hover:underline"
-                        >
-                          {row.customer.name}
-                        </Link>
-                      ) : (
-                        row.customer.name
-                      )}
+                      <CreditCustomer row={row} />
                     </td>
                     <td className="px-3 py-3 text-right text-body-5 text-neutral-1 tabular-nums">
                       {formatPrice(row.cents)}
                     </td>
-                    <td className="px-3 py-3 text-body-5 text-neutral-1">{row.statusWords}</td>
+                    <td className="px-3 py-3 text-body-5 text-neutral-1">
+                      <CreditStatus status={row.status} words={row.statusWords} />
+                    </td>
                     <td className="px-3 py-3 text-body-5 text-neutral-1">
                       <CreditSource row={row} />
                     </td>
@@ -538,14 +535,9 @@ function StoreCredit({ credit, caption }: { credit: StoreCreditPage; caption: st
                     <td className="px-3 py-3 text-body-5 text-neutral-1 tabular-nums">
                       <span aria-hidden>{row.last4Words}</span>
                       <span className="sr-only">{row.last4Spoken}</span>
-                      {row.caseLink ? (
-                        <Link
-                          href={caseHref(row.caseLink.caseId)}
-                          className="flex min-h-11 items-center font-medium underline underline-offset-4"
-                        >
-                          {row.caseLink.words}
-                        </Link>
-                      ) : null}
+                    </td>
+                    <td className="px-3 py-3 text-body-5 text-neutral-1">
+                      <CreditCase row={row} />
                     </td>
                   </tr>
                 ))}
@@ -557,13 +549,15 @@ function StoreCredit({ credit, caption }: { credit: StoreCreditPage; caption: st
               <li key={row.couponId} className="rounded-2xl border border-neutral-6 bg-white p-4">
                 <p className="flex flex-wrap items-baseline justify-between gap-2">
                   <span className="text-body-3 font-semibold text-neutral-1">
-                    {row.customer.name}
+                    <CreditCustomer row={row} />
                   </span>
                   <span className="text-body-4 font-semibold text-neutral-1 tabular-nums">
                     {formatPrice(row.cents)}
                   </span>
                 </p>
-                <p className="mt-1 text-body-5 text-neutral-1">{row.statusWords}</p>
+                <p className="mt-2">
+                  <CreditStatus status={row.status} words={row.statusWords} />
+                </p>
                 <div className="mt-2 text-body-5 text-neutral-3">
                   <CreditSource row={row} />
                   {row.expiresWords ? <p>{row.expiresWords}</p> : null}
@@ -571,6 +565,7 @@ function StoreCredit({ credit, caption }: { credit: StoreCreditPage; caption: st
                     <span aria-hidden>{row.last4Words}</span>
                     <span className="sr-only">{row.last4Spoken}</span>
                   </p>
+                  <CreditCase row={row} />
                 </div>
               </li>
             ))}
@@ -581,13 +576,40 @@ function StoreCredit({ credit, caption }: { credit: StoreCreditPage; caption: st
   );
 }
 
+/** The customer's F11 account, as a link unless the demo masks the name. */
+function CreditCustomer({ row }: { row: StoreCreditPage['rows'][number] }) {
+  return row.customer.userId && !row.customer.masked ? (
+    <Link
+      href={accountHref(row.customer.userId)}
+      className="underline underline-offset-4 [overflow-wrap:anywhere]"
+    >
+      {row.customer.name}
+    </Link>
+  ) : (
+    row.customer.name
+  );
+}
+
+/** "Open case 512": where the credit can be changed (ADMIN and SUPPORT). */
+function CreditCase({ row }: { row: StoreCreditPage['rows'][number] }) {
+  return row.caseLink ? (
+    <Link
+      href={caseHref(row.caseLink.caseId)}
+      className="flex min-h-11 items-start font-medium text-neutral-1 underline underline-offset-4"
+    >
+      {row.caseLink.words}
+    </Link>
+  ) : null;
+}
+
+/** Its order or case, top-aligned with the row's first line (5.7). */
 function CreditSource({ row }: { row: StoreCreditPage['rows'][number] }) {
   return (
     <>
       {row.source.orderNumber && row.source.orderId ? (
         <Link
           href={orderHref(row.source.orderId)}
-          className="flex min-h-11 items-center underline-offset-4 hover:underline"
+          className="flex min-h-11 items-start underline underline-offset-4"
         >
           Order {row.source.orderNumber}
         </Link>
@@ -595,7 +617,7 @@ function CreditSource({ row }: { row: StoreCreditPage['rows'][number] }) {
       {row.source.caseNumber && row.source.caseId ? (
         <Link
           href={caseHref(row.source.caseId)}
-          className="flex min-h-11 items-center underline-offset-4 hover:underline"
+          className="flex min-h-11 items-start underline underline-offset-4"
         >
           Case {row.source.caseNumber}
         </Link>
