@@ -304,6 +304,14 @@ export function hiddenReason(c: Candidate, at: Date): HiddenReason | null {
   return null;
 }
 
+/**
+ * Why a campaign's span would be hidden, read where the span begins: now for one already running,
+ * its start for one scheduled (design 1.9). A code that starts with the campaign hides nothing; one
+ * that starts later, or is switched off, still does.
+ */
+export const spanHiddenReason = (c: Candidate, now: Date): HiddenReason | null =>
+  hiddenReason(c, c.startsAt > now ? c.startsAt : now);
+
 const inWindow = (c: Candidate, at: Date) => c.startsAt <= at && at < c.endsAt;
 
 /**

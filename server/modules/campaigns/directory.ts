@@ -16,10 +16,10 @@ import {
   campaignActions,
   type CampaignViewer,
   effectiveEnd,
-  hiddenReason,
   outrankedSpans,
   placementAt,
   saveBarOf,
+  spanHiddenReason,
   statusOf,
   undoOpen,
 } from './rules';
@@ -556,7 +556,8 @@ export async function getTimeline(
       const others = inLane.filter((o) => o.id !== c.id && o.status !== 'paused');
       const out =
         c.status === 'paused' ? [] : outrankedSpans(c, others, { from: fromAt, to: toAt });
-      const reason = hiddenReason(c, now);
+      // Read at the span's start: a scheduled flash whose code starts with it "shows first".
+      const reason = spanHiddenReason(c, now);
       const spans: Timeline['lanes'][number]['bars'][number]['spans'] = [];
       let cursor = Math.max(c.startsAt.getTime(), fromAt.getTime());
       const end = Math.min(effectiveEnd(c).getTime(), toAt.getTime());

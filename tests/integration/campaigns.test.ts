@@ -675,6 +675,42 @@ describe('the timeline (§6.3, design 1.9)', () => {
     }).format(new Date(from + 56 * 86_400_000));
     expect(timeline?.rangeWords.endsWith(` to ${last}`)).toBe(true);
   });
+
+  it('reads a scheduled span at its start: a code starting with it hides nothing', async () => {
+    const campaign = await scheduled(taylor, { content: content({ couponId: kbbq5 }) });
+    const stored = await migrator.campaign.findUniqueOrThrow({
+      where: { id: campaign.id },
+      select: { startsAt: true },
+    });
+    expect(stored.startsAt).not.toBeNull();
+    const startsAt = stored.startsAt ?? new Date();
+    const code = await migrator.coupon.findUniqueOrThrow({
+      where: { id: kbbq5 },
+      select: { startsAt: true },
+    });
+    const barNow = async () => {
+      switchBrowser(taylor.browser);
+      const timeline = (await actions.campaignsTimelineAction({ placement: 'home' }))?.data;
+      return timeline?.lanes.flatMap((lane) => lane.bars).find((b) => b.id === campaign.id);
+    };
+    try {
+      // KBBQ5 starts with the campaign, an hour from now: not hidden then.
+      await migrator.coupon.update({ where: { id: kbbq5 }, data: { startsAt } });
+      const starting = await barNow();
+      expect(starting?.listLineWords).not.toMatch(/^Hidden/);
+      expect(starting?.spans.map((span) => span.kind)).not.toContain('hidden');
+      // A code that starts later than the campaign still hides it at its start.
+      await migrator.coupon.update({
+        where: { id: kbbq5 },
+        data: { startsAt: new Date(startsAt.getTime() + 30 * MINUTE) },
+      });
+      const late = await barNow();
+      expect(late?.listLineWords).toMatch(/^Hidden: KBBQ5 hasn.t started yet/);
+      expect(late?.tooltipWords).not.toContain('shows first');
+    } finally {
+      await migrator.coupon.update({ where: { id: kbbq5 }, data: { startsAt: code.startsAt } });
+    }
+  });
 });
 
 describe('starting and ending on time (§7)', () => {

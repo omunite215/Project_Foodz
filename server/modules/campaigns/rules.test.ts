@@ -11,6 +11,7 @@ import {
   rankOrder,
   respaced,
   scheduleProblems,
+  spanHiddenReason,
   statusOf,
   undoOpen,
 } from './rules';
@@ -337,6 +338,43 @@ describe('effectiveEnd and outrankedSpans', () => {
         to: at('2026-12-06T00:00:00Z'),
       }),
     ).toEqual([]);
+  });
+});
+
+describe('spanHiddenReason', () => {
+  // 7:30 am on the flash's day: it starts at 6 pm, its code with it.
+  const before = at('2026-12-04T12:30:00Z');
+  const scheduled = { ...flash, status: 'scheduled' as const };
+  const thai = {
+    code: 'THAI20',
+    isActive: true,
+    startsAt: at('2026-12-04T23:00:00Z'),
+    endsAt: at('2026-12-05T02:00:00Z'),
+    usageLimit: 200,
+    usedCount: 0,
+  };
+
+  it('reads a scheduled span at its start: a code that starts with it hides nothing', () => {
+    expect(spanHiddenReason(scheduled, before)).toBeNull();
+  });
+
+  it('still hides it when the reason holds at its start', () => {
+    const lateCode = candidate({
+      ...scheduled,
+      coupon: { ...thai, startsAt: at('2026-12-05T00:00:00Z') },
+    });
+    expect(spanHiddenReason(lateCode, before)).toBe('code-not-started');
+    const off = candidate({ ...scheduled, coupon: { ...thai, isActive: false } });
+    expect(spanHiddenReason(off, before)).toBe('code-off');
+  });
+
+  it('reads a running campaign now', () => {
+    const usedUp = candidate({
+      ...flash,
+      coupon: { ...thai, usedCount: 200 },
+    });
+    expect(spanHiddenReason(usedUp, at('2026-12-04T23:30:00Z'))).toBe('code-used-up');
+    expect(spanHiddenReason(flash, at('2026-12-04T23:30:00Z'))).toBeNull();
   });
 });
 
