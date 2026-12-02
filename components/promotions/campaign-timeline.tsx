@@ -22,8 +22,9 @@ import { CampaignStatusChip } from './chips';
  */
 
 const DAY_MS = 86_400_000;
-/** A bar's drawn minimum (`min-w-1.5`) and its label's inset (`px-2`), in px. */
-const MIN_BAR_PX = 6;
+/** A bar is never drawn narrower than its `px-2` and border, however short it runs (px). */
+const MIN_BAR_PX = 18;
+/** A label's inset from where it can start (`px-2`, px). */
 const LABEL_INSET_PX = 8;
 /** A bar or the Now line over a label's first letters moves the label along, past it. */
 const CLEAR_PX = 32;

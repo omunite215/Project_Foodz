@@ -67,6 +67,8 @@ test('the timeline lists each placement with exact times', async ({ page }, test
         .find((one) => one.textContent === 'Now')
         ?.parentElement?.getBoundingClientRect();
       return labels.flatMap((label) => {
+        // On screen, so the point can be hit-tested (at once: the page scrolls smoothly).
+        label.scrollIntoView({ block: 'center', behavior: 'instant' });
         const box = label.getBoundingClientRect();
         if (box.width === 0) return [];
         const hit = document.elementFromPoint(box.left + 2, box.top + box.height / 2);
