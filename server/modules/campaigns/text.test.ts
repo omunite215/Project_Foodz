@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { scheduleProblems } from './rules';
 import {
   REFUSALS,
+  codeWarningsFor,
   duplicateTitle,
   hiddenLine,
   historyWords,
@@ -202,6 +203,60 @@ describe('schedule words', () => {
       'Sat, Mar 13, 2027, 9:00 pm → Sun, Mar 14, 9:00 pm EDT · runs 23 hours (clocks go forward on Sun, Mar 14)',
     );
     expect(summaryWords(null, null, ZONE)).toBe("No schedule yet. A draft doesn't need one.");
+  });
+
+  it('counts at the minute the fields show, so a start made "Now" keeps whole hours', () => {
+    expect(summaryWords(at('2026-12-01T16:40:41Z'), at('2026-12-01T19:40:00Z'), ZONE)).toBe(
+      'Tue, Dec 1, 2026, 11:40 am → 2:40 pm · runs 3 hours',
+    );
+  });
+});
+
+describe('code warnings (design 2.5)', () => {
+  const thai20 = (extra: Partial<{ startsAt: Date; endsAt: Date | null }> = {}) => ({
+    code: 'THAI20',
+    startsAt: at('2026-12-01T16:40:41Z'),
+    endsAt: at('2026-12-01T19:40:00Z'),
+    isActive: true,
+    ...extra,
+  });
+  const now = at('2026-12-01T19:20:00Z');
+
+  it('warns only on a real mismatch, at minute precision', () => {
+    // Both started "Now" a few seconds apart and end at 2:40 pm.
+    expect(
+      codeWarningsFor(thai20(), at('2026-12-01T16:40:23Z'), at('2026-12-01T19:40:00Z'), now, ZONE),
+    ).toEqual([]);
+    expect(
+      codeWarningsFor(
+        thai20({ endsAt: at('2026-12-01T19:40:59Z') }),
+        at('2026-12-01T16:40:23Z'),
+        at('2026-12-01T19:40:00Z'),
+        now,
+        ZONE,
+      ),
+    ).toEqual([]);
+  });
+
+  it('still names a code that outlives the campaign or ends before it', () => {
+    expect(
+      codeWarningsFor(
+        thai20({ endsAt: at('2026-12-01T20:40:00Z') }),
+        at('2026-12-01T16:40:23Z'),
+        at('2026-12-01T19:40:00Z'),
+        now,
+        ZONE,
+      ),
+    ).toEqual(['THAI20 keeps working after this campaign ends, until Tue, Dec 1, 3:40 pm.']);
+    expect(
+      codeWarningsFor(
+        thai20({ endsAt: at('2026-12-01T19:39:00Z') }),
+        at('2026-12-01T16:40:23Z'),
+        at('2026-12-01T19:40:00Z'),
+        now,
+        ZONE,
+      ),
+    ).toEqual(['THAI20 ends Tue, Dec 1, before this campaign. The banner disappears then.']);
   });
 });
 

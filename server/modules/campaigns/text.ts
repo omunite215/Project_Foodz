@@ -15,6 +15,7 @@ import {
   inWords,
   ordinal,
   sameStoreDay,
+  toMinute,
   whenWords,
   windowWords,
 } from '@/server/modules/promotions/words';
@@ -372,7 +373,7 @@ export function summaryWords(startsAt: Date | null, endsAt: Date | null, zone: s
   const end = sameStoreDay(startsAt, endsAt, zone)
     ? clockZoneWords(endsAt, zone)
     : fullDateTimeWords(endsAt, zone).replace(/, \d{4},/, ',');
-  const runs = `runs ${durationWords(hoursBetween(startsAt, endsAt))}`;
+  const runs = `runs ${durationWords(hoursBetween(toMinute(startsAt), toMinute(endsAt)))}`;
   const changes = clockChangesBetween(startsAt, endsAt, zone);
   const change = changes[0];
   const note = change
@@ -597,6 +598,33 @@ export const CODE_WARNINGS = {
       ? `${code} keeps working after this campaign ends, until ${dateTimeWords(at, zone, now)}.`
       : `${code} keeps working after this campaign ends.`,
 };
+
+/**
+ * The code card's warnings for a schedule (design 2.5), compared at the minute the fields show:
+ * a code and a campaign that both started "Now" seconds apart and end at 2:40 pm agree.
+ */
+export function codeWarningsFor(
+  coupon: { code: string; startsAt: Date; endsAt: Date | null; isActive: boolean },
+  startsAt: Date,
+  endsAt: Date,
+  now: Date,
+  zone: string,
+): string[] {
+  const start = toMinute(startsAt).getTime();
+  const end = toMinute(endsAt).getTime();
+  const codeStart = toMinute(coupon.startsAt).getTime();
+  const codeEnd = coupon.endsAt ? toMinute(coupon.endsAt).getTime() : null;
+  const warnings: string[] = [];
+  if (codeStart > start)
+    warnings.push(CODE_WARNINGS.startsLater(coupon.code, coupon.startsAt, now, zone));
+  if (coupon.endsAt && codeEnd !== null && codeEnd < end)
+    warnings.push(CODE_WARNINGS.endsSooner(coupon.code, coupon.endsAt, now, zone));
+  if (coupon.startsAt <= now && startsAt > now && coupon.isActive)
+    warnings.push(CODE_WARNINGS.alreadyWorks(coupon.code));
+  if (codeEnd === null || codeEnd > end)
+    warnings.push(CODE_WARNINGS.outlives(coupon.code, coupon.endsAt, now, zone));
+  return warnings;
+}
 
 export function codeProblemWords(code: string, status: string): string | null {
   switch (status) {

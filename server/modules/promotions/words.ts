@@ -12,6 +12,12 @@ const format = (at: Date, zone: string, options: Intl.DateTimeFormatOptions) =>
 
 const yearOf = (at: Date, zone: string) => format(at, zone, { year: 'numeric' });
 
+/**
+ * The minute an instant falls in. Fields and words show minutes, so lengths and comparisons are
+ * made at that precision: a start made "Now" carries seconds that no one can see.
+ */
+export const toMinute = (at: Date) => new Date(Math.floor(at.getTime() / 60_000) * 60_000);
+
 /** "6:00 pm" */
 export function clockWords(at: Date, zone: string): string {
   return format(at, zone, { hour: 'numeric', minute: '2-digit', hour12: true })

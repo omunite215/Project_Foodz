@@ -8,7 +8,7 @@ import { AppError, notFound } from '@/server/errors';
 import { pictureHosts } from '@/server/modules/menu/catalog';
 import { openingHoursSchema, type OpeningHours } from '@/server/modules/menu/schema';
 import { getStoreStatus } from '@/server/modules/menu/service';
-import { dayWords, maskName, windowWords } from '@/server/modules/promotions/words';
+import { dayWords, maskName, toMinute, windowWords } from '@/server/modules/promotions/words';
 import { publicUrl } from '@/server/storage/s3';
 import * as repo from './repo';
 import {
@@ -594,7 +594,11 @@ export async function getTimeline(
         listWords: `${PLACEMENT_WORDS[placement].name}: ${c.title}, ${window}, ${line}`,
         listLineWords: line,
         clockChangeWords: change
-          ? clockChangeLineWords(change.direction, change.date, hoursBetween(c.startsAt, c.endsAt))
+          ? clockChangeLineWords(
+              change.direction,
+              change.date,
+              hoursBetween(toMinute(c.startsAt), toMinute(c.endsAt)),
+            )
           : null,
       };
     });

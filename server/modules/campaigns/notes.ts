@@ -19,7 +19,7 @@ import { type CampaignNotes, campaignNotesInput, type ScheduleInput } from './sc
 import { linkNoteFor } from './service';
 import {
   BAR_NOTE_WORDS,
-  CODE_WARNINGS,
+  codeWarningsFor,
   codeProblemWords,
   GONE_WORDS,
   overlapSentence,
@@ -165,16 +165,7 @@ export async function getCampaignNotes(
         problemWords: codeProblemWords(coupon.code, status),
       };
       if (startsAt && endsAt) {
-        if (coupon.startsAt > startsAt)
-          notes.codeWarnings.push(
-            CODE_WARNINGS.startsLater(coupon.code, coupon.startsAt, now, zone),
-          );
-        if (coupon.endsAt && coupon.endsAt < endsAt)
-          notes.codeWarnings.push(CODE_WARNINGS.endsSooner(coupon.code, coupon.endsAt, now, zone));
-        if (coupon.startsAt <= now && startsAt > now && coupon.isActive)
-          notes.codeWarnings.push(CODE_WARNINGS.alreadyWorks(coupon.code));
-        if (!coupon.endsAt || coupon.endsAt > endsAt)
-          notes.codeWarnings.push(CODE_WARNINGS.outlives(coupon.code, coupon.endsAt, now, zone));
+        notes.codeWarnings.push(...codeWarningsFor(coupon, startsAt, endsAt, now, zone));
       }
     }
 
