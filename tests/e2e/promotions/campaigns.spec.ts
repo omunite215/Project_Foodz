@@ -1,7 +1,7 @@
 import { expectNoSidewaysScroll, open } from '../account/support';
-import { STAFF } from '../admin/support';
+import { signInDemoAdmin, STAFF } from '../admin/support';
 import { expectAccessibleBothThemes } from '../support/support';
-import { expect, isPhone, itemFor, signInStaff, test } from './support';
+import { expect, hydrated, isPhone, itemFor, signInStaff, test } from './support';
 
 /*
  * F12's campaign screens, read-only (design 1, 2, 4, 7): Taylor's home and sidebar, "On the site
@@ -226,6 +226,19 @@ test('the list gives focus back after a dialog, dates every edit, and says when 
     page.getByText("You're offline. This list shows when you're back online."),
   ).toHaveCount(0);
   await expect(page.locator('main table caption').first()).toHaveText(/^Scheduled campaigns/);
+});
+
+test('the staff rail keeps Earnings and payouts with Partners, above the promotions', async ({
+  page,
+}, testInfo) => {
+  test.skip(isPhone(testInfo), 'Phones get the drawer; the rail is 1024 and the sidebar 1440.');
+  await signInDemoAdmin(page, '/admin/campaigns');
+  await hydrated(page);
+  // Design 1.1: the day's operations, then a separator, then Campaigns and Coupons.
+  const nav = page.getByRole('navigation', { name: 'Staff' });
+  const earnings = await nav.getByRole('link', { name: 'Earnings and payouts' }).boundingBox();
+  const campaigns = await nav.getByRole('link', { name: 'Campaigns', exact: true }).boundingBox();
+  expect(earnings?.y).toBeLessThan(campaigns?.y ?? 0);
 });
 
 test('support gets the gate at campaigns, with no campaign data', async ({ page }) => {
