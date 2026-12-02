@@ -410,6 +410,9 @@ describe('saving (§5.2)', () => {
     })();
     const seen = notes?.data?.order?.seen ?? [];
     expect(seen).toContain(first.id);
+    // Its own row gives its status like the others (design 2.10); the tag says it's this one.
+    const own = notes?.data?.order?.items.find((item) => item.isThis);
+    expect(own?.metaWords).toMatch(/ · Scheduled$/);
     const moved = await save(taylor, {
       campaignId: second.id,
       expectedVersion: second.version,

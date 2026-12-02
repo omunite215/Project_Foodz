@@ -14,6 +14,7 @@ import {
   placementAt,
   rankOrder,
   scheduleProblems,
+  statusOf,
 } from './rules';
 import { type CampaignNotes, campaignNotesInput, type ScheduleInput } from './schema';
 import { linkNoteFor } from './service';
@@ -227,6 +228,22 @@ export async function getCampaignNotes(
       };
       if (others.length > 0) {
         const ordered = [self, ...others].toSorted(rankOrder);
+        // Its own row gives a status like the others (2.10): a published campaign's own, with the
+        // form's dates; an unpublished one what those dates make it once it's out.
+        const ownStatus = stored?.publishedAt
+          ? statusOf(
+              {
+                publishedAt: stored.publishedAt,
+                startsAt,
+                endsAt,
+                pausedAt: stored.pausedAt,
+                endedEarlyAt: stored.endedEarlyAt,
+              },
+              now,
+            )
+          : startsAt > now
+            ? 'scheduled'
+            : 'live';
         notes.order = {
           titleWords: PLACEMENT_WORDS[placement].orderTitle,
           leadWords: PLACEMENT_WORDS[placement].orderLead,
@@ -234,7 +251,7 @@ export async function getCampaignNotes(
             id: c.id,
             title: c.title,
             isThis: c.id === self.id,
-            metaWords: `${windowWords(c.startsAt, c.endsAt, zone, now)} · ${c.id === self.id ? 'This campaign' : STATUS_NAMES[c.status]}`,
+            metaWords: `${windowWords(c.startsAt, c.endsAt, zone, now)} · ${STATUS_NAMES[c.id === self.id ? ownStatus : c.status]}`,
           })),
           seen: others.map((o) => o.id),
         };
