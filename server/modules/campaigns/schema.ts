@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { SiteLink } from '@/lib/site-links';
+import type { CouponStatus } from '@/server/modules/coupons/schema';
 import type { OpeningHours } from '@/server/modules/menu/schema';
 import { cleanLine, codePoints, requiredLine } from '@/server/modules/promotions/text-input';
 import { searchTerm } from '@/server/modules/users/schema';
@@ -542,6 +543,8 @@ export interface CampaignNotes {
     whatWords: string;
     whoWords: string;
     datesWords: string;
+    /** Drawn as its chip (design 2.5). */
+    status: CouponStatus;
     statusWords: string;
     problemWords: string | null;
   } | null;

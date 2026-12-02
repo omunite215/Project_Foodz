@@ -106,6 +106,7 @@ import { CampaignPreview } from './campaign-preview';
 import {
   CAMPAIGN_STATUS_LABELS,
   CampaignStatusChip,
+  CouponStatusChip,
   PartHiddenLines,
   PlacementChip,
   ShowingLine,
@@ -987,6 +988,7 @@ function Builder({
   );
 
   const chosenCoupon = coupons.find((item) => item.id === values.couponId);
+  const codeStatus = noteData?.code?.status ?? chosenCoupon?.status;
   const storedCode =
     values.couponId && !chosenCoupon && noteData?.code
       ? { id: values.couponId, words: `${noteData.code.optionWords} (off)` }
@@ -1026,9 +1028,13 @@ function Builder({
           <dd className="text-neutral-1">
             {noteData?.code?.datesWords ?? chosenCoupon?.datesWords}
           </dd>
-          <dt className="text-neutral-3">Status</dt>
+          <dt className="self-center text-neutral-3">Status</dt>
           <dd className="text-neutral-1">
-            {noteData?.code?.statusWords ?? chosenCoupon?.statusWords}
+            {codeStatus ? (
+              <CouponStatusChip status={codeStatus} />
+            ) : (
+              (noteData?.code?.statusWords ?? chosenCoupon?.statusWords)
+            )}
           </dd>
         </dl>
       ) : null}

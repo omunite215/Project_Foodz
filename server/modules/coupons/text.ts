@@ -89,6 +89,10 @@ export const COUPON_STATUS_NAMES: Record<CouponStatus, string> = {
 /** A13.5: an end at 12:00 am reads as the day before being the last one. */
 const isMidnight = (at: Date, zone: string) => toStoreWall(at, zone).time === '00:00';
 
+/** An end's day, "Sun, Dec 20", or its time when that's today, "2:40 pm" (design 0). */
+const endDayWords = (at: Date, zone: string, now: Date) =>
+  sameStoreDay(at, now, zone) ? clockZoneWords(at, zone) : dayWords(at, zone, now);
+
 /** The words beside the status chip (design 5.3), and the spoken phrase. */
 export function couponStatusWords(
   facts: {
@@ -109,7 +113,7 @@ export function couponStatusWords(
       if (!facts.endsAt) return { words: 'no end', spoken: 'On, no end' };
       const words = isMidnight(facts.endsAt, zone)
         ? `last day ${dayWords(new Date(facts.endsAt.getTime() - 60_000), zone, now)}`
-        : `ends ${dayWords(facts.endsAt, zone, now)}`;
+        : `ends ${endDayWords(facts.endsAt, zone, now)}`;
       return { words, spoken: `On, ${words}` };
     }
     case 'scheduled': {
@@ -160,7 +164,7 @@ export function pickerWords(
       ? windowWords(facts.startsAt, facts.endsAt, zone, now)
       : `starts ${dateTimeWords(facts.startsAt, zone, now)}`;
   } else {
-    dates = facts.endsAt ? `until ${dayWords(facts.endsAt, zone, now)}` : 'no end';
+    dates = facts.endsAt ? `until ${endDayWords(facts.endsAt, zone, now)}` : 'no end';
   }
   return { option: [facts.code, what, dates].filter(Boolean).join(' · '), dates };
 }

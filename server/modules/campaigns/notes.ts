@@ -161,6 +161,7 @@ export async function getCampaignNotes(
         whatWords: givesWords(coupon),
         whoWords: whoWords(coupon),
         datesWords: picker.dates,
+        status,
         statusWords:
           status === 'used-up' ? 'Used up' : status.charAt(0).toUpperCase() + status.slice(1),
         problemWords: codeProblemWords(coupon.code, status),
