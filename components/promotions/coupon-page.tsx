@@ -69,6 +69,7 @@ import { CouponStatus, FirstOrderOnlyChip } from './chips';
 import { type CouponRef, useCouponActions, useStepUp } from './coupon-actions';
 import { CouponHistory, CouponUses } from './coupon-uses';
 import { signedOutError, useCoupon, useCustomerWords } from './queries';
+import { arriveAt, arrivedAt } from './section-arrival';
 import { noteServerNow } from './server-time';
 
 /*
@@ -344,12 +345,10 @@ function Editor({
   const headingRef = useRef<HTMLHeadingElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
 
-  // Switching to Uses or History moves focus to the panel's heading, and back to Details to the
-  // h1 (F11 2.1); the view the page opened on keeps the page's own focus.
-  const shownView = useRef(view);
+  // Opened from its section link, Uses or History gives focus to the panel's heading, and Details
+  // to the h1 (F11 2.1); the page mounts afresh for each view, so the link leaves the note.
   useEffect(() => {
-    if (shownView.current === view) return;
-    shownView.current = view;
+    if (!arrivedAt(view)) return;
     if (view === 'details') headingRef.current?.focus();
     else document.querySelector<HTMLElement>('[data-panel-title]')?.focus();
   }, [view]);
@@ -1169,6 +1168,9 @@ function Editor({
             scroll={false}
             prefetch={false}
             aria-current={isCurrent ? 'page' : undefined}
+            onClick={() => {
+              if (!isCurrent) arriveAt(section);
+            }}
             className={cn(
               'relative inline-flex h-12 shrink-0 items-center px-3 text-body-5 font-medium text-neutral-3 hover:text-neutral-1 focus-visible:-outline-offset-2',
               isCurrent &&

@@ -61,6 +61,8 @@ test('Morgan finds KBBQ5, reads its terms, uses and history, and changes nothing
   await sections.getByRole('link', { name: 'Uses' }).click();
   await expect(page).toHaveURL(/view=uses/);
   await expect(page).toHaveTitle('KBBQ5 uses | Foodz Admin');
+  // The section link gives focus to its panel's heading (F11 2.1).
+  await expect(page.getByRole('heading', { level: 2, name: 'Uses' })).toBeFocused();
   await expect(page.getByText('Gave away')).toBeVisible();
   await expect(page.getByText("Refunds aren't subtracted.")).toBeVisible();
   await expect(
@@ -76,7 +78,7 @@ test('Morgan finds KBBQ5, reads its terms, uses and history, and changes nothing
 
   await sections.getByRole('link', { name: 'History' }).click();
   await expect(page).toHaveTitle('KBBQ5 history | Foodz Admin');
-  await expect(page.getByRole('heading', { level: 2, name: 'History' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'History' })).toBeFocused();
 });
 
 /** Where an element's text starts, whatever box it sits in. */

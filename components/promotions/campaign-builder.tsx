@@ -114,6 +114,7 @@ import {
 import { type BuilderDish, DishSheet } from './dish-sheet';
 import { PictureField } from './picture-field';
 import { promotionKeys, signedOutError, useCampaign, useCampaignNotes } from './queries';
+import { arriveAt, arrivedAt } from './section-arrival';
 import { noteServerNow } from './server-time';
 
 /*
@@ -487,12 +488,10 @@ function Builder({
   }, [notesInput]);
   const notes = useCampaignNotes(debouncedNotes, !ended && !readOnly && view === 'campaign');
 
-  // Switching between Campaign and History moves focus to the panel's heading (design 4, F11
-  // 2.1); the view the page opened on keeps the page's own focus.
-  const shownView = useRef(view);
+  // Opened from Campaign or History, focus goes to the panel's heading (design 4, F11 2.1); the
+  // page mounts afresh for each view, so the section link leaves the note.
   useEffect(() => {
-    if (shownView.current === view) return;
-    shownView.current = view;
+    if (!arrivedAt(view)) return;
     if (view === 'history') document.getElementById('history-title')?.focus();
     else headingRef.current?.focus();
   }, [view]);
@@ -1927,6 +1926,9 @@ function Builder({
                   scroll={false}
                   prefetch={false}
                   aria-current={isCurrent ? 'page' : undefined}
+                  onClick={() => {
+                    if (!isCurrent) arriveAt(section);
+                  }}
                   className={cn(
                     'relative inline-flex h-12 shrink-0 items-center px-3 text-body-5 font-medium text-neutral-3 hover:text-neutral-1 focus-visible:-outline-offset-2',
                     isCurrent &&
