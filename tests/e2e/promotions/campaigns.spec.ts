@@ -97,6 +97,10 @@ test('the builder previews the bar and names every problem before saving', async
   await expect(preview.getByRole('region', { name: 'Preview, phone width' })).toBeVisible();
   // The stage is a picture: nothing in it can be reached.
   await expect(preview.getByRole('button', { name: 'Close announcement' })).toHaveCount(0);
+  // At desktop width the caption gives the scale it's drawn at (design 2.11).
+  await preview.getByRole('radio', { name: 'Desktop (1440)' }).click();
+  await expect(preview.getByText(/^Desktop, 1440 px wide, shown at \d{1,3}%$/)).toBeVisible();
+  await preview.getByRole('radio', { name: 'Phone (375)' }).click();
   if (tabs) await page.getByRole('tab', { name: 'Edit' }).click();
 
   // Nothing is sent until every field passes; the summary links to each (A104.5).

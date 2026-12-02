@@ -97,7 +97,16 @@ function Part({
 }
 
 /** A 1440 px drawing scaled to the room it has, its wrapper taking the scaled height. */
-function Scaled({ width, children }: { width: number; children: React.ReactNode }) {
+function Scaled({
+  width,
+  children,
+  onScale,
+}: {
+  width: number;
+  children: React.ReactNode;
+  /** Told the scale each time it's measured, for the caption. */
+  onScale?: (scale: number) => void;
+}) {
   const outer = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0.37);
@@ -110,13 +119,14 @@ function Scaled({ width, children }: { width: number; children: React.ReactNode 
       const next = Math.min(1, box.clientWidth / width);
       setScale(next);
       setHeight(content.offsetHeight * next);
+      onScale?.(next);
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(box);
     observer.observe(content);
     return () => observer.disconnect();
-  }, [width]);
+  }, [width, onScale]);
   return (
     <div ref={outer} className="w-full overflow-hidden" style={{ height: height || undefined }}>
       <div
@@ -219,6 +229,7 @@ export function CampaignPreview({
   const [width, setWidth] = useState<'phone' | 'desktop'>('phone');
   const [showAs, setShowAs] = useState<ShowAs>('start');
   const [full, setFull] = useState(false);
+  const [desktopScale, setDesktopScale] = useState(0.37);
   const fullRef = useRef<HTMLButtonElement>(null);
   const hasSchedule = Boolean(endsAt);
   const fixedNow = fixedNowOf(showAs, startsAt, endsAt);
@@ -308,7 +319,9 @@ export function CampaignPreview({
                   </Scaled>
                 </div>
               ) : (
-                <Scaled width={1440}>{stage('desktop')}</Scaled>
+                <Scaled width={1440} onScale={setDesktopScale}>
+                  {stage('desktop')}
+                </Scaled>
               )}
             </div>
           </section>
@@ -318,7 +331,9 @@ export function CampaignPreview({
       </div>
       {banner && placement && width === 'desktop' ? (
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-          <p className="text-caption text-neutral-3">Desktop, 1440 px wide, scaled to fit</p>
+          <p className="text-caption text-neutral-3">
+            Desktop, 1440 px wide, shown at {Math.round(desktopScale * 100)}%
+          </p>
           <Button
             ref={fullRef}
             type="button"
