@@ -408,6 +408,14 @@ export interface CreditRow {
   last4: string;
 }
 
+/** Every store credit this reader may see, whatever the search: the Store credit tab's count. */
+export async function countCredits(ctx: DbContext) {
+  const rows = await db(ctx).$queryRaw<
+    { n: number }[]
+  >`SELECT count(*)::int AS n FROM store_credit_directory`;
+  return rows[0]?.n ?? 0;
+}
+
 export async function findCredits(ctx: DbContext, q: string, offset: number, limit: number) {
   const like = `%${escapeLike(q)}%`;
   const where = q

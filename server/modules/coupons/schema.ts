@@ -247,8 +247,13 @@ export const storeCreditListInput = z
   })
   .strict();
 
-/** The builder's unsaved terms for the preview: loose, never refused for content. */
-export const previewCustomerWordsInput = z.object({ terms: z.unknown() }).strict();
+/**
+ * The builder's unsaved terms for the preview: loose, never refused for content. A saved coupon's
+ * id lets a kept start ("keep") read its own start.
+ */
+export const previewCustomerWordsInput = z
+  .object({ couponId: z.uuid().optional(), terms: z.unknown() })
+  .strict();
 export const previewCouponChangeInput = z
   .object({
     couponId: z.uuid().optional(),

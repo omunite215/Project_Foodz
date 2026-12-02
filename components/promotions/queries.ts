@@ -62,7 +62,8 @@ export const promotionKeys = {
   figures: (id: string) => ['coupons', 'figures', id] as const,
   couponHistory: (id: string) => ['coupons', 'history', id] as const,
   pickable: ['coupons', 'pickable'] as const,
-  customerWords: (terms: unknown) => ['coupons', 'words', terms] as const,
+  customerWords: (couponId: string | null, terms: unknown) =>
+    ['coupons', 'words', couponId, terms] as const,
 };
 
 /** A failed read, with the server's code kept (signed out, rate limited, not found). */
@@ -292,10 +293,12 @@ export function useCouponHistory(couponId: string, enabled: boolean) {
   });
 }
 
-export function useCustomerWords(terms: unknown, enabled: boolean) {
+/** "What customers see" for these terms; a saved coupon's id lets a kept start read its own. */
+export function useCustomerWords(couponId: string | null, terms: unknown, enabled: boolean) {
   return useQuery<CustomerWordsPreview>({
-    queryKey: promotionKeys.customerWords(terms),
-    queryFn: () => read(() => previewCustomerWordsAction({ terms })),
+    queryKey: promotionKeys.customerWords(couponId, terms),
+    queryFn: () =>
+      read(() => previewCustomerWordsAction({ ...(couponId ? { couponId } : {}), terms })),
     placeholderData: keepPreviousData,
     staleTime: 30_000,
     enabled,

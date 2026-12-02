@@ -159,20 +159,35 @@ function Locked({ words, children }: { words: string | null; children: ReactNode
 }
 
 /** "What customers see" (design 6.3): F3's own sentences, worked out on the server. */
-function CustomerSees({ values, enabled }: { values: CouponFormValues; enabled: boolean }) {
+function CustomerSees({
+  couponId,
+  values,
+  enabled,
+}: {
+  couponId: string | null;
+  values: CouponFormValues;
+  enabled: boolean;
+}) {
   const [terms, setTerms] = useState<unknown>(() => termsOf(values));
   useEffect(() => {
     const timer = setTimeout(() => setTerms(termsOf(values)), 300);
     return () => clearTimeout(timer);
   }, [values]);
-  const words = useCustomerWords(terms, enabled);
+  const words = useCustomerWords(couponId, terms, enabled);
   const data = words.data;
+  // An answer with nothing in it is never drawn as a bare heading (design 6.3).
+  const nothing =
+    data &&
+    !data.offerWords &&
+    !data.cartLineWords &&
+    !data.freeDeliveryWords &&
+    data.refusals.length === 0;
   return (
     <aside aria-labelledby="sees-title" className={CARD}>
       <h2 id="sees-title" className={H2}>
         What customers see
       </h2>
-      {!data && words.isError ? (
+      {(!data && words.isError) || nothing ? (
         <p className="mt-4 text-body-5 text-neutral-3">
           We couldn&apos;t check what customers see. Your changes are fine.
         </p>
@@ -1228,13 +1243,13 @@ function Editor({
           ) : readOnly && current ? (
             <div className="grid items-start gap-8 xl:grid-cols-[minmax(0,1fr)_400px]">
               <ReadOnlyTerms coupon={current} />
-              <CustomerSees values={values} enabled={!ended} />
+              <CustomerSees couponId={current.id} values={values} enabled={!ended} />
             </div>
           ) : (
             <div className="grid items-start gap-8 xl:grid-cols-[minmax(0,1fr)_400px]">
               {editor}
               <div className="xl:sticky xl:top-[4.5rem]">
-                <CustomerSees values={values} enabled={!ended} />
+                <CustomerSees couponId={current?.id ?? null} values={values} enabled={!ended} />
               </div>
             </div>
           )}

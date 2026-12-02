@@ -236,7 +236,10 @@ export async function getCouponsPage(
   const pageSize = 50;
   if (query.tab === 'credit') {
     const credit = await getStoreCredit(actor, { q: query.q, page: query.page }, now);
-    const counts = await runAs(actor, (ctx) => repo.countByStatus(ctx));
+    const { counts, credits } = await runAs(actor, async (ctx) => ({
+      counts: await repo.countByStatus(ctx),
+      credits: await repo.countCredits(ctx),
+    }));
     return {
       serverNow: now.toISOString(),
       query,
@@ -245,7 +248,7 @@ export async function getCouponsPage(
       page: credit.page,
       pageCount: credit.pageCount,
       pageSize,
-      counts: countsOf(counts, credit.total),
+      counts: countsOf(counts, credits),
       captionWords: `Store credit, newest first, ${credit.total === 1 ? '1 credit' : `${credit.total} credits`}`,
       countWords: credit.total === 1 ? '1 credit' : `${credit.total} credits`,
       credit,
@@ -268,6 +271,7 @@ export async function getCouponsPage(
       limit: pageSize,
     });
     const statusCounts = await repo.countByStatus(ctx);
+    const credits = await repo.countCredits(ctx);
     const rows = await repo.findCoupons(ctx, page.ids);
     const context = await rowContext(ctx, rows, viewer, now);
     const byId = new Map(rows.map((r) => [r.id, r]));
@@ -282,7 +286,7 @@ export async function getCouponsPage(
       page: query.page,
       pageCount: Math.max(1, Math.ceil(page.total / pageSize)),
       pageSize,
-      counts: countsOf(statusCounts, null),
+      counts: countsOf(statusCounts, credits),
       captionWords: `${COUPON_TAB_CAPTIONS[tab]}, ${COUPON_SORT_CAPTIONS[query.sort]}, ${couponCountWords(page.total)}`,
       countWords: couponCountWords(page.total),
       credit: null,
@@ -290,13 +294,13 @@ export async function getCouponsPage(
   });
 }
 
-function countsOf(counts: Map<string, number>, credit: number | null): CouponsPage['counts'] {
+function countsOf(counts: Map<string, number>, credit: number): CouponsPage['counts'] {
   return {
     on: counts.get('on') ?? 0,
     scheduled: counts.get('scheduled') ?? 0,
     off: counts.get('off') ?? 0,
     ended: (counts.get('ended') ?? 0) + (counts.get('used-up') ?? 0),
-    credit: credit ?? 0,
+    credit,
   };
 }
 
@@ -556,7 +560,14 @@ export async function previewCustomerWords(
   requireCouponRead(actor);
   const parsed = previewCustomerWordsInput.parse(input);
   const zone = await zoneAt(now);
-  const terms = previewTerms(parsed.terms, null, now, zone);
+  const stored = parsed.couponId
+    ? await runAs(actor, async (ctx) => {
+        const row = await repo.findCoupon(ctx, parsed.couponId ?? '');
+        if (!row || !isPublic(row)) throw notFound('That coupon');
+        return termsOf(row);
+      })
+    : null;
+  const terms = previewTerms(parsed.terms, stored, now, zone);
   const empty: CustomerWordsPreview = {
     serverNow: now.toISOString(),
     offerWords: null,
@@ -635,7 +646,8 @@ export async function previewCustomerWords(
       description: terms.description,
       endsWords: terms.endsAt ? `Ends ${dayWords(terms.endsAt, zone, now)}` : null,
     },
-    cartLineWords: terms.type === 'FREE_DELIVERY' ? null : `${code} −${formatPrice(lineCents)}`,
+    cartLineWords:
+      terms.type === 'FREE_DELIVERY' ? null : `Promo · ${code} −${formatPrice(lineCents)}`,
     freeDeliveryWords:
       terms.type === 'FREE_DELIVERY'
         ? 'Free delivery is on us. Your courier is still paid in full.'

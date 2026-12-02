@@ -24,6 +24,10 @@ test('Morgan finds KBBQ5, reads its terms, uses and history, and changes nothing
       'aria-current',
       'page',
     );
+    // Store credit's count is true whatever tab is open (design 5.2).
+    await expect(
+      page.getByRole('link', { name: /^Store credit, [1-9]\d* credits?$/ }),
+    ).toBeVisible();
   }
   // Support has no row menus (A118.2).
   await expect(page.getByRole('button', { name: /^More actions for/ })).toHaveCount(0);
@@ -43,7 +47,12 @@ test('Morgan finds KBBQ5, reads its terms, uses and history, and changes nothing
   ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Switch off' })).toHaveCount(0);
   await expect(page.getByRole('textbox')).toHaveCount(0);
-  await expect(page.getByRole('complementary', { name: 'What customers see' })).toBeVisible();
+  // F3's own rows for KBBQ5's saved terms, start kept (design 6.3, A112.2).
+  const sees = page.getByRole('complementary', { name: 'What customers see' });
+  await expect(sees).toBeVisible();
+  await expect(sees.getByText('Promo · KBBQ5 −$5.00')).toBeVisible();
+  await expect(sees.getByRole('heading', { name: "When it doesn't apply" })).toBeVisible();
+  await expect(sees.getByText(/^KBBQ5 needs \$25\.00 of Korean dishes\./)).toBeVisible();
   await expectNoSidewaysScroll(page);
   await expectAccessibleBothThemes(page);
 

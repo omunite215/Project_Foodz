@@ -455,3 +455,60 @@ describe('uses and figures (§10.3)', () => {
     expect(all?.data?.demoWords).toBeNull();
   });
 });
+
+describe('the coupon page reads (design review)', () => {
+  it('says what customers see for a saved coupon whose start is kept (A112.2)', async () => {
+    const made = (
+      await create(daniel, {
+        discount: { kind: 'amount', cents: 500 },
+        cuisines: ['KOREAN'],
+        minSubtotalCents: 2500,
+      })
+    ).data!.coupon;
+    const keep = (extra: Record<string, unknown>) =>
+      terms({
+        code: { value: made.code, generated: false },
+        discount: { kind: 'amount', cents: 500 },
+        cuisines: ['KOREAN'],
+        starts: { kind: 'keep' },
+        ...extra,
+      });
+    for (const staff of [daniel, morgan]) {
+      switchBrowser(staff.browser);
+      const words = await actions.previewCustomerWordsAction({
+        couponId: made.id,
+        terms: keep({ minSubtotalCents: 2600 }),
+      });
+      expect(words?.serverError).toBeUndefined();
+      expect(words?.data?.offerWords?.code).toBe(made.code);
+      expect(words?.data?.cartLineWords).toBe(`Promo · ${made.code} −$5.00`);
+      expect(words?.data?.refusals).toContain(
+        `${made.code} needs $26.00 of Korean dishes. You have $13.00, so add $13.00 more.`,
+      );
+    }
+    // A kept start needs the coupon it keeps: someone else's personal code is no answer.
+    switchBrowser(morgan.browser);
+    const missing = await actions.previewCustomerWordsAction({ couponId: uuid(), terms: keep({}) });
+    expect(missing?.serverError?.code).toBe('NOT_FOUND');
+  });
+
+  it('counts store credit on every tab', async () => {
+    const owner = await staffMember(migrator, 'customer', { name: 'Ana Lopes' });
+    await migrator.coupon.create({
+      data: {
+        code: `CREDIT-${uuid().slice(-8).toUpperCase()}`,
+        type: 'FIXED',
+        value: 500,
+        ownerUserId: owner.userId,
+        isStoreCredit: true,
+      },
+    });
+    switchBrowser(morgan.browser);
+    const credit = await actions.couponsListAction({ tab: 'credit' });
+    const on = await actions.couponsListAction({ tab: 'on' });
+    const searched = await actions.couponsListAction({ tab: 'credit', q: 'nobody-at-all' });
+    expect(credit?.data?.counts.credit).toBeGreaterThan(0);
+    expect(on?.data?.counts.credit).toBe(credit?.data?.counts.credit);
+    expect(searched?.data?.counts.credit).toBe(credit?.data?.counts.credit);
+  });
+});
