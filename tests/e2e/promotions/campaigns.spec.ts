@@ -119,7 +119,18 @@ test("a live campaign's builder: placement and start locked, then its history", 
     .getByRole('link', { name: 'Korean BBQ weekend' })
     .click();
   await expect(page).toHaveTitle('Korean BBQ weekend | Foodz Admin');
-  await expect(page.getByRole('heading', { level: 1, name: 'Korean BBQ weekend' })).toBeVisible();
+  const h1 = page.getByRole('heading', { level: 1, name: 'Korean BBQ weekend' });
+  await expect(h1).toBeVisible();
+  // The status chip sits beside the title; the words under it give the end's date too (2.2).
+  await expect(h1.locator('..').getByText('Live', { exact: true })).toBeVisible();
+  const when =
+    /(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [A-Z][a-z]{2} \d{1,2}(, \d{4})?, \d{1,2}(:\d{2})? [ap]m$/;
+  await expect(
+    h1.locator('../..').getByText(new RegExp(`^ends in \\d+ days? · ${when.source}`)),
+  ).toBeVisible();
+  await expect(
+    h1.locator('../..').getByText(new RegExp(`^Live, ends in \\d+ days?, ${when.source}`)),
+  ).toHaveCount(1);
   await expect(
     page.getByText(/The placement can't change after it's been published/),
   ).toBeVisible();

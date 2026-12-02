@@ -477,7 +477,10 @@ export interface CampaignView {
   placement: CampaignPlacement;
   placementWords: string;
   status: CampaignStatus;
+  /** The header's words: a live campaign's also give its end (design 2.2). */
   statusWords: string;
+  /** The chip and its words as one phrase, "Live, ends in 30 days, Sun, Jan 3, 2027, 5:30 pm". */
+  statusSpoken: string;
   showing: ShowingLine | null;
   partHidden: CampaignRow['partHidden'];
   content: {

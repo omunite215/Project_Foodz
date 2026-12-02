@@ -103,7 +103,13 @@ import { cn } from '@/lib/utils';
 import { UndoStrip, useCampaignQuickActions } from './campaign-actions';
 import { CampaignHistory, type RestoreRequest } from './campaign-history';
 import { CampaignPreview } from './campaign-preview';
-import { CampaignStatus, PartHiddenLines, PlacementChip, ShowingLine } from './chips';
+import {
+  CAMPAIGN_STATUS_LABELS,
+  CampaignStatusChip,
+  PartHiddenLines,
+  PlacementChip,
+  ShowingLine,
+} from './chips';
 import { type BuilderDish, DishSheet } from './dish-sheet';
 import { PictureField } from './picture-field';
 import { promotionKeys, signedOutError, useCampaign, useCampaignNotes } from './queries';
@@ -1841,13 +1847,24 @@ function Builder({
                 {title}
               </h1>
               {current ? (
-                <PlacementChip placement={current.placement} words={current.placementWords} />
+                <>
+                  {/* Read with its words on the next row, as one phrase. */}
+                  <span aria-hidden className="contents">
+                    <CampaignStatusChip status={current.status} />
+                  </span>
+                  <PlacementChip placement={current.placement} words={current.placementWords} />
+                </>
               ) : null}
             </div>
             {current ? (
               <>
                 <div className="mt-2 text-body-5 text-neutral-1">
-                  <CampaignStatus status={current.status} words={current.statusWords} />
+                  <p>
+                    {current.statusWords !== CAMPAIGN_STATUS_LABELS[current.status] ? (
+                      <span aria-hidden>{current.statusWords}</span>
+                    ) : null}
+                    <span className="sr-only">{current.statusSpoken}</span>
+                  </p>
                   <ShowingLine showing={current.showing} className="mt-1" />
                   <PartHiddenLines parts={current.partHidden} className="mt-1" />
                 </div>

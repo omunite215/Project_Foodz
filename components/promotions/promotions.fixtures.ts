@@ -541,7 +541,8 @@ export const KBBQ_VIEW: CampaignView = {
   placement: 'HOME_CAROUSEL',
   placementWords: 'Home carousel',
   status: 'live',
-  statusWords: 'ends in 30 days',
+  statusWords: 'ends in 30 days · Sun, Jan 3, 2027, 5:30 pm',
+  statusSpoken: 'Live, ends in 30 days, Sun, Jan 3, 2027, 5:30 pm',
   showing: { kind: 'shown', reason: null, words: 'On the site', spoken: 'On the site' },
   partHidden: [],
   content: {

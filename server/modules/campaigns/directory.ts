@@ -74,6 +74,7 @@ import {
   startLockedWords,
   STATUS_NAMES,
   TIMELINE_PAUSED_WORDS,
+  headerStatusWords,
   statusWords,
   summaryWords,
   versionLineWords,
@@ -718,13 +719,24 @@ export async function getCampaignView(
       (f): f is ChangedField => f in FIELD_LABELS,
     );
     const readOnly = viewer.isDemo || !viewer.canUpdate;
+    const header = headerStatusWords(
+      {
+        status,
+        words: row.statusWords,
+        spoken: row.statusSpoken,
+        endsAt: row.effectiveEndsAt ? new Date(row.effectiveEndsAt) : null,
+      },
+      now,
+      zone,
+    );
     return {
       serverNow: now.toISOString(),
       id: record.id,
       placement: record.placement,
       placementWords: PLACEMENT_WORDS[record.placement].name,
       status,
-      statusWords: row.statusWords,
+      statusWords: header.words,
+      statusSpoken: header.spoken,
       showing: row.showing,
       partHidden: partHiddenOf(record, uploadReady),
       content: {

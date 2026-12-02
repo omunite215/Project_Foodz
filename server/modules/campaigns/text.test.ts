@@ -4,6 +4,7 @@ import {
   REFUSALS,
   codeWarningsFor,
   duplicateTitle,
+  headerStatusWords,
   hiddenLine,
   historyWords,
   nextWords,
@@ -401,5 +402,40 @@ describe('history words', () => {
 
   it('cuts a duplicate’s title to 60 characters', () => {
     expect(Array.from(duplicateTitle('x'.repeat(60)))).toHaveLength(60);
+  });
+});
+
+describe('the builder header (design 2.2)', () => {
+  it('gives a live campaign its end as a date and time after the countdown', () => {
+    expect(
+      headerStatusWords(
+        {
+          status: 'live',
+          words: 'ends in 30 days',
+          spoken: 'Live, ends in 30 days',
+          endsAt: at('2027-01-03T22:30:00Z'),
+        },
+        T,
+        ZONE,
+      ),
+    ).toEqual({
+      words: 'ends in 30 days · Sun, Jan 3, 2027, 5:30 pm',
+      spoken: 'Live, ends in 30 days, Sun, Jan 3, 2027, 5:30 pm',
+    });
+  });
+
+  it('keeps the list words for every other status, and a live one with no end', () => {
+    const paused = {
+      status: 'paused' as const,
+      words: 'by Taylor · 5:12 pm',
+      spoken: 'Paused by Taylor at 5:12 pm',
+    };
+    expect(headerStatusWords({ ...paused, endsAt: at('2027-01-03T22:30:00Z') }, T, ZONE)).toEqual({
+      words: paused.words,
+      spoken: paused.spoken,
+    });
+    expect(
+      headerStatusWords({ status: 'live', words: 'Live', spoken: 'Live', endsAt: null }, T, ZONE),
+    ).toEqual({ words: 'Live', spoken: 'Live' });
   });
 });

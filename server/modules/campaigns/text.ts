@@ -108,6 +108,25 @@ export interface StatusFactsForWords {
   endedEarly: { by: string; at: Date } | null;
 }
 
+/**
+ * The builder header's status words (design 2.2): a live campaign also gives its end, "ends in 30
+ * days · Sun, Jan 3, 2027, 5:30 pm"; every other status keeps the list's words.
+ */
+export function headerStatusWords(
+  facts: {
+    status: StatusFactsForWords['status'];
+    words: string;
+    spoken: string;
+    endsAt: Date | null;
+  },
+  now: Date,
+  zone: string,
+): { words: string; spoken: string } {
+  if (facts.status !== 'live' || !facts.endsAt) return { words: facts.words, spoken: facts.spoken };
+  const at = dateTimeWords(facts.endsAt, zone, now);
+  return { words: `${facts.words} · ${at}`, spoken: `${facts.spoken}, ${at}` };
+}
+
 /** The words beside the status chip, and the chip and words spoken as one phrase (design 1.4). */
 export function statusWords(
   facts: StatusFactsForWords,
