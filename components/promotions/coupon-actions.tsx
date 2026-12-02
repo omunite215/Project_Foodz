@@ -18,7 +18,7 @@ import { FormAlert } from '@/components/forms/form-alert';
 import { type ActionFailure, callAction } from '@/lib/action-result';
 import { COUPONS_PATH, newCouponHref } from '@/lib/admin/promotions-url';
 import { promotionKeys } from './queries';
-import { toLocalMs } from './server-time';
+import { undoDeadline } from './server-time';
 
 /*
  * Switch off, switch on, delete and the 10-second Undo for coupons (F12 design 6.5, 3.1). Switching
@@ -107,15 +107,26 @@ export function useStepUp() {
 
 type Dialog = { kind: 'off' | 'on' | 'delete'; coupon: CouponRef; opener: HTMLElement | null };
 
+const focusLost = () => document.activeElement === null || document.activeElement === document.body;
+
 export function useCouponActions({
   onChanged,
   focusAfterUndo,
   focusAfterRefusal,
+  focusAfterDone,
+  afterNotice,
 }: {
   onChanged?: (result: CouponSwitchResult | null) => void | Promise<void>;
   focusAfterUndo?: (couponId: string) => void;
   /** After a refused Undo from the notice, when focus has nowhere to be: the control in its place. */
   focusAfterRefusal?: (couponId: string) => void;
+  /**
+   * After Switch off or Switch on is confirmed: the page's h1 (the focus table, "Done"). Without
+   * it focus goes back to the control that opened the dialog, the row's menu.
+   */
+  focusAfterDone?: (couponId: string) => void;
+  /** Once a notice with an Undo shows: keep the row it acted on clear of it (design 3.1). */
+  afterNotice?: (couponId: string) => void;
 } = {}) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -127,6 +138,8 @@ export function useCouponActions({
   const key = useRef(newKey());
   // Each Undo's notice, so an answer to the Undo takes its notice away with the strip.
   const undoNotices = useRef(new Map<string, number>());
+  // A confirmed dialog closes onto `focusAfterDone`, not onto its opener (which the answer removes).
+  const confirmed = useRef(false);
 
   // The switch-off dialog's four lines come from the server when it opens.
   useEffect(() => {
@@ -160,7 +173,7 @@ export function useCouponActions({
     if (!outcome.ok) {
       showBoardNotice(refusalText(outcome.error), { variant: 'error' });
       await refresh(null);
-      if (document.activeElement === document.body) focusAfterRefusal?.(coupon.id);
+      if (focusLost()) focusAfterRefusal?.(coupon.id);
       return false;
     }
     await refresh(outcome.data);
@@ -216,15 +229,23 @@ export function useCouponActions({
       });
       return;
     }
-    close();
-    await refresh(outcome.data);
     const result = outcome.data;
     const until = result.undo?.until;
+    // The Undo's deadline is fixed now, from the answer that brought it (lib/admin/undo-state).
+    if (until) undoDeadline(until);
+    confirmed.current = true;
+    close();
+    try {
+      await refresh(result);
+    } finally {
+      confirmed.current = false;
+    }
+    if (focusAfterDone && focusLost()) focusAfterDone(coupon.id);
     const notice = showBoardNotice(
       result.noticeWords,
       result.undo && until
         ? {
-            until: toLocalMs(until),
+            until: undoDeadline(until),
             action: {
               label: 'Undo',
               name: `Undo switching off ${coupon.code}`,
@@ -233,7 +254,10 @@ export function useCouponActions({
           }
         : {},
     );
-    if (result.undo && until) undoNotices.current.set(result.undo.eventId, notice);
+    if (result.undo && until) {
+      undoNotices.current.set(result.undo.eventId, notice);
+      afterNotice?.(coupon.id);
+    }
   };
 
   let dialogs: ReactNode = null;
@@ -258,9 +282,17 @@ export function useCouponActions({
           kind === 'off' ? 'Switching off…' : kind === 'on' ? 'Switching on…' : 'Deleting…'
         }
         danger={kind !== 'on'}
+        // Blocked until "What happens" has loaded (States, Dialogs: "Blocked until ready").
+        blocked={kind === 'off' && lines === null}
         closeOnly={refusal?.closeOnly ?? false}
         onClose={close}
-        onCloseFocus={() => focusIfShown(dialog.opener)}
+        onCloseFocus={() => {
+          if (confirmed.current && focusAfterDone) {
+            focusAfterDone(coupon.id);
+            return true;
+          }
+          return focusIfShown(dialog.opener);
+        }}
         onSubmit={() => void submit()}
       >
         {refusal ? <FormAlert variant="error">{refusal.text}</FormAlert> : null}

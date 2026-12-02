@@ -400,6 +400,9 @@ function Editor({
     },
     focusAfterUndo: () => headingRef.current?.focus(),
     focusAfterRefusal: () => focusFirstAction(),
+    // Switch off or on confirmed: the h1 (the focus table, "Done"); the next Tab reaches the
+    // header's actions, then the strip's Undo.
+    focusAfterDone: () => headingRef.current?.focus(),
   });
   const ref: CouponRef | null = current
     ? {

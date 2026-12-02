@@ -15,6 +15,7 @@ import type {
 } from '@/server/modules/campaigns/schema';
 import { clockZoneWords, dayWords, listWhenWords } from '@/server/modules/promotions/words';
 import { AdminPage } from '@/components/admin/admin-page';
+import { keepClearOfNotices } from '@/components/admin/board-notices';
 import {
   AddressLink,
   ListPager,
@@ -57,6 +58,7 @@ import { cn } from '@/lib/utils';
 import {
   focusRowMenu,
   RowUndoButton,
+  rowOfMenu,
   UndoStrip,
   useCampaignQuickActions,
 } from './campaign-actions';
@@ -520,6 +522,8 @@ export function CampaignsList({
     },
     focusAfterUndo: (id) => requestAnimationFrame(() => focusRowMenu(id)),
     focusAfterRefusal: (id) => requestAnimationFrame(() => focusRowMenu(id)),
+    focusAfterAction: (id) => requestAnimationFrame(() => focusRowMenu(id)),
+    afterNotice: (id) => keepClearOfNotices(rowOfMenu(id)),
   });
 
   // Live (A103.6): a changed campaign's row and the counts refresh in place; the cards refetch.

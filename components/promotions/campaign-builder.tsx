@@ -408,6 +408,8 @@ function Builder({
   const [restoreAsk, setRestoreAsk] = useState<RestoreRequest | null>(null);
   const keyRef = useRef(newKey());
   const ownSave = useRef(false);
+  // Her own Resume or Undo puts it back live: that's no job's doing (design 2.13), so no banner.
+  const ownLive = useRef(false);
 
   const save = current?.save ?? 'draft-or-publish';
   const readOnly = shell.readOnly || current?.status === 'ended' || current?.save === null;
@@ -427,9 +429,18 @@ function Builder({
     if (!current) return;
     const before = lastStatus.current;
     lastStatus.current = current.status;
-    if (before && before !== current.status && current.status === 'live' && !ownSave.current) {
-      setWentLive(`${current.content.title} went live. Saving now changes the site at once.`);
-      if (values.startKind !== 'keep') set({ startKind: 'keep' });
+    if (!before || before === current.status) return;
+    // Her own Resume or Undo accounts for the next change of status, whatever it is.
+    const own = ownLive.current;
+    ownLive.current = false;
+    if (current.status === 'live') {
+      if (!ownSave.current) {
+        // The banner is for a job that starts it while it's open, not for her own Resume or Undo.
+        if (!own) {
+          setWentLive(`${current.content.title} went live. Saving now changes the site at once.`);
+        }
+        if (values.startKind !== 'keep') set({ startKind: 'keep' });
+      }
     }
     // Only a status change matters here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -736,6 +747,12 @@ function Builder({
     },
     focusAfterUndo: () => headingRef.current?.focus(),
     focusAfterRefusal: () => focusFirstAction(),
+    // End now confirmed: the h1 (the focus table, "Done"); the next Tab reaches the strip's Undo.
+    focusAfterDone: () => headingRef.current?.focus(),
+    // Her own Resume or Undo, marked before it's sent: its "went live" is hers, not a job's.
+    ownLive: (on) => {
+      ownLive.current = on;
+    },
   });
   const ref = current
     ? {

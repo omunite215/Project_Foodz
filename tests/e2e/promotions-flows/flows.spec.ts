@@ -28,10 +28,43 @@ test.beforeAll(() => {
   execSync('npm run seed:promotions', { stdio: 'ignore', env: process.env, timeout: 150_000 });
 });
 
+/**
+ * Lets the server take a server action at once but holds its answer back `ms`: an Undo pressed in
+ * time whose answer comes late, or "What happens" still loading.
+ */
+async function holdAnswers(page: Page, matches: (body: string) => boolean, ms: number) {
+  await page.route('**/*', async (route) => {
+    const request = route.request();
+    if (request.method() !== 'POST' || !request.headers()['next-action']) {
+      await route.fallback();
+      return;
+    }
+    if (!matches(request.postData() ?? '')) {
+      await route.fallback();
+      return;
+    }
+    const response = await route.fetch();
+    await new Promise((done) => setTimeout(done, ms));
+    await route.fulfill({ response });
+  });
+}
+
+/** Nothing sits over the middle of `control` (a notice, say): a pointer there reaches it. */
+const uncovered = (control: Locator) =>
+  control.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return hit !== null && element.contains(hit);
+  });
+
+const heardSoFar = (page: Page) =>
+  page.evaluate(() => ((window as { foodzHeard?: string[] }).foodzHeard ?? []).join(' | '));
+
 test('Taylor pauses First 100 orders from the list and undoes it', async ({ page }, testInfo) => {
   await signInStaff(page, STAFF.editor, '/admin/campaigns?q=First');
   const row = itemFor(page, testInfo, 'First 100 orders');
-  await row.getByRole('button', { name: 'More actions for First 100 orders' }).click();
+  const menu = row.getByRole('button', { name: 'More actions for First 100 orders' });
+  await menu.click();
   await page.getByRole('menuitem', { name: 'Pause' }).click();
 
   // The answer first, then the notice with its Undo (design 3.1, 3.2).
@@ -40,13 +73,111 @@ test('Taylor pauses First 100 orders from the list and undoes it', async ({ page
   await expect(
     page.getByRole('button', { name: 'Undo pausing First 100 orders' }).first(),
   ).toBeVisible();
+  // Focus stays on the row's menu button (the focus table).
+  await expect(menu).toBeFocused();
 
-  // The inline Undo, right after the control that acted, from the keyboard, inside its 10
-  // seconds (the notice may sit over the row's last column on a short list).
-  await row.getByRole('button', { name: 'Undo pausing First 100 orders' }).press('Enter');
-  await expect(liveRegion(page)).toContainText('First 100 orders is live again.');
+  // The inline Undo sits right after the control that acted, and the notice never covers it:
+  // the row moves clear of the notices (design 3.1).
+  const undo = row.getByRole('button', { name: 'Undo pausing First 100 orders' });
+  await expect.poll(() => uncovered(undo)).toBe(true);
+  await expect.poll(() => uncovered(menu)).toBe(true);
+
+  // From the keyboard, inside its 10 seconds. While the answer is on its way the Undo stays,
+  // named "Undoing…" and holding focus; then focus goes to the row's menu (design 3.1).
+  await holdAnswers(page, (body) => body.includes('"eventId"'), 1_500);
+  try {
+    await undo.press('Enter');
+    const undoing = row.getByRole('button', { name: 'Undoing…' });
+    await expect(undoing).toBeFocused();
+    await expect(undoing).toHaveAttribute('aria-disabled', 'true');
+    await expect(liveRegion(page)).toContainText('First 100 orders is live again.');
+    await expect(menu).toBeFocused();
+  } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  }
   await expect(row.getByText('Live', { exact: true })).toBeVisible();
   await expectAccessibleBothThemes(page);
+});
+
+test('Taylor’s Undo pressed in time waits for its answer, however late, and raises no banner', async ({
+  page,
+}, testInfo) => {
+  await signInStaff(page, STAFF.editor, '/admin/campaigns?q=Korean');
+  await itemFor(page, testInfo, 'Korean BBQ weekend')
+    .getByRole('link', { name: 'Korean BBQ weekend', exact: true })
+    .click();
+  const heading = page.getByRole('heading', { level: 1, name: 'Korean BBQ weekend' });
+  await expect(heading).toBeVisible();
+  await listenToLiveRegion(page);
+  const header = page.locator('header').filter({ has: heading });
+  const pause = header.getByRole('button', { name: 'Pause', exact: true });
+  const resume = header.getByRole('button', { name: 'Resume', exact: true });
+  const undo = page.getByRole('button', { name: /^Undo(ing…| pause)$/ });
+  // Design 2.13's banner is for a job that starts the campaign while it's open, never for hers.
+  const banner = page.getByText(/went live\. Saving now changes the site at once\./);
+
+  await pause.click();
+  try {
+    await expectHeard(page, 'Korean BBQ weekend is paused.');
+    await expect(resume).toBeFocused();
+
+    // The server takes the Undo at once; its answer comes after the 10 seconds are up.
+    await holdAnswers(page, (body) => body.includes('"eventId"'), 12_000);
+    await undo.click();
+    const undoing = page.getByRole('button', { name: 'Undoing…' });
+    await expect(undoing).toHaveAttribute('aria-disabled', 'true');
+    // Past the deadline it still waits: the clock never takes a pressed Undo away.
+    await page.waitForTimeout(11_000);
+    await expect(undoing).toBeVisible();
+    await expect(undo).toHaveCount(0, { timeout: 10_000 });
+    await expectHeard(page, 'Korean BBQ weekend is live again.');
+    await expect(header.getByText('Live', { exact: true })).toBeVisible();
+    // Undone: focus on the page's heading (the focus table), and no "time is over".
+    await expect(heading).toBeFocused();
+    expect(await heardSoFar(page)).not.toContain('The time to undo is over.');
+    await page.unrouteAll({ behavior: 'wait' });
+    await expect(banner).toHaveCount(0);
+
+    // Her own Resume doesn't raise it either.
+    await pause.click();
+    await expect(resume).toBeFocused();
+    await resume.click();
+    await expect(pause).toBeFocused();
+    await expect(header.getByText('Live', { exact: true })).toBeVisible();
+    await expect(banner).toHaveCount(0);
+    expect(await heardSoFar(page)).not.toContain('Saving now changes the site at once.');
+  } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    if (await resume.isVisible()) {
+      await resume.click();
+      await expect(pause).toBeVisible();
+    }
+  }
+});
+
+test('Taylor ends First 100 orders from its page: focus on its heading, then she undoes it', async ({
+  page,
+}, testInfo) => {
+  await signInStaff(page, STAFF.editor, '/admin/campaigns?q=First');
+  await itemFor(page, testInfo, 'First 100 orders')
+    .getByRole('link', { name: 'First 100 orders', exact: true })
+    .click();
+  const heading = page.getByRole('heading', { level: 1, name: 'First 100 orders' });
+  await expect(heading).toBeVisible();
+  await listenToLiveRegion(page);
+  const header = page.locator('header').filter({ has: heading });
+  await header.getByRole('button', { name: 'End now', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'End First 100 orders now?' });
+  await dialog.getByRole('button', { name: 'End now', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expectHeard(page, 'First 100 orders has ended.');
+  // Done: the heading takes focus, never the page itself (the focus table).
+  await expect(heading).toBeFocused();
+
+  await page.getByRole('button', { name: 'Undo end', exact: true }).click();
+  await expectHeard(page, 'First 100 orders is back on until');
+  await expect(header.getByText('Live', { exact: true })).toBeVisible();
+  await expect(heading).toBeFocused();
 });
 
 test('Taylor pauses Korean BBQ weekend from its page, and an Undo too late gives Resume back', async ({
@@ -266,8 +397,50 @@ test('Daniel switches LASTONE off, reads what happens, and undoes it', async ({
   await expect(liveRegion(page)).toContainText('LASTONE is off.');
   await expect(row.getByText('Off', { exact: true })).toBeVisible();
 
-  await row.getByRole('button', { name: 'Undo switching off LASTONE' }).press('Enter');
+  const undo = row.getByRole('button', { name: 'Undo switching off LASTONE' });
+  await expect.poll(() => uncovered(undo)).toBe(true);
+  await undo.press('Enter');
   await expect(liveRegion(page)).toContainText('LASTONE is on again.');
+  // Undone: focus on the row's menu button, never left on the page (design 3.1).
+  await expect(menu).toBeFocused();
+});
+
+test('Daniel switches LASTONE off from its page once "What happens" has loaded', async ({
+  page,
+}, testInfo) => {
+  const secret = skipWithoutAdmin();
+  await signInAdmin(page, secret, '/admin/coupons?q=LASTONE');
+  await itemFor(page, testInfo, 'LASTONE').getByRole('link', { name: 'LASTONE' }).click();
+  const heading = page.getByRole('heading', { level: 1, name: 'LASTONE' });
+  await expect(heading).toBeVisible();
+  await listenToLiveRegion(page);
+  const header = page.locator('header').filter({ has: heading });
+  const dialog = page.getByRole('dialog', { name: 'Switch off LASTONE?' });
+  const confirm = dialog.getByRole('button', { name: 'Switch off', exact: true });
+
+  // Blocked until ready: "Switch off" can't be pressed while "What happens" is checking.
+  await holdAnswers(page, (body) => body.includes('"couponId"') && !body.includes('"on"'), 2_000);
+  try {
+    await header.getByRole('button', { name: 'Switch off', exact: true }).click();
+    await expect(dialog.getByText('Checking…')).toBeVisible();
+    await expect(confirm).toHaveAttribute('aria-disabled', 'true');
+    // A press then does nothing (forced: the button is disabled to Playwright too).
+    await confirm.click({ force: true });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText(/Customers who try LASTONE will read/)).toBeVisible();
+    await expect(confirm).not.toHaveAttribute('aria-disabled', 'true');
+  } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  }
+
+  // Done: the heading takes focus (the focus table), then the strip's Undo puts it back.
+  await confirm.click();
+  await expect(dialog).toHaveCount(0);
+  await expectHeard(page, 'LASTONE is off.');
+  await expect(heading).toBeFocused();
+  await page.getByRole('button', { name: 'Undo switch-off', exact: true }).click();
+  await expectHeard(page, 'LASTONE is on again.');
+  await expect(heading).toBeFocused();
 });
 
 test('Daniel creates a coupon through the review, then deletes it', async ({ page }) => {

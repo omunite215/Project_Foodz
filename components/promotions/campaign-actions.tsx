@@ -25,11 +25,12 @@ import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { type ActionFailure, callAction } from '@/lib/action-result';
 import { campaignHref, CAMPAIGNS_PATH, COUPONS_PATH } from '@/lib/admin/promotions-url';
+import { type UndoDone, type UndoRef, undoLeft, undoShown } from '@/lib/admin/undo-state';
 import { isSitePath } from '@/lib/navigation';
 import { announce } from '@/lib/announce';
 import { useMotion } from '@/lib/motion';
 import { promotionKeys } from './queries';
-import { toLocalMs, useUndoOpen } from './server-time';
+import { undoDeadline, useUndoOpen } from './server-time';
 
 /*
  * Pause, resume, end, delete a draft, duplicate, and the 10-second Undo (F12 design 3). The
@@ -68,7 +69,24 @@ export interface QuickActionsOptions {
   focusAfterUndo?: (campaignId: string) => void;
   /** After a refused Undo from the notice, when focus has nowhere to be: the control in its place. */
   focusAfterRefusal?: (campaignId: string) => void;
+  /** After Pause or Resume, when the screen redrew under focus: the row's menu button. */
+  focusAfterAction?: (campaignId: string) => void;
+  /**
+   * After End now is confirmed: the page's h1 (the focus table, "Done"). Without it focus goes
+   * back to the control that opened the dialog, the row's menu.
+   */
+  focusAfterDone?: (campaignId: string) => void;
+  /** Once a notice with an Undo shows: keep the row it acted on clear of it (design 3.1). */
+  afterNotice?: (campaignId: string) => void;
+  /**
+   * True just before her own Resume or Undo is sent, false when it's refused: the page can tell
+   * her own "back live" from a job's (design 2.13's banner is for the job only).
+   */
+  ownLive?: (on: boolean) => void;
 }
+
+/** True when nothing holds focus: the control that had it was redrawn or taken away. */
+const focusLost = () => document.activeElement === null || document.activeElement === document.body;
 
 /**
  * The quick actions for a screen, with the End now and Delete draft dialogs it renders. Every
@@ -78,6 +96,10 @@ export function useCampaignQuickActions({
   onChanged,
   focusAfterUndo,
   focusAfterRefusal,
+  focusAfterAction,
+  focusAfterDone,
+  afterNotice,
+  ownLive,
 }: QuickActionsOptions = {}) {
   const shell = useStaffShell();
   const router = useRouter();
@@ -95,6 +117,8 @@ export function useCampaignQuickActions({
   const admin = shell.user.role === 'admin';
   // Each Undo's notice, so an answer to the Undo takes its notice away with the strip.
   const undoNotices = useRef(new Map<string, number>());
+  // A confirmed dialog closes onto `focusAfterDone`, not onto its opener (which the answer removes).
+  const confirmed = useRef(false);
 
   const refresh = async (result: CampaignActionResult | null) => {
     await onChanged?.(result);
@@ -103,6 +127,7 @@ export function useCampaignQuickActions({
 
   /** True when it was undone; a refusal is shown in its own words and the screen is read again. */
   const undo = async (campaign: CampaignRef, eventId: string): Promise<boolean> => {
+    ownLive?.(true);
     const outcome = await callAction(() => undoCampaignAction({ eventId }));
     const notice = undoNotices.current.get(eventId);
     if (notice !== undefined) {
@@ -110,9 +135,10 @@ export function useCampaignQuickActions({
       dismissBoardNotice(notice);
     }
     if (!outcome.ok) {
+      ownLive?.(false);
       showBoardNotice(refusalText(outcome.error), { variant: 'error' });
       await refresh(null);
-      if (document.activeElement === document.body) focusAfterRefusal?.(campaign.id);
+      if (focusLost()) focusAfterRefusal?.(campaign.id);
       return false;
     }
     await refresh(outcome.data);
@@ -138,7 +164,7 @@ export function useCampaignQuickActions({
         : {}),
       ...(result.undo && until
         ? {
-            until: toLocalMs(until),
+            until: undoDeadline(until),
             action: {
               label: 'Undo',
               name: `Undo ${UNDO_NAMES[step]} ${campaign.title}`,
@@ -147,7 +173,10 @@ export function useCampaignQuickActions({
           }
         : {}),
     });
-    if (result.undo && until) undoNotices.current.set(result.undo.eventId, notice);
+    if (result.undo && until) {
+      undoNotices.current.set(result.undo.eventId, notice);
+      afterNotice?.(campaign.id);
+    }
   };
 
   const run = async (
@@ -156,17 +185,23 @@ export function useCampaignQuickActions({
   ): Promise<CampaignActionResult | null> => {
     if (pending) return null;
     setPending(campaign.id);
+    if (kind === 'resume') ownLive?.(true);
     const action = kind === 'pause' ? pauseCampaignAction : resumeCampaignAction;
     const outcome = await callAction(() =>
       action({ campaignId: campaign.id, idempotencyKey: newKey() }),
     );
     setPending(null);
     if (!outcome.ok) {
+      if (kind === 'resume') ownLive?.(false);
       showBoardNotice(refusalText(outcome.error), { variant: 'error' });
       await refresh(null);
+      if (focusLost()) focusAfterAction?.(campaign.id);
       return null;
     }
+    // The Undo's deadline is fixed now, from the answer that brought it (lib/admin/undo-state).
+    if (outcome.data.undo?.until) undoDeadline(outcome.data.undo.until);
     await refresh(kind === 'pause' ? withUndo(outcome.data, 'pause') : outcome.data);
+    if (focusLost()) focusAfterAction?.(campaign.id);
     if (kind === 'pause') announceDone(campaign, outcome.data, 'pause');
     else showBoardNotice(outcome.data.noticeWords);
     return outcome.data;
@@ -206,8 +241,15 @@ export function useCampaignQuickActions({
         });
         return;
       }
+      if (outcome.data.undo?.until) undoDeadline(outcome.data.undo.until);
+      confirmed.current = true;
       setDialog(null);
-      await refresh(withUndo(outcome.data, 'end'));
+      try {
+        await refresh(withUndo(outcome.data, 'end'));
+      } finally {
+        confirmed.current = false;
+      }
+      if (focusAfterDone && focusLost()) focusAfterDone(campaign.id);
       announceDone(campaign, outcome.data, 'end');
       return;
     }
@@ -245,7 +287,13 @@ export function useCampaignQuickActions({
         setDialog(null);
         setDialogRefusal(null);
       }}
-      onCloseFocus={() => focusIfShown(dialog.opener)}
+      onCloseFocus={() => {
+        if (confirmed.current && focusAfterDone) {
+          focusAfterDone(dialog.campaign.id);
+          return true;
+        }
+        return focusIfShown(dialog.opener);
+      }}
       onSubmit={() => void submitDialog()}
     >
       {dialogRefusal ? <FormAlert variant="error">{dialogRefusal.text}</FormAlert> : null}
@@ -348,34 +396,39 @@ function useUndoGone(visible: boolean, ref: RefObject<HTMLElement | null>, gone:
 type UndoAnswer = void | boolean | Promise<void | boolean>;
 
 /**
- * An Undo's time on screen: open until the server's deadline, and spent once the server has
- * refused it, so a late press never leaves it waiting. At the deadline focus moves to what now
- * stands in its place and "The time to undo is over." is read once; after a refusal the notice
- * says why; once it's undone the screen moves focus itself.
+ * An Undo's time on screen (lib/admin/undo-state): open until the server's deadline. Once pressed
+ * it stays, `aria-disabled`, until its answer: neither the clock nor a refetch that already
+ * dropped it takes it away. Left alone, at the deadline focus moves to what now stands in its
+ * place and "The time to undo is over." is read once; after a refusal focus moves the same way
+ * and the notice says why; once it's undone the screen moves focus itself.
  */
-function useUndoState(
-  undo: { eventId: string; until: string } | null,
+function useUndoState<T extends UndoRef>(
+  undo: T | null,
   ref: RefObject<HTMLElement | null>,
   onGone: () => void,
 ) {
-  const open = useUndoOpen(undo?.until);
-  const [spent, setSpent] = useState<string | null>(null);
-  const visible = Boolean(undo && open && undo.eventId !== spent);
+  const [pressed, setPressed] = useState<T | null>(null);
+  const [done, setDone] = useState<UndoDone | null>(null);
+  const shown = pressed ?? undo;
+  const open = useUndoOpen(shown?.until);
+  const visible = undoShown({ undo: shown, open, pressed: pressed !== null, done });
   useUndoGone(visible, ref, () => {
-    if (!undo) return;
-    if (!open) {
-      onGone();
-      if (undo.eventId !== spent) announce('The time to undo is over.');
-    } else if (undo.eventId === spent) {
-      onGone();
-    }
+    const left = undoLeft({ undo: shown, open, done });
+    if (left === 'undone') return;
+    onGone();
+    if (left === 'timed-out') announce('The time to undo is over.');
   });
   const press = async (onUndo: (eventId: string) => UndoAnswer) => {
-    if (!undo) return;
-    const { eventId } = undo;
-    if ((await onUndo(eventId)) === false) setSpent(eventId);
+    if (!undo || pressed) return;
+    setPressed(undo);
+    try {
+      const answer = await onUndo(undo.eventId);
+      setDone({ eventId: undo.eventId, refused: answer === false });
+    } finally {
+      setPressed(null);
+    }
   };
-  return { visible, press };
+  return { visible, shown, waiting: pressed !== null, press };
 }
 
 /**
@@ -383,13 +436,20 @@ function useUndoState(
  * it, and both carry the button.
  */
 export function focusRowMenu(id: string) {
+  visibleRowMenu(id)?.focus();
+}
+
+function visibleRowMenu(id: string): HTMLElement | null {
   const buttons = document.querySelectorAll<HTMLElement>(`[data-row-menu="${CSS.escape(id)}"]`);
   for (const button of buttons) {
-    if (button.getClientRects().length > 0) {
-      button.focus();
-      return;
-    }
+    if (button.getClientRects().length > 0) return button;
   }
+  return null;
+}
+
+/** The table row or card on screen that holds a row's menu (and its inline Undo). */
+export function rowOfMenu(id: string): Element | null {
+  return visibleRowMenu(id)?.closest('tr, li') ?? null;
 }
 
 /** The list row's inline Undo, under its menu button (design 3.1): 44 px, named in full. */
@@ -409,11 +469,13 @@ export function RowUndoButton({
   onGone: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const { visible, press } = useUndoState(undo, ref, onGone);
-  const step = undo && 'step' in undo && undo.step ? undo.step : 'pause';
+  const { visible, shown, waiting, press } = useUndoState(undo, ref, onGone);
+  // Named "Undoing…" only when the answer takes longer than 300 ms (design 3.1).
+  const slow = useSlowPending(waiting);
+  const step = shown && 'step' in shown && shown.step ? shown.step : 'pause';
   return (
     <div ref={ref}>
-      {undo && visible ? (
+      {visible ? (
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -421,13 +483,14 @@ export function RowUndoButton({
               variant="outline"
               size="icon-touch"
               className="mt-1 bg-white"
-              aria-label={name ?? `Undo ${UNDO_NAMES[step]} ${title}`}
+              aria-label={slow ? 'Undoing…' : (name ?? `Undo ${UNDO_NAMES[step]} ${title}`)}
+              aria-disabled={waiting || undefined}
               onClick={() => void press(onUndo)}
             >
               <Undo2 className="size-5" aria-hidden />
             </Button>
           </TooltipTrigger>
-          <TooltipContent>Undo</TooltipContent>
+          <TooltipContent>{slow ? 'Undoing…' : 'Undo'}</TooltipContent>
         </Tooltip>
       ) : null}
     </div>
@@ -454,28 +517,27 @@ export function UndoStrip({
   className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [busy, setBusy] = useState(false);
+  const { visible, shown, waiting, press } = useUndoState(undo, ref, onGone);
   // "Undoing…" only when the answer takes longer than 300 ms (design 3.1).
-  const slow = useSlowPending(busy);
-  const { visible, press } = useUndoState(undo, ref, onGone);
+  const slow = useSlowPending(waiting);
   // A strip that comes with an action fades in over 150 ms; one drawn with the page is just there.
   const drawnWith = useRef(undo && visible ? undo.eventId : null);
-  const shown = undo && visible ? undo.eventId : null;
+  const showing = shown && visible ? shown.eventId : null;
   useMotion(
     (motion) => {
       const strip = ref.current?.firstElementChild;
-      if (!strip || motion.reduced || !shown || shown === drawnWith.current) return;
+      if (!strip || motion.reduced || !showing || showing === drawnWith.current) return;
       motion.fromTo(
         strip,
         { opacity: 0 },
         { opacity: 1, duration: 0.15, ease: 'power1.out', clearProps: 'opacity' },
       );
     },
-    { scope: ref, dependencies: [shown] },
+    { scope: ref, dependencies: [showing] },
   );
   return (
     <div ref={ref}>
-      {undo && visible ? (
+      {visible ? (
         <div
           className={
             className ??
@@ -491,13 +553,9 @@ export function UndoStrip({
             variant="outline"
             size="kitchen"
             className="bg-white"
-            aria-label={name}
-            aria-disabled={busy || undefined}
-            onClick={() => {
-              if (busy) return;
-              setBusy(true);
-              void press(onUndo).finally(() => setBusy(false));
-            }}
+            aria-label={slow ? undefined : name}
+            aria-disabled={waiting || undefined}
+            onClick={() => void press(onUndo)}
           >
             {slow ? 'Undoing…' : buttonLabel}
           </Button>

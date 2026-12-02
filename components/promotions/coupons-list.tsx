@@ -25,6 +25,7 @@ import type {
 } from '@/server/modules/coupons/schema';
 import { COUPON_TABS } from '@/server/modules/coupons/schema';
 import { AdminPage } from '@/components/admin/admin-page';
+import { keepClearOfNotices } from '@/components/admin/board-notices';
 import {
   ActiveChips,
   AddressLink,
@@ -77,7 +78,7 @@ import { channels } from '@/lib/realtime/channels';
 import { useChannelEvent } from '@/lib/realtime/client';
 import { markSessionEnded, useSessionEnded } from '@/lib/session-ended';
 import { cn } from '@/lib/utils';
-import { focusRowMenu, RowUndoButton, UndoStrip } from './campaign-actions';
+import { focusRowMenu, RowUndoButton, rowOfMenu, UndoStrip } from './campaign-actions';
 import { DISABLED_ITEM } from './campaign-row-menu';
 import { CouponStatus, CreditStatus, FirstOrderOnlyChip } from './chips';
 import { type CouponRef, useCouponActions } from './coupon-actions';
@@ -822,6 +823,7 @@ export function CouponsList({
     },
     focusAfterUndo: (id) => requestAnimationFrame(() => focusRowMenu(id)),
     focusAfterRefusal: (id) => requestAnimationFrame(() => focusRowMenu(id)),
+    afterNotice: (id) => keepClearOfNotices(rowOfMenu(id)),
   });
 
   useChannelEvent(ended ? null : channels.coupons, 'coupons.changed', ({ id }) => {
