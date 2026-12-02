@@ -22,6 +22,11 @@ import { CampaignStatusChip } from './chips';
  */
 
 const DAY_MS = 86_400_000;
+/** A bar's drawn minimum (`min-w-1.5`) and its label's inset (`px-2`), in px. */
+const MIN_BAR_PX = 6;
+const LABEL_INSET_PX = 8;
+/** A bar or the Now line over a label's first letters moves the label along, past it. */
+const CLEAR_PX = 32;
 
 /**
  * The store date the timeline starts on. The server draws from 14 hours before that date's UTC
@@ -93,12 +98,53 @@ function Graph({ timeline, zone }: { timeline: Timeline; zone: string }) {
     return at(midnight.ok ? midnight.at.toISOString() : `${date}T05:00:00Z`);
   };
   const nowIn = Date.parse(timeline.serverNow) >= from && Date.parse(timeline.serverNow) <= to;
+  const px = (percent: number) => (percent / 100) * width;
+  const drawnRight = (item: TimelineBar) => {
+    const left = px(at(item.startsAt));
+    return left + Math.max(MIN_BAR_PX, px(Math.max(0.4, at(item.endsAt) - at(item.startsAt))));
+  };
 
-  const bar = (item: TimelineBar, index: number, layered: boolean) => {
+  /**
+   * Where a bar's label can start, in px from the bar's left: after any bar drawn over its start
+   * (a 3-hour flash over a month-long offer), then after the Now line when it would cross the
+   * label's first letters (design 1.9).
+   */
+  const labelOffset = (item: TimelineBar, above: readonly TimelineBar[]) => {
+    const left = px(at(item.startsAt));
+    const right = drawnRight(item);
+    const now = nowIn ? px(at(timeline.serverNow)) : null;
+    let start = left;
+    // Each step moves the start right, past one bar or the 2 px line, so this ends.
+    for (let moved = true; moved;) {
+      moved = false;
+      for (const other of above) {
+        const otherRight = drawnRight(other);
+        const otherLeft = px(at(other.startsAt));
+        if (otherLeft < start + CLEAR_PX && otherRight > start && otherRight < right) {
+          start = otherRight;
+          moved = true;
+        }
+      }
+      if (now !== null && now + 2 > start && now < start + CLEAR_PX && now < right) {
+        start = now + 2;
+        moved = true;
+      }
+    }
+    return { offset: start - left, room: right - start };
+  };
+
+  const bar = (
+    item: TimelineBar,
+    index: number,
+    track: readonly TimelineBar[],
+    layered: boolean,
+  ) => {
     const left = at(item.startsAt);
     const right = at(item.endsAt);
     const percent = Math.max(0.4, right - left);
-    const wide = (percent / 100) * width >= 96;
+    // Bars earlier in a shared track are drawn above this one.
+    const label = labelOffset(item, layered ? track.slice(0, index) : []);
+    const wide = label.room >= 96;
     return (
       <Tooltip key={item.id}>
         <TooltipTrigger asChild>
@@ -111,6 +157,7 @@ function Graph({ timeline, zone }: { timeline: Timeline; zone: string }) {
               left: `${left}%`,
               width: `${percent}%`,
               zIndex: layered ? 20 - index : undefined,
+              ...(label.offset > 0 ? { paddingLeft: label.offset + LABEL_INSET_PX } : {}),
             }}
             className={cn(
               'absolute top-1 flex h-8 min-w-1.5 cursor-pointer items-center truncate rounded-md px-2 text-body-5 font-medium text-neutral-1',
@@ -143,7 +190,7 @@ function Graph({ timeline, zone }: { timeline: Timeline; zone: string }) {
           ) : (
             tracks.map((track) => (
               <div key={track.map((one) => one.id).join('-')} className="relative h-10">
-                {track.map((one, index) => bar(one, index, !home))}
+                {track.map((one, index) => bar(one, index, track, !home))}
               </div>
             ))
           )}

@@ -49,8 +49,27 @@ test('Taylor lands on campaigns and reads what the site shows now', async ({ pag
   await expectAccessibleBothThemes(page);
 });
 
-test('the timeline lists each placement with exact times', async ({ page }) => {
+test('the timeline lists each placement with exact times', async ({ page }, testInfo) => {
   await signInStaff(page, STAFF.editor, '/admin/campaigns?view=timeline');
+  // In the graph (from lg) no bar drawn above it and no Now line covers a label's start (1.9).
+  if (!isPhone(testInfo)) {
+    const graph = page.locator('div[aria-hidden]').filter({ hasText: 'Now' }).last();
+    await expect(graph.locator('span.truncate').first()).toBeVisible();
+    const covered = await graph.locator('span.truncate').evaluateAll((labels) => {
+      const now = [...document.querySelectorAll('span')]
+        .find((one) => one.textContent === 'Now')
+        ?.parentElement?.getBoundingClientRect();
+      return labels.flatMap((label) => {
+        const box = label.getBoundingClientRect();
+        if (box.width === 0) return [];
+        const hit = document.elementFromPoint(box.left + 2, box.top + box.height / 2);
+        const underBar = !hit || !label.parentElement?.contains(hit);
+        const underNow = now ? now.right > box.left - 1 && now.left < box.left + 10 : false;
+        return underBar || underNow ? [label.textContent] : [];
+      });
+    });
+    expect(covered).toEqual([]);
+  }
   await expect(page.getByRole('link', { name: 'Timeline' })).toHaveAttribute(
     'aria-current',
     'page',
