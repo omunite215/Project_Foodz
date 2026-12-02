@@ -40,12 +40,12 @@ npx cdk bootstrap aws://<account>/<region>
 The stack generates the random ones (auth secret, database role passwords, cache token, the
 CloudFront-to-ALB header). Create these yourself before the first deploy:
 
-| Secret name      | JSON keys                                                                                                                                 |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `foodz/app`      | `SMTP_URL`, `FIELD_ENCRYPTION_KEY` (32 bytes, base64), `TURNSTILE_SECRET_KEY`, `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, `DEMO_PASSWORD` |
-| `foodz/stripe`   | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (only with `stripe=true`)                                                                    |
-| `foodz/realtime` | `PUSHER_SECRET` (only with `realtime=pusher`)                                                                                             |
-| `foodz/inngest`  | `INNGEST_EVENT_KEY`, `INNGEST_SIGNING_KEY` (only with `jobs=inngest-cloud`)                                                               |
+| Secret name      | JSON keys                                                                                                                                                                         |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `foodz/app`      | `SMTP_URL`, `FIELD_ENCRYPTION_KEY`, `ID_NUMBER_HASH_KEY` (two different 32-byte keys, base64), `TURNSTILE_SECRET_KEY`, `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, `DEMO_PASSWORD` |
+| `foodz/stripe`   | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (only with `stripe=true`)                                                                                                            |
+| `foodz/realtime` | `PUSHER_SECRET` (only with `realtime=pusher`)                                                                                                                                     |
+| `foodz/inngest`  | `INNGEST_EVENT_KEY`, `INNGEST_SIGNING_KEY` (only with `jobs=inngest-cloud`)                                                                                                       |
 
 `SMTP_URL` looks like `smtps://<user>:<password>@email-smtp.<region>.amazonaws.com:465`, with the
 user and password URL-encoded. Create them with `aws secretsmanager create-secret --name foodz/app
