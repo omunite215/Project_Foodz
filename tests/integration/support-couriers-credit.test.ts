@@ -10,6 +10,7 @@ import { asBrowser, nextHeaders } from './support/browser';
 import { cartA, customer, dishIds, openAllDay, press, restoreHours } from './support/checkout';
 import { approvedPartner, quietDispatch, type TestPartner } from './support/dispatch';
 import { type StaffMember, staffMember } from './support/staff';
+import { fixtureOrderNumber } from './support/order-number';
 
 /*
  * F10's couriers' reports, store credit spent and left over, the no-reply clock, account deletion
@@ -68,7 +69,6 @@ let daniel: StaffMember;
 let luis: TestPartner;
 let grace: TestPartner;
 let dishes: { id: string; priceCents: number }[];
-let counter = 0;
 
 async function order(
   userId: string,
@@ -76,11 +76,10 @@ async function order(
   status: 'DELIVERED' | 'PICKED_UP' = 'DELIVERED',
   paymentMethod: 'CASH' | 'CARD' = 'CASH',
 ) {
-  counter += 1;
   const deliveredAt = status === 'DELIVERED' ? new Date(Date.now() - 30 * 60_000) : null;
   const created = await migrator.order.create({
     data: {
-      number: String(6_000_000 + Math.floor(Math.random() * 900_000) + counter),
+      number: await fixtureOrderNumber(migrator, 6_000_000),
       userId,
       status,
       paymentMethod,
@@ -440,10 +439,9 @@ describe('store credit spent and left over (M6, S5)', () => {
       },
     });
     await migrator.coupon.update({ where: { id: used.id }, data: { usedCount: 1 } });
-    counter += 1;
     const unpaid = await migrator.order.create({
       data: {
-        number: String(7_000_000 + Math.floor(Math.random() * 900_000) + counter),
+        number: await fixtureOrderNumber(migrator, 7_000_000),
         userId: priya.userId,
         status: 'PENDING_PAYMENT',
         paymentMethod: 'CARD',

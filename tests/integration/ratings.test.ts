@@ -14,6 +14,7 @@ import {
   type TestPartner,
 } from './support/dispatch';
 import { type StaffMember, staffMember } from './support/staff';
+import { fixtureOrderNumber } from './support/order-number';
 
 /*
  * F9's ratings against the real database (contract §6, §7): who may rate what and when, saving
@@ -75,7 +76,6 @@ const partnerFigures = (id: string) =>
     select: { ratingAvg: true, ratingCount: true },
   });
 
-let counter = 0;
 /** A delivered order for `userId` with the given dishes; with a courier unless `courier: null`. */
 async function deliveredOrder(
   userId: string,
@@ -86,14 +86,13 @@ async function deliveredOrder(
     demo?: boolean;
   } = {},
 ) {
-  counter += 1;
   const deliveredAt = new Date(Date.now() - (options.deliveredAgoMinutes ?? 5) * 60_000);
   const picked = (options.dishIds ?? [dishes[0]!.id, dishes[1]!.id]).map((id) =>
     dishes.find((dish) => dish.id === id)!,
   );
   const order = await migrator.order.create({
     data: {
-      number: String(8_000_000 + Math.floor(Math.random() * 900_000) + counter),
+      number: await fixtureOrderNumber(migrator, 8_000_000),
       userId,
       status: 'DELIVERED',
       paymentMethod: 'CARD',

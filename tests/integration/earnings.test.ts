@@ -13,6 +13,7 @@ import {
 } from './support/dispatch';
 import { clearBulkEarnings, seedBulkEarnings } from './support/earnings';
 import { signedInAgo, type StaffMember, staffMember } from './support/staff';
+import { fixtureOrderNumber } from './support/order-number';
 
 /*
  * F9's earnings services against the real database (contract §2–§5): the partner's figures and
@@ -382,7 +383,7 @@ describe('adjustments and payouts (A61, A62)', () => {
     });
     const other = await migrator.order.update({
       where: { id: (await readyOrder(migrator, priya.userId)).id },
-      data: { number: String(9_000_000 + Math.floor(Math.random() * 999_999)) },
+      data: { number: await fixtureOrderNumber(migrator, 9_000_000) },
       select: { number: true },
     });
     expect(
