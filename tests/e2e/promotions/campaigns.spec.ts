@@ -323,6 +323,11 @@ test('the demo admin sees every change drawn disabled, and read-only fields alik
     await field.hover();
     expect(await field.evaluate(fieldLook)).toBe(title);
   }
+  // The schedule's locked values too, though their fieldset is disabled (design 0, "Locked
+  // fields": read-only, not disabled-grey).
+  for (const name of ['End date (Boston time)', 'End time (Boston time)']) {
+    expect(await page.getByLabel(name, { exact: true }).evaluate(fieldLook)).toBe(title);
+  }
 
   await open(page, '/admin/coupons?q=KBBQ5');
   await itemFor(page, testInfo, 'KBBQ5').getByRole('link', { name: 'KBBQ5' }).click();
