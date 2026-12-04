@@ -5,6 +5,7 @@ import type { Route } from 'next';
 import Link from 'next/link';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { FormAlert } from '@/components/forms/form-alert';
+import { useSlowPending } from '@/components/forms/submit-button';
 import { Button } from '@/components/ui/button';
 import { scrollToClear } from '@/lib/admin/notice-clearance';
 import { announce } from '@/lib/announce';
@@ -24,8 +25,15 @@ export interface BoardNotice {
   /** F11 3.2.4: "Mila Novak is banned." with "Undo". */
   action?: {
     label: string;
-    onSelect: () => void;
+    onSelect: () => void | Promise<unknown>;
     /** "Undo pausing Korean BBQ weekend" */ name?: string;
+    /**
+     * F12 3.1: the notice waits for the answer `onSelect` returns. Until then it stays, its action
+     * `aria-disabled` and named this after 300 ms ("Undoing…"), and neither its deadline nor its
+     * timer takes it away; the caller moves focus on before it goes. Without it the notice goes
+     * at the press.
+     */
+    pendingLabel?: string;
   };
   /** F12 3.2: "Switch it off in Coupons", after the text. */
   link?: { href: Route; words: string };
@@ -118,6 +126,25 @@ export function dismissBoardNotice(id: number): void {
   emit();
 }
 
+/** Whether focus is inside the notice `id` (its action, its link or its Dismiss). */
+export function noticeHasFocus(id: number): boolean {
+  const active = document.activeElement;
+  return active instanceof Element && active.closest(`[data-notice-id="${id}"]`) !== null;
+}
+
+/**
+ * Takes the notice `id` away in the next frame: a list moves focus on in a frame of its own, so
+ * a notice whose action held focus goes after it and focus never falls to the page.
+ */
+export function dismissAfterFocus(id: number): Promise<void> {
+  return new Promise((done) => {
+    requestAnimationFrame(() => {
+      dismissBoardNotice(id);
+      done();
+    });
+  });
+}
+
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => {
@@ -131,6 +158,9 @@ function Notice({ notice }: { notice: BoardNotice }) {
   const barRef = useRef<HTMLDivElement>(null);
   const [held, setHeld] = useState(false);
   const [expired, setExpired] = useState(false);
+  // Its action was pressed and waits for its answer (`pendingLabel`): the notice stays.
+  const [waiting, setWaiting] = useState(false);
+  const slow = useSlowPending(waiting);
 
   // The Undo goes at its deadline whatever happens (the server refuses after it).
   useEffect(() => {
@@ -162,12 +192,12 @@ function Notice({ notice }: { notice: BoardNotice }) {
   }, []);
 
   useEffect(() => {
-    if (held) return undefined;
+    if (held || waiting) return undefined;
     // With an Undo it stays until the deadline; otherwise 8 s.
     const wait = notice.until && !expired ? Math.max(0, notice.until - Date.now()) : NOTICE_MS;
     const timer = setTimeout(() => dismissBoardNotice(notice.id), expired ? 0 : wait);
     return () => clearTimeout(timer);
-  }, [held, expired, notice.id, notice.until]);
+  }, [held, waiting, expired, notice.id, notice.until]);
 
   useMotion(
     (motion) => {
@@ -194,10 +224,11 @@ function Notice({ notice }: { notice: BoardNotice }) {
     },
     { scope: ref },
   );
-  const action = notice.action && !(notice.until && expired) ? notice.action : null;
+  // A pressed action that waits for its answer stays past the deadline (design 3.1).
+  const action = notice.action && (waiting || !(notice.until && expired)) ? notice.action : null;
 
   return (
-    <div ref={ref} className="relative">
+    <div ref={ref} className="relative" data-notice-id={notice.id}>
       <FormAlert
         variant={notice.variant}
         className="pr-14 shadow-raised"
@@ -208,13 +239,24 @@ function Notice({ notice }: { notice: BoardNotice }) {
               variant="outline"
               size="touch"
               className="bg-white"
-              aria-label={action.name}
+              aria-label={slow ? undefined : action.name}
+              aria-disabled={waiting || undefined}
               onClick={() => {
-                dismissBoardNotice(notice.id);
-                action.onSelect();
+                if (waiting) return;
+                if (!action.pendingLabel) {
+                  dismissBoardNotice(notice.id);
+                  void action.onSelect();
+                  return;
+                }
+                // It stays, named "Undoing…" after 300 ms, until the answer; the caller has
+                // moved focus on by the time it goes.
+                setWaiting(true);
+                void Promise.resolve(action.onSelect()).finally(() =>
+                  dismissBoardNotice(notice.id),
+                );
               }}
             >
-              {action.label}
+              {slow && action.pendingLabel ? action.pendingLabel : action.label}
             </Button>
           ) : undefined
         }

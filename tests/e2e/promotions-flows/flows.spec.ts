@@ -189,6 +189,84 @@ test('Taylor ends First 100 orders from its page: focus on its heading, then she
   await expect(heading).toBeFocused();
 });
 
+/** Records, frame by frame, whether focus sat on the page itself (nothing focused). */
+async function recordFocusOnBody(page: Page) {
+  await page.evaluate(() => {
+    const record = { frames: 0, onBody: 0, on: true };
+    Object.assign(window, { foodzFocusRecord: record });
+    const tick = () => {
+      if (!record.on) return;
+      record.frames += 1;
+      if (document.activeElement === null || document.activeElement === document.body) {
+        record.onBody += 1;
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+}
+
+const stopFocusRecord = (page: Page) =>
+  page.evaluate(() => {
+    const record = (
+      window as { foodzFocusRecord?: { frames: number; onBody: number; on: boolean } }
+    ).foodzFocusRecord;
+    if (!record) return { frames: 0, onBody: 0 };
+    record.on = false;
+    return { frames: record.frames, onBody: record.onBody };
+  });
+
+test('Taylor’s Undo from the notice waits there for its answer, then focus goes to the heading', async ({
+  page,
+}, testInfo) => {
+  await signInStaff(page, STAFF.editor, '/admin/campaigns?q=Korean');
+  await itemFor(page, testInfo, 'Korean BBQ weekend')
+    .getByRole('link', { name: 'Korean BBQ weekend', exact: true })
+    .click();
+  const heading = page.getByRole('heading', { level: 1, name: 'Korean BBQ weekend' });
+  await expect(heading).toBeVisible();
+  await listenToLiveRegion(page);
+  const header = page.locator('header').filter({ has: heading });
+  const pause = header.getByRole('button', { name: 'Pause', exact: true });
+  const resume = header.getByRole('button', { name: 'Resume', exact: true });
+  const notices = page.locator('[data-board-notices]');
+  const undo = notices.getByRole('button', {
+    name: /^(Undo pausing Korean BBQ weekend|Undoing…)$/,
+  });
+
+  await pause.click();
+  try {
+    await expectHeard(page, 'Korean BBQ weekend is paused.');
+    await expect(resume).toBeFocused();
+
+    // The server takes the Undo at once; its answer reaches the page 1.5 s later. Meanwhile the
+    // notice stays, its Undo aria-disabled, named "Undoing…" after 300 ms and holding focus
+    // (design 3.1: "Pressing either").
+    await holdAnswers(page, (body) => body.includes('"eventId"'), 1_500);
+    await undo.focus();
+    await recordFocusOnBody(page);
+    await undo.press('Enter');
+    await expect(undo).toHaveAttribute('aria-disabled', 'true');
+    const undoing = notices.getByRole('button', { name: 'Undoing…' });
+    await expect(undoing).toBeFocused();
+    await expectHeard(page, 'Korean BBQ weekend is live again.');
+    await expect(header.getByText('Live', { exact: true })).toBeVisible();
+    // Undone: focus on the page's heading, with no frame left on the page itself.
+    await expect(heading).toBeFocused();
+    await expect(undo).toHaveCount(0);
+    const record = await stopFocusRecord(page);
+    expect(record.frames).toBeGreaterThan(0);
+    expect(record.onBody).toBe(0);
+    expect(await heardSoFar(page)).not.toContain('The time to undo is over.');
+  } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    if (await resume.isVisible()) {
+      await resume.click();
+      await expect(pause).toBeVisible();
+    }
+  }
+});
+
 test('Taylor pauses Korean BBQ weekend from its page, and an Undo too late gives Resume back', async ({
   page,
 }, testInfo) => {

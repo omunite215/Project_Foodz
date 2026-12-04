@@ -10,7 +10,12 @@ import {
   undoCouponSwitchAction,
 } from '@/server/modules/coupons/actions';
 import type { CouponSwitchResult } from '@/server/modules/coupons/schema';
-import { dismissBoardNotice, showBoardNotice } from '@/components/admin/board-notices';
+import {
+  dismissAfterFocus,
+  dismissBoardNotice,
+  noticeHasFocus,
+  showBoardNotice,
+} from '@/components/admin/board-notices';
 import { ActionDialog, focusIfShown } from '@/components/board/dialogs/action-dialog';
 import { OutcomeBox } from '@/components/board/dialogs/dialog-fields';
 import { type StepUpMethod, StepUpField } from '@/components/board/dialogs/step-up-field';
@@ -162,24 +167,38 @@ export function useCouponActions({
     await queryClient.invalidateQueries({ queryKey: promotionKeys.coupons });
   };
 
-  /** True when it was undone; a refusal is shown in its own words and the screen is read again. */
-  const undo = async (coupon: { id: string; code: string }, eventId: string): Promise<boolean> => {
+  // An Undo pressed in two places (the row, then its notice) is sent once; both wait for it.
+  const undoing = useRef(new Map<string, Promise<boolean>>());
+
+  const undoOnce = async (coupon: { id: string; code: string }, eventId: string) => {
     const outcome = await callAction(() => undoCouponSwitchAction({ eventId }));
     const notice = undoNotices.current.get(eventId);
-    if (notice !== undefined) {
-      undoNotices.current.delete(eventId);
-      dismissBoardNotice(notice);
-    }
+    undoNotices.current.delete(eventId);
+    // A notice holding focus (its own Undo was pressed) stays until focus has moved on (design
+    // 3.1); any other goes with the answer.
+    const held = notice !== undefined && noticeHasFocus(notice);
+    if (notice !== undefined && !held) dismissBoardNotice(notice);
     if (!outcome.ok) {
       showBoardNotice(refusalText(outcome.error), { variant: 'error' });
       await refresh(null);
-      if (focusLost()) focusAfterRefusal?.(coupon.id);
+      if (held || focusLost()) focusAfterRefusal?.(coupon.id);
+      if (held) await dismissAfterFocus(notice);
       return false;
     }
     await refresh(outcome.data);
     focusAfterUndo?.(coupon.id);
+    if (held) await dismissAfterFocus(notice);
     showBoardNotice(outcome.data.noticeWords);
     return true;
+  };
+
+  /** True when it was undone; a refusal is shown in its own words and the screen is read again. */
+  const undo = (coupon: { id: string; code: string }, eventId: string): Promise<boolean> => {
+    const running = undoing.current.get(eventId);
+    if (running) return running;
+    const answer = undoOnce(coupon, eventId).finally(() => undoing.current.delete(eventId));
+    undoing.current.set(eventId, answer);
+    return answer;
   };
 
   const close = () => {
@@ -250,7 +269,9 @@ export function useCouponActions({
             action: {
               label: 'Undo',
               name: `Undo switching off ${coupon.code}`,
-              onSelect: () => void undo(coupon, result.undo?.eventId ?? ''),
+              // Pressed, the notice stays with "Undoing…" until the answer (design 3.1).
+              pendingLabel: 'Undoing…',
+              onSelect: () => undo(coupon, result.undo?.eventId ?? ''),
             },
           }
         : {},

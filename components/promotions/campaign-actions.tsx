@@ -15,7 +15,12 @@ import {
   undoCampaignAction,
 } from '@/server/modules/campaigns/actions';
 import type { CampaignActionResult, CampaignUndo } from '@/server/modules/campaigns/schema';
-import { dismissBoardNotice, showBoardNotice } from '@/components/admin/board-notices';
+import {
+  dismissAfterFocus,
+  dismissBoardNotice,
+  noticeHasFocus,
+  showBoardNotice,
+} from '@/components/admin/board-notices';
 import { useStaffShell } from '@/components/admin/staff-shell-context';
 import { ActionDialog, focusIfShown } from '@/components/board/dialogs/action-dialog';
 import { OutcomeBox } from '@/components/board/dialogs/dialog-fields';
@@ -125,26 +130,40 @@ export function useCampaignQuickActions({
     await queryClient.invalidateQueries({ queryKey: promotionKeys.campaigns });
   };
 
-  /** True when it was undone; a refusal is shown in its own words and the screen is read again. */
-  const undo = async (campaign: CampaignRef, eventId: string): Promise<boolean> => {
+  // An Undo pressed in two places (the strip, then its notice) is sent once; both wait for it.
+  const undoing = useRef(new Map<string, Promise<boolean>>());
+
+  const undoOnce = async (campaign: CampaignRef, eventId: string): Promise<boolean> => {
     ownLive?.(true);
     const outcome = await callAction(() => undoCampaignAction({ eventId }));
     const notice = undoNotices.current.get(eventId);
-    if (notice !== undefined) {
-      undoNotices.current.delete(eventId);
-      dismissBoardNotice(notice);
-    }
+    undoNotices.current.delete(eventId);
+    // A notice holding focus (its own Undo was pressed) stays until focus has moved on (design
+    // 3.1); any other goes with the answer.
+    const held = notice !== undefined && noticeHasFocus(notice);
+    if (notice !== undefined && !held) dismissBoardNotice(notice);
     if (!outcome.ok) {
       ownLive?.(false);
       showBoardNotice(refusalText(outcome.error), { variant: 'error' });
       await refresh(null);
-      if (focusLost()) focusAfterRefusal?.(campaign.id);
+      if (held || focusLost()) focusAfterRefusal?.(campaign.id);
+      if (held) await dismissAfterFocus(notice);
       return false;
     }
     await refresh(outcome.data);
     focusAfterUndo?.(campaign.id);
+    if (held) await dismissAfterFocus(notice);
     showBoardNotice(outcome.data.noticeWords);
     return true;
+  };
+
+  /** True when it was undone; a refusal is shown in its own words and the screen is read again. */
+  const undo = (campaign: CampaignRef, eventId: string): Promise<boolean> => {
+    const running = undoing.current.get(eventId);
+    if (running) return running;
+    const answer = undoOnce(campaign, eventId).finally(() => undoing.current.delete(eventId));
+    undoing.current.set(eventId, answer);
+    return answer;
   };
 
   const announceDone = (
@@ -168,7 +187,9 @@ export function useCampaignQuickActions({
             action: {
               label: 'Undo',
               name: `Undo ${UNDO_NAMES[step]} ${campaign.title}`,
-              onSelect: () => void undo(campaign, result.undo?.eventId ?? ''),
+              // Pressed, the notice stays with "Undoing…" until the answer (design 3.1).
+              pendingLabel: 'Undoing…',
+              onSelect: () => undo(campaign, result.undo?.eventId ?? ''),
             },
           }
         : {}),
