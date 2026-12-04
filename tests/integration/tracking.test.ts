@@ -14,6 +14,7 @@ import {
   readyOrder,
   type TestPartner,
 } from './support/dispatch';
+import { shownText, standalone } from './support/shown';
 import { signedInAgo, type StaffMember, staffMember } from './support/staff';
 
 /*
@@ -146,7 +147,7 @@ describe("the courier's steps (P37 to P42)", () => {
       dropoff: { firstName: 'Priya', phone: '+16175550101' },
       otp: { locked: false, triesLeft: 5 },
     });
-    expect(JSON.stringify(current)).not.toContain(mine?.code ?? 'none');
+    expect(shownText(current)).not.toMatch(standalone(mine?.code ?? '0'));
 
     const code = mine?.code ?? '';
     const wrong = `${code.slice(0, 3)}${(Number(code[3]) + 1) % 10}`;

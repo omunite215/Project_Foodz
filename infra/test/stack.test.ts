@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../lib/app';
@@ -7,6 +9,46 @@ const synth = (context: Record<string, unknown> = {}) => {
   const app = buildApp({ pusherKey: 'k', turnstileSiteKey: 't', ...context });
   app.synth();
   return Template.fromStack(app.node.findChild('Foodz') as FoodzStack);
+};
+
+// The settings server/env.ts refuses to start without: declared with no .optional(), no
+// .default(), and not the boolean helper (which defaults to false).
+const requiredAppSettings = () => {
+  const source = readFileSync(
+    fileURLToPath(new URL('../../server/env.ts', import.meta.url)),
+    'utf8',
+  );
+  const schema = source.slice(
+    source.indexOf('server: {'),
+    source.indexOf('experimental__runtimeEnv'),
+  );
+  const required: string[] = [];
+  for (const declaration of schema.split(/\n(?=\s{4}[A-Z][A-Z0-9_]*: )/)) {
+    const match = /^\s{4}([A-Z][A-Z0-9_]*): ([\s\S]*)$/.exec(declaration);
+    if (!match) continue;
+    const [, name, rest] = match as unknown as [string, string, string];
+    const code = rest
+      .split('\n')
+      .filter((line) => !line.trim().startsWith('//'))
+      .join('\n');
+    if (/^bool\b/.test(code) || code.includes('.optional()') || code.includes('.default('))
+      continue;
+    required.push(name);
+  }
+  return required;
+};
+
+const webSettingNames = (stack: Template) => {
+  const tasks = Object.values(stack.findResources('AWS::ECS::TaskDefinition'));
+  const web = tasks.find((t) => JSON.stringify(t).includes('/api/health'));
+  const container = web?.Properties.ContainerDefinitions[0] as {
+    Environment?: { Name: string }[];
+    Secrets?: { Name: string }[];
+  };
+  return new Set([
+    ...(container.Environment ?? []).map((e) => e.Name),
+    ...(container.Secrets ?? []).map((s) => s.Name),
+  ]);
 };
 
 describe('Foodz stack', () => {
@@ -61,6 +103,19 @@ describe('Foodz stack', () => {
     expect(web).not.toContain('S3_ENDPOINT');
     expect(web).toContain('"Name":"TRUSTED_PROXY_HOPS","Value":"2"');
     expect(web).toContain('"Name":"FOODZ_DEPLOYMENT","Value":"production"');
+  });
+
+  it('gives the web task every setting the app needs to start', () => {
+    const required = requiredAppSettings();
+    // The reader above found the schema: these are always required.
+    expect(required).toEqual(
+      expect.arrayContaining(['DATABASE_URL', 'FIELD_ENCRYPTION_KEY', 'NEXT_PUBLIC_SITE_URL']),
+    );
+    const hosted = synth({ realtime: 'pusher', pusherAppId: '1', jobs: 'inngest-cloud' });
+    for (const stack of [template, hosted]) {
+      const given = webSettingNames(stack);
+      expect(required.filter((name) => !given.has(name))).toEqual([]);
+    }
   });
 
   it('checks /api/health on the target group', () => {

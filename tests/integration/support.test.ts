@@ -12,6 +12,7 @@ import { asBrowser, nextHeaders } from './support/browser';
 import { openAllDay, restoreHours } from './support/checkout';
 import { approvedPartner, quietDispatch, type TestPartner } from './support/dispatch';
 import { signedInAgo, type StaffMember, staffMember } from './support/staff';
+import { fixtureOrderNumber } from './support/order-number';
 
 /*
  * F10 against the real database (contract §1–§7): who reads what, filing once, the window, the
@@ -107,7 +108,7 @@ async function deliveredOrder(
   }
   const order = await migrator.order.create({
     data: {
-      number: String(7_000_000 + Math.floor(Math.random() * 900_000) + counter),
+      number: await fixtureOrderNumber(migrator, 7_000_000),
       userId,
       status,
       paymentMethod: options.card ? 'CARD' : 'CASH',
