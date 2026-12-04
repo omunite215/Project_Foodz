@@ -15,11 +15,22 @@ const EPOCH_KEY = 'catalog:epoch';
  * snapshot as part of its key. Next's own tag expiry is per instance; the epoch is bumped from any
  * process (a job, a webhook, another instance), so the very next page load anywhere reads fresh.
  * With Redis down the key reads 'none' and the snapshot's 60-second life bounds staleness.
+ *
+ * A missing key (a flush, or a restart without persistence) starts again from the time in
+ * milliseconds, never from 0: snapshots cached under the earlier epochs are still on disk, and a
+ * repeated epoch would serve one of them as if it were fresh.
  */
+async function startEpochIfMissing() {
+  await redis.set(EPOCH_KEY, String(Date.now()), 'NX');
+}
+
 export async function catalogEpoch(): Promise<string> {
   try {
     await waitUntilReady(redis, 300);
-    return (await redis.get(EPOCH_KEY)) ?? '0';
+    const epoch = await redis.get(EPOCH_KEY);
+    if (epoch !== null) return epoch;
+    await startEpochIfMissing();
+    return (await redis.get(EPOCH_KEY)) ?? 'none';
   } catch (error) {
     logger.warn({ err: error }, 'catalog epoch unavailable');
     return 'none';
@@ -29,6 +40,7 @@ export async function catalogEpoch(): Promise<string> {
 async function bumpCatalogEpoch() {
   try {
     await waitUntilReady(redis, 500);
+    await startEpochIfMissing();
     await redis.incr(EPOCH_KEY);
   } catch (error) {
     logger.warn({ err: error, alert: 'catalog-epoch' }, 'could not bump the catalog epoch');
