@@ -26,6 +26,13 @@ const deadlines = createUndoDeadlines(toLocalMs);
 /** An Undo's server deadline as this device's milliseconds, the same for every reader. */
 export const undoDeadline = (until: string) => deadlines.localMs(until);
 
+/**
+ * Fixes an Undo's deadline from the action's answer: its time left (`until − at`, both the
+ * database's clock) counted from `sentAt`, when this device sent the action (lib/admin/undo-state).
+ */
+export const undoDeadlineFrom = (undo: { until: string; at?: string | null }, sentAt: number) =>
+  deadlines.fromAnswer(undo, sentAt);
+
 /** Whether an Undo's server deadline is still ahead. */
 export const undoOpen = (until: string | null | undefined) => deadlines.open(until, Date.now());
 

@@ -38,6 +38,7 @@ vi.mock('@/server/security/turnstile', async (importOriginal) => ({
 
 const actions = await import('@/server/modules/coupons/actions');
 const campaignActions = await import('@/server/modules/campaigns/actions');
+const { promotionsTimings } = await import('@/server/modules/promotions/timings');
 
 let migrator: PrismaClient;
 let daniel: StaffMember;
@@ -293,6 +294,28 @@ describe('switch, undo and delete (§11.3, §11.4)', () => {
       'coupons.changed',
       expect.objectContaining({ id: made.id, kind: 'switched' }),
     );
+  });
+
+  it('answers a switch-off’s undo with the database’s clock read with its deadline', async () => {
+    const made = (await create(daniel, { cuisines: [] })).data!.coupon;
+    switchBrowser(daniel.browser);
+    const off = await actions.switchCouponAction({
+      couponId: made.id,
+      expectedVersion: made.version,
+      idempotencyKey: uuid(),
+      on: false,
+    });
+    const [read] = await migrator.$queryRaw<{ now: Date }[]>`SELECT now() AS now`;
+    const now = read!.now;
+    const undo = off.data!.undo!;
+    // The time left is the whole window, from one clock: until − at (design 3.1).
+    expect(Date.parse(undo.until) - Date.parse(undo.at)).toBe(
+      promotionsTimings().undoSeconds * 1_000,
+    );
+    expect(Date.parse(undo.at)).toBeLessThanOrEqual(now.getTime());
+    expect(now.getTime() - Date.parse(undo.at)).toBeLessThan(3_000);
+    switchBrowser(daniel.browser);
+    await actions.undoCouponSwitchAction({ eventId: undo.eventId });
   });
 
   it('refuses switching on after the end', async () => {

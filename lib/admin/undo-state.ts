@@ -19,10 +19,7 @@ const KEPT = 100;
  */
 export function createUndoDeadlines(toLocalMs: (iso: string) => number) {
   const fixed = new Map<string, number>();
-  const localMs = (until: string): number => {
-    const known = fixed.get(until);
-    if (known !== undefined) return known;
-    const at = toLocalMs(until);
+  const keep = (until: string, at: number): number => {
     fixed.set(until, at);
     if (fixed.size > KEPT) {
       const oldest = fixed.keys().next().value;
@@ -30,8 +27,23 @@ export function createUndoDeadlines(toLocalMs: (iso: string) => number) {
     }
     return at;
   };
+  const localMs = (until: string): number => fixed.get(until) ?? keep(until, toLocalMs(until));
   return {
     localMs,
+    /**
+     * Fixes the deadline of an Undo an action's answer brought: the database set `until` by its
+     * own clock and read that clock (`at`) in the same statement, so the time left is
+     * `until − at`, counted from `sentAt` on this device. No reading of another clock comes into
+     * it, and the deadline is never later than the database's own, which checks it.
+     */
+    fromAnswer: (undo: { until: string; at?: string | null }, sentAt: number): number => {
+      const known = fixed.get(undo.until);
+      if (known !== undefined) return known;
+      const left = undo.at ? Date.parse(undo.until) - Date.parse(undo.at) : Number.NaN;
+      return Number.isFinite(left)
+        ? keep(undo.until, sentAt + Math.max(0, left))
+        : localMs(undo.until);
+    },
     /** Whether `until` is still ahead of `nowMs`. */
     open: (until: string | null | undefined, nowMs: number) =>
       Boolean(until) && localMs(until ?? '') > nowMs,

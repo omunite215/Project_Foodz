@@ -18,7 +18,7 @@ import { FormAlert } from '@/components/forms/form-alert';
 import { type ActionFailure, callAction } from '@/lib/action-result';
 import { COUPONS_PATH, newCouponHref } from '@/lib/admin/promotions-url';
 import { promotionKeys } from './queries';
-import { undoDeadline } from './server-time';
+import { undoDeadline, undoDeadlineFrom } from './server-time';
 
 /*
  * Switch off, switch on, delete and the 10-second Undo for coupons (F12 design 6.5, 3.1). Switching
@@ -211,6 +211,7 @@ export function useCouponActions({
       return;
     }
     const on = kind === 'on';
+    const sentAt = Date.now();
     const outcome = await callAction(() =>
       switchCouponAction({
         couponId: coupon.id,
@@ -232,7 +233,7 @@ export function useCouponActions({
     const result = outcome.data;
     const until = result.undo?.until;
     // The Undo's deadline is fixed now, from the answer that brought it (lib/admin/undo-state).
-    if (until) undoDeadline(until);
+    if (result.undo) undoDeadlineFrom(result.undo, sentAt);
     confirmed.current = true;
     close();
     try {

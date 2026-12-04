@@ -814,6 +814,9 @@ async function quick(
   }
   const undoUntil = text(outcome.undoUntil);
   const eventId = text(outcome.eventId);
+  // The deadline and the clock it was set by, read together (design 3.1: the screen counts the
+  // time left from this pair, never from this server's clock).
+  const dbNow = text(outcome.dbNow);
   return {
     campaign: row ?? null,
     noticeWords,
@@ -823,7 +826,11 @@ async function quick(
         : null,
     undo:
       action !== 'resume' && eventId && undoUntil
-        ? { eventId, until: utcInstant(undoUntil).toISOString() }
+        ? {
+            eventId,
+            until: utcInstant(undoUntil).toISOString(),
+            at: utcInstant(dbNow ?? undoUntil).toISOString(),
+          }
         : null,
     replayed,
   };

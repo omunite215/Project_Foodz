@@ -12,6 +12,20 @@ export type Outcome = { outcome: string } & Record<string, unknown>;
 
 const first = (rows: { r: Outcome | null }[]): Outcome => rows[0]?.r ?? { outcome: 'not-found' };
 
+/**
+ * An outcome with the database's clock beside it (`dbNow`), read in the same statement. `now()`
+ * holds for the whole transaction, so it is the instant the function counted an Undo's
+ * `undoUntil` from; the screens count the time left from that pair alone (design 3.1).
+ */
+const withDbNow = (rows: { r: Outcome | null; at: string | null }[]): Outcome => {
+  const outcome = first(rows);
+  const at = rows[0]?.at;
+  return at ? { ...outcome, dbNow: at } : outcome;
+};
+
+/** The database's clock in the functions' ISO format (`app_iso`'s). */
+const DB_NOW = Prisma.sql`to_char(app_now(), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
+
 export async function saveCoupon(
   ctx: DbContext,
   payload: Record<string, unknown>,
@@ -30,9 +44,9 @@ export async function switchCoupon(
   stepUp: string,
   undoSeconds: number,
 ): Promise<Outcome> {
-  return first(
+  return withDbNow(
     await db(ctx)
-      .$queryRaw`SELECT app_switch_coupon(${couponId}::uuid, ${on}, ${expected}::integer, ${key}::uuid, ${stepUp}, ${undoSeconds}::integer) AS r`,
+      .$queryRaw`SELECT app_switch_coupon(${couponId}::uuid, ${on}, ${expected}::integer, ${key}::uuid, ${stepUp}, ${undoSeconds}::integer) AS r, ${DB_NOW} AS at`,
   );
 }
 

@@ -25,6 +25,30 @@ describe('createUndoDeadlines', () => {
     expect(deadlines.open(null, at - 1)).toBe(false);
   });
 
+  it('counts an answered Undo from when its action was sent, on the database clock alone', () => {
+    // The page's offset (this server's clock) says 700 ms ahead; the database's pair decides.
+    const deadlines = createUndoDeadlines((iso) => Date.parse(iso) - 700);
+    const sentAt = 1_000_000;
+    const at = deadlines.fromAnswer({ until: UNTIL, at: '2026-12-02T13:00:00.000Z' }, sentAt);
+    expect(at).toBe(sentAt + 10_000);
+    // The strip, the row's Undo and the notice read that same deadline.
+    expect(deadlines.localMs(UNTIL)).toBe(sentAt + 10_000);
+    expect(deadlines.open(UNTIL, sentAt + 9_999)).toBe(true);
+    expect(deadlines.open(UNTIL, sentAt + 10_000)).toBe(false);
+  });
+
+  it('counts a replayed answer from its time left, and keeps a deadline already fixed', () => {
+    const deadlines = createUndoDeadlines((iso) => Date.parse(iso));
+    // A replay a few seconds on: 3 s were left when the database answered.
+    expect(deadlines.fromAnswer({ until: UNTIL, at: '2026-12-02T13:00:07.000Z' }, 50)).toBe(3_050);
+    expect(deadlines.fromAnswer({ until: UNTIL, at: '2026-12-02T13:00:00.000Z' }, 90)).toBe(3_050);
+  });
+
+  it('reads the page clock for an answer without the database instant', () => {
+    const deadlines = createUndoDeadlines((iso) => Date.parse(iso) - 100);
+    expect(deadlines.fromAnswer({ until: UNTIL }, 0)).toBe(Date.parse(UNTIL) - 100);
+  });
+
   it('keeps no more than its last 100 deadlines', () => {
     const deadlines = createUndoDeadlines((iso) => Date.parse(iso));
     for (let i = 0; i < 150; i++) deadlines.localMs(new Date(Date.parse(UNTIL) + i).toISOString());

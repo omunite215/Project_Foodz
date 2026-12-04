@@ -30,7 +30,7 @@ import { isSitePath } from '@/lib/navigation';
 import { announce } from '@/lib/announce';
 import { useMotion } from '@/lib/motion';
 import { promotionKeys } from './queries';
-import { undoDeadline, undoOpen, useUndoOpen } from './server-time';
+import { undoDeadline, undoDeadlineFrom, undoOpen, useUndoOpen } from './server-time';
 
 /*
  * Pause, resume, end, delete a draft, duplicate, and the 10-second Undo (F12 design 3). The
@@ -187,6 +187,7 @@ export function useCampaignQuickActions({
     setPending(campaign.id);
     if (kind === 'resume') ownLive?.(true);
     const action = kind === 'pause' ? pauseCampaignAction : resumeCampaignAction;
+    const sentAt = Date.now();
     const outcome = await callAction(() =>
       action({ campaignId: campaign.id, idempotencyKey: newKey() }),
     );
@@ -199,7 +200,7 @@ export function useCampaignQuickActions({
       return null;
     }
     // The Undo's deadline is fixed now, from the answer that brought it (lib/admin/undo-state).
-    if (outcome.data.undo?.until) undoDeadline(outcome.data.undo.until);
+    if (outcome.data.undo) undoDeadlineFrom(outcome.data.undo, sentAt);
     await refresh(kind === 'pause' ? withUndo(outcome.data, 'pause') : outcome.data);
     if (focusLost()) focusAfterAction?.(campaign.id);
     if (kind === 'pause') announceDone(campaign, outcome.data, 'pause');
@@ -230,6 +231,7 @@ export function useCampaignQuickActions({
     setDialogRefusal(null);
     const { campaign, kind } = dialog;
     if (kind === 'end') {
+      const sentAt = Date.now();
       const outcome = await callAction(() =>
         endCampaignAction({ campaignId: campaign.id, idempotencyKey: newKey() }),
       );
@@ -241,7 +243,7 @@ export function useCampaignQuickActions({
         });
         return;
       }
-      if (outcome.data.undo?.until) undoDeadline(outcome.data.undo.until);
+      if (outcome.data.undo) undoDeadlineFrom(outcome.data.undo, sentAt);
       confirmed.current = true;
       setDialog(null);
       try {

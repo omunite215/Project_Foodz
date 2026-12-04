@@ -49,6 +49,7 @@ const schedule = await import('@/server/modules/campaigns/schedule');
 const service = await import('@/server/modules/campaigns/service');
 const { readCatalogSnapshot } = await import('@/server/modules/menu/catalog');
 const { catalogEpoch, expireCatalog } = await import('@/server/modules/menu/cache');
+const { promotionsTimings } = await import('@/server/modules/promotions/timings');
 
 const ZONE = 'America/New_York';
 const MINUTE = 60_000;
@@ -597,6 +598,27 @@ describe('pause, resume, end now, undo and delete (§5.4, §5.5)', () => {
     expect(paused.noticeWords).toBe(
       `${campaign.content.title} is paused. It's off the site. KBBQ5 still works for anyone who has it. Ask an admin to switch the code off.`,
     );
+  });
+
+  it('answers an undo with the database’s clock read with its deadline, not this server’s', async () => {
+    const campaign = await live(taylor);
+    // This server's clock runs 5 s behind; the database sets and checks the deadline by its own.
+    const behind = new Date(Date.now() - 5_000);
+    const paused = await service.pauseCampaign(
+      taylor.actor,
+      { campaignId: campaign.id, idempotencyKey: uuid() },
+      behind,
+    );
+    const [read] = await migrator.$queryRaw<{ now: Date }[]>`SELECT now() AS now`;
+    const now = read!.now;
+    const undo = paused.undo!;
+    // The time left is the whole window, from one clock: until − at.
+    expect(Date.parse(undo.until) - Date.parse(undo.at)).toBe(
+      promotionsTimings().undoSeconds * 1_000,
+    );
+    // `at` is the database's instant, never this server's clock.
+    expect(Date.parse(undo.at)).toBeLessThanOrEqual(now.getTime());
+    expect(now.getTime() - Date.parse(undo.at)).toBeLessThan(3_000);
   });
 
   it('ends early, and refuses the undo once the window is over', async () => {

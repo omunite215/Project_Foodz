@@ -512,7 +512,12 @@ export interface CouponWriteResult {
 export interface CouponSwitchResult {
   coupon: CouponView;
   noticeWords: string;
-  undo: { eventId: string; until: string } | null;
+  /**
+   * The Undo's deadline, and the database's clock when it answered, read in the same statement:
+   * the time left is `until − at`, counted on the screen from when the action was sent, so the
+   * screen never mixes the database's clock with this server's `serverNow` (design 3.1).
+   */
+  undo: { eventId: string; until: string; at: string } | null;
   replayed: boolean;
 }
 

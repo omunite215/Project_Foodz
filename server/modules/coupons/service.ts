@@ -536,11 +536,20 @@ export async function switchCoupon(
   const view = await getCouponView(actor, stored.id, now);
   const until = text(outcome.undoUntil);
   const eventId = text(outcome.eventId);
+  // The deadline and the clock it was set by, read together (design 3.1: the screen counts the
+  // time left from this pair, never from this server's clock).
+  const dbNow = text(outcome.dbNow);
   return {
     coupon: view,
     noticeWords: parsed.on ? COUPON_NOTICES.on(view.code) : COUPON_NOTICES.off(view.code),
     undo:
-      !parsed.on && until && eventId ? { eventId, until: utcInstant(until).toISOString() } : null,
+      !parsed.on && until && eventId
+        ? {
+            eventId,
+            until: utcInstant(until).toISOString(),
+            at: utcInstant(dbNow ?? until).toISOString(),
+          }
+        : null,
     replayed: outcome.outcome === 'replayed',
   };
 }
