@@ -248,7 +248,10 @@ export interface PartnerKitchen {
   isOpen: boolean;
   /** "Foodz Kitchen is open · closes 11 pm" / "Foodz Kitchen is closed · opens 11 am tomorrow". */
   offlineLine: string;
-  /** Open: the same; closed: "Foodz Kitchen is closed. Orders start when it opens at 11 am." */
+  /**
+   * Open: the same; closed: "Foodz Kitchen is closed. Orders start when it opens at 11 am
+   * tomorrow."
+   */
   onlineLine: string;
   point: { lat: number; lng: number };
   radiusKm: number;
