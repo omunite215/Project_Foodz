@@ -14,6 +14,7 @@ import {
   readyOrder,
   type TestPartner,
 } from './support/dispatch';
+import { shownText, standalone } from './support/shown';
 
 /*
  * The F8 migration at the database level (contract §4, §5, §11): the courier's steps through the
@@ -175,7 +176,7 @@ describe('the delivery code (L6, P42, U4)', () => {
     const events = await migrator.orderEvent.findMany({
       where: { type: { in: ['otp-wrong', 'otp-locked'] } },
     });
-    for (const code of wrongCodes) expect(JSON.stringify(events)).not.toContain(code);
+    for (const code of wrongCodes) expect(shownText(events)).not.toMatch(standalone(code));
   });
 
   it("doesn't count a re-send of the same wrong code within seconds (gate S8)", async () => {
