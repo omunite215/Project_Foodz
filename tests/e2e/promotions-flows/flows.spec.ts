@@ -648,7 +648,8 @@ test('Daniel switches LASTONE off from its page once "What happens" has loaded',
     await expect(dialog.getByText(/Customers who try LASTONE will read/)).toBeVisible();
     await expect(confirm).not.toHaveAttribute('aria-disabled', 'true');
   } finally {
-    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    // Wait for a held answer still in flight, so it can't take the switch-off's request.
+    await page.unrouteAll({ behavior: 'wait' });
   }
 
   // Done: the heading takes focus (the focus table), then the strip's Undo puts it back.
