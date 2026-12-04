@@ -8,10 +8,11 @@ import { cn } from '@/lib/utils';
  * Field; the Subtitle or description `Textarea` beside it takes the same look (16 px text, a
  * 20 px inset so the values line up, 12 px corners, white), keeping its own height rules. A
  * read-only value reads at `neutral-1` on `neutral-7` (design 0, "Locked fields"), where the
- * shared fields, as F5 set them, use `neutral-3`. The shared fields themselves are unchanged.
+ * shared fields, as F5 set them, use `neutral-3`, and its border stays still under the pointer
+ * (it can't be edited). The shared fields themselves are unchanged.
  */
 
-const READ_ONLY_VALUE = 'read-only:text-neutral-1';
+const READ_ONLY_VALUE = 'read-only:text-neutral-1 read-only:hover:border-neutral-6';
 
 export function Input({ className, ...props }: ComponentProps<typeof BaseInput>) {
   return <BaseInput className={cn(READ_ONLY_VALUE, className)} {...props} />;

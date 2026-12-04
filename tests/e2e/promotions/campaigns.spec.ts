@@ -313,11 +313,16 @@ test('the demo admin sees every change drawn disabled, and read-only fields alik
     'border-top-color',
     await pause.evaluate((el) => getComputedStyle(el).borderTopColor),
   );
-  // The Subtitle reads as read-only, as Title does.
-  const title = await page.getByRole('textbox', { name: 'Title', exact: true }).evaluate(fieldLook);
-  expect(await page.getByRole('textbox', { name: 'Subtitle (optional)' }).evaluate(fieldLook)).toBe(
-    title,
-  );
+  // The Subtitle reads as read-only, as Title does, and neither answers the pointer.
+  const titleField = page.getByRole('textbox', { name: 'Title', exact: true });
+  const subtitleField = page.getByRole('textbox', { name: 'Subtitle (optional)' });
+  await page.mouse.move(1, 1);
+  const title = await titleField.evaluate(fieldLook);
+  expect(await subtitleField.evaluate(fieldLook)).toBe(title);
+  for (const field of [titleField, subtitleField]) {
+    await field.hover();
+    expect(await field.evaluate(fieldLook)).toBe(title);
+  }
 
   await open(page, '/admin/coupons?q=KBBQ5');
   await itemFor(page, testInfo, 'KBBQ5').getByRole('link', { name: 'KBBQ5' }).click();
