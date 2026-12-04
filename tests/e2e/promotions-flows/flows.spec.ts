@@ -255,6 +255,120 @@ test('Taylor pauses Korean BBQ weekend from its page, and an Undo too late gives
   await expect(header.getByText('Live', { exact: true })).toBeVisible();
 });
 
+/** An instant as Boston's wall clock, the way the builder's fields take it ("2026-12-04", "03:15"). */
+function bostonWall(at: number) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/New_York',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    })
+      .formatToParts(new Date(at))
+      .map((part) => [part.type, part.value]),
+  );
+  return {
+    date: `${parts.year}-${parts.month}-${parts.day}`,
+    time: `${parts.hour}:${parts.minute}`,
+  };
+}
+
+test('Taylor’s builder stays saved when a job starts the campaign, and keeps what she typed', async ({
+  page,
+}, testInfo) => {
+  // The save bar's words show from md; the start is watched once, at 1440, and takes up to
+  // a minute and a half.
+  test.skip(!isWide(testInfo), 'Watched at 1440 only.');
+  test.setTimeout(240_000);
+  const title = `Supper club ${Date.now() % 100000}`;
+  // Leaving a page with unsaved changes asks first (the browser's own prompt): the cleanup leaves.
+  page.on(
+    'dialog',
+    (dialog) => void (dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss()),
+  );
+  await signInStaff(page, STAFF.editor, '/admin/campaigns/new');
+  await page.getByText('Home carousel', { exact: true }).click();
+  await page.getByLabel('Title', { exact: true }).fill(title);
+  // The next whole minute at least 30 s away (the fields take minutes), a week long.
+  const startsAt = Math.ceil((Date.now() + 30_000) / 60_000) * 60_000;
+  const start = bostonWall(startsAt);
+  await page.getByLabel('Start date (Boston time)').fill(start.date);
+  await page.getByLabel('Start time (Boston time)').fill(start.time);
+  await page.getByRole('button', { name: 'In 7 days' }).click();
+  await page.getByRole('button', { name: 'Save and schedule' }).click();
+  await expect(page).toHaveURL(/\/admin\/campaigns\/[0-9a-f-]{36}$/);
+  await expect(liveRegion(page)).toContainText(`${title} is scheduled for`);
+  const address = new URL(page.url()).pathname;
+  const heading = page.getByRole('heading', { level: 1, name: title });
+  const header = page.locator('header').filter({ has: heading });
+  const status = page
+    .locator('p')
+    .filter({ hasText: /^(Unsaved changes|All changes saved · v\d+|Saving…)/ });
+  const primary = page.getByRole('button', { name: /^Save changes( \(live\))?$/ });
+  const subtitle = page.getByLabel('Subtitle (optional)');
+
+  let started = false;
+  try {
+    await expect(status).toHaveText(/^All changes saved · v1/);
+    // Something she typed before the start.
+    await subtitle.fill('Supper for two, Fridays.');
+    await expect(status).toHaveText(/^Unsaved changes/);
+
+    // The job starts it while the builder is open; the page reads it again on the job's event,
+    // or here when the tab comes back (A117.3).
+    const banner = page.getByText(new RegExp(`^${title} went live`));
+    await expect
+      .poll(
+        async () => {
+          if (Date.now() > startsAt) {
+            await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+          }
+          return banner.count();
+        },
+        { timeout: 150_000, intervals: [3_000] },
+      )
+      .toBe(1);
+    started = true;
+    await expect(header.getByText('Live', { exact: true })).toBeVisible();
+
+    // What she typed stays, and still counts as a change to save.
+    await expect(subtitle).toHaveValue('Supper for two, Fridays.');
+    await expect(status).toHaveText(/^Unsaved changes · Saving changes the site at once\.$/);
+    await expect(primary).toHaveText('Save changes (live)');
+    await expect(primary).not.toHaveAttribute('aria-disabled', 'true');
+
+    // The start the job moved is no change of hers: with her words put back, nothing is unsaved.
+    await subtitle.fill('');
+    await expect(status).toHaveText(/^All changes saved · v1 · Saving changes the site at once\.$/);
+    await expect(primary).toHaveAttribute('aria-disabled', 'true');
+    await expect(page.getByText('No changes to save.', { exact: true })).toBeVisible();
+    await page.getByRole('link', { name: 'Back to campaigns' }).click();
+    await expect(page).toHaveURL(/\/admin\/campaigns(\?.*)?$/);
+    await expect(page.getByRole('alertdialog', { name: 'Leave without saving?' })).toHaveCount(0);
+  } finally {
+    // Off the site again, whatever happened above.
+    if (started || Date.now() > startsAt) {
+      await open(page, address);
+      const end = page.getByRole('button', { name: 'End now', exact: true }).first();
+      if ((await end.count()) > 0) {
+        await end.click();
+        await page
+          .getByRole('dialog', { name: `End ${title} now?` })
+          .getByRole('button', { name: 'End now' })
+          .click();
+        await expect(liveRegion(page)).toContainText(`${title} has ended.`);
+      }
+    } else {
+      await open(page, address);
+      await page.getByRole('button', { name: 'Pause', exact: true }).click();
+      await expect(liveRegion(page)).toContainText(`${title} is paused.`);
+    }
+  }
+});
+
 test('Taylor saves a new Home draft, then deletes it', async ({ page }) => {
   const title = `Spring picnic ${Date.now() % 100000}`;
   await signInStaff(page, STAFF.editor, '/admin/campaigns/new');

@@ -11,6 +11,8 @@ import {
   NEW_ID,
   notesInputOf,
   primaryOf,
+  sameValues,
+  withStartOf,
 } from './campaign-form';
 
 const KEY = '0196a1b2-0000-7000-8000-0000000000aa';
@@ -137,6 +139,29 @@ describe('the builder save', () => {
       belowId: OTHER,
       seen: [OTHER],
     });
+  });
+});
+
+describe('a job starting the campaign while the builder is open (design 2.13)', () => {
+  // As opened while scheduled, and as the campaign reads once the job started it.
+  const opened: BuilderValues = { ...bar, startKind: 'at' };
+  const started: BuilderValues = { ...bar, startKind: 'keep' };
+
+  it('moves the start on both sides, so an untouched form stays saved', () => {
+    expect(sameValues(withStartOf(opened, started), withStartOf(opened, started))).toBe(true);
+    expect(withStartOf(opened, started).startKind).toBe('keep');
+  });
+
+  it('keeps what she typed, which still counts as a change', () => {
+    const hers = { ...opened, subtitle: 'Supper for two, Fridays.' };
+    const next = withStartOf(hers, started);
+    expect(next.subtitle).toBe('Supper for two, Fridays.');
+    expect(sameValues(next, withStartOf(opened, started))).toBe(false);
+  });
+
+  it('drops a start she had changed: once it has started, the start can no longer move', () => {
+    const moved = { ...opened, startTime: '19:00' };
+    expect(sameValues(withStartOf(moved, started), withStartOf(opened, started))).toBe(true);
   });
 });
 

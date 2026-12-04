@@ -505,6 +505,21 @@ export function counterOf(text: string, cap: number) {
 export const sameValues = (a: BuilderValues, b: BuilderValues) =>
   JSON.stringify(a) === JSON.stringify(b);
 
+/**
+ * `values` with the start fields of `from`. When a job starts the campaign while the builder is
+ * open (design 2.13), the start turns read-only on both sides, what was saved and what she has,
+ * so the start alone never reads as an unsaved change while everything else she typed still does.
+ */
+export function withStartOf(values: BuilderValues, from: BuilderValues): BuilderValues {
+  return {
+    ...values,
+    startKind: from.startKind,
+    startDate: from.startDate,
+    startTime: from.startTime,
+    startFold: from.startFold,
+  };
+}
+
 /** "Thai Friday flash is now 1st of 2." */
 export function movedWords(title: string, position: number, of: number) {
   const tens = position % 100;

@@ -85,6 +85,7 @@ import {
   SITE_PAGES,
   subtitleCap,
   valuesFrom,
+  withStartOf,
 } from '@/lib/admin/campaign-form';
 import { campaignHref, CAMPAIGNS_PATH } from '@/lib/admin/promotions-url';
 import { announce } from '@/lib/announce';
@@ -439,7 +440,11 @@ function Builder({
         if (!own) {
           setWentLive(`${current.content.title} went live. Saving now changes the site at once.`);
         }
-        if (values.startKind !== 'keep') set({ startKind: 'keep' });
+        // The start turns read-only on both sides, as a save's answer would set them (decision
+        // 11), so only what she typed counts as unsaved.
+        const fresh = valuesFrom(current, dishes);
+        replaceValues(withStartOf(form.state.values, fresh));
+        setSaved((saving) => withStartOf(saving, fresh));
       }
     }
     // Only a status change matters here.
