@@ -28,14 +28,18 @@ test.beforeAll(() => {
   execSync('npm run seed:promotions', { stdio: 'ignore', env: process.env, timeout: 150_000 });
 });
 
+const holds = new WeakMap<Page, { released: boolean }[]>();
+
 /**
  * Lets the server take a server action at once but holds its answer back `ms`: an Undo pressed in
- * time whose answer comes late, or "What happens" still loading.
+ * time whose answer comes late, or "What happens" still loading. `releaseAnswers` ends the hold.
  */
 async function holdAnswers(page: Page, matches: (body: string) => boolean, ms: number) {
+  const hold = { released: false };
+  holds.set(page, [...(holds.get(page) ?? []), hold]);
   await page.route('**/*', async (route) => {
     const request = route.request();
-    if (request.method() !== 'POST' || !request.headers()['next-action']) {
+    if (hold.released || request.method() !== 'POST' || !request.headers()['next-action']) {
       await route.fallback();
       return;
     }
@@ -47,6 +51,15 @@ async function holdAnswers(page: Page, matches: (body: string) => boolean, ms: n
     await new Promise((done) => setTimeout(done, ms));
     await route.fulfill({ response });
   });
+}
+
+/**
+ * Lets every request through again. The route stays installed: removing it while a held answer
+ * is in flight can leave a later request to two handlers (the sign-in's network route as well),
+ * and that request is then never sent.
+ */
+function releaseAnswers(page: Page) {
+  for (const hold of holds.get(page) ?? []) hold.released = true;
 }
 
 /** Nothing sits over the middle of `control` (a notice, say): a pointer there reaches it. */
@@ -93,7 +106,7 @@ test('Taylor pauses First 100 orders from the list and undoes it', async ({ page
     await expect(liveRegion(page)).toContainText('First 100 orders is live again.');
     await expect(menu).toBeFocused();
   } finally {
-    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    releaseAnswers(page);
   }
   await expect(row.getByText('Live', { exact: true })).toBeVisible();
   await expectAccessibleBothThemes(page);
@@ -135,7 +148,7 @@ test('Taylor’s Undo pressed in time waits for its answer, however late, and ra
     // Undone: focus on the page's heading (the focus table), and no "time is over".
     await expect(heading).toBeFocused();
     expect(await heardSoFar(page)).not.toContain('The time to undo is over.');
-    await page.unrouteAll({ behavior: 'wait' });
+    releaseAnswers(page);
     await expect(banner).toHaveCount(0);
 
     // Her own Resume doesn't raise it either.
@@ -147,7 +160,7 @@ test('Taylor’s Undo pressed in time waits for its answer, however late, and ra
     await expect(banner).toHaveCount(0);
     expect(await heardSoFar(page)).not.toContain('Saving now changes the site at once.');
   } finally {
-    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    releaseAnswers(page);
     if (await resume.isVisible()) {
       await resume.click();
       await expect(pause).toBeVisible();
@@ -183,7 +196,7 @@ test('Taylor ends First 100 orders from its page: focus on its heading, then she
     await expect(page.getByText('Paused just now.', { exact: true })).toHaveCount(0);
     await expectHeard(page, 'First 100 orders is back on until');
   } finally {
-    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    releaseAnswers(page);
   }
   await expect(header.getByText('Live', { exact: true })).toBeVisible();
   await expect(heading).toBeFocused();
@@ -259,7 +272,7 @@ test('Taylor’s Undo from the notice waits there for its answer, then focus goe
     expect(record.onBody).toBe(0);
     expect(await heardSoFar(page)).not.toContain('The time to undo is over.');
   } finally {
-    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    releaseAnswers(page);
     if (await resume.isVisible()) {
       await resume.click();
       await expect(pause).toBeVisible();
@@ -648,8 +661,7 @@ test('Daniel switches LASTONE off from its page once "What happens" has loaded',
     await expect(dialog.getByText(/Customers who try LASTONE will read/)).toBeVisible();
     await expect(confirm).not.toHaveAttribute('aria-disabled', 'true');
   } finally {
-    // Wait for a held answer still in flight, so it can't take the switch-off's request.
-    await page.unrouteAll({ behavior: 'wait' });
+    releaseAnswers(page);
   }
 
   // Done: the heading takes focus (the focus table), then the strip's Undo puts it back.
