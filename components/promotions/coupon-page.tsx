@@ -40,8 +40,6 @@ import { FormAlert } from '@/components/forms/form-alert';
 import { SubmitButton } from '@/components/forms/submit-button';
 import { Button } from '@/components/ui/button';
 import { FieldError } from '@/components/ui/field';
-import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
 import { callAction } from '@/lib/action-result';
 import {
   checkCoupon,
@@ -69,6 +67,7 @@ import { CouponStatus, FirstOrderOnlyChip } from './chips';
 import { type CouponRef, useCouponActions, useStepUp } from './coupon-actions';
 import { READ_ONLY_LOOK } from './read-only-look';
 import { CouponHistory, CouponUses } from './coupon-uses';
+import { Input, Textarea } from './fields';
 import { signedOutError, useCoupon, useCustomerWords } from './queries';
 import { arriveAt, arrivedAt } from './section-arrival';
 import { noteServerNow } from './server-time';

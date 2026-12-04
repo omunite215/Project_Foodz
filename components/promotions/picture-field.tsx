@@ -10,13 +10,13 @@ import {
 import { CAMPAIGN_LIMITS } from '@/server/modules/campaigns/schema';
 import { FieldError } from '@/components/ui/field';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { callAction } from '@/lib/action-result';
 import type { BuilderValues } from '@/lib/admin/campaign-form';
 import { counterOf } from '@/lib/admin/campaign-form';
 import { putWithProgress } from '@/lib/partner/upload';
 import { cn } from '@/lib/utils';
+import { Input } from './fields';
 
 /*
  * The Home banner's picture (F12 design 2.7, U12): uploaded here (JPEG, PNG or WebP up to 8 MB,

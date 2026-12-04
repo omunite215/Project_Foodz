@@ -63,8 +63,6 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { FieldError } from '@/components/ui/field';
-import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
 import { callAction } from '@/lib/action-result';
 import {
   type BuilderValues,
@@ -115,6 +113,7 @@ import {
   ShowingLine,
 } from './chips';
 import { type BuilderDish, DishSheet } from './dish-sheet';
+import { Input, Textarea } from './fields';
 import { PictureField } from './picture-field';
 import { promotionKeys, signedOutError, useCampaign, useCampaignNotes } from './queries';
 import { arriveAt, arrivedAt } from './section-arrival';
