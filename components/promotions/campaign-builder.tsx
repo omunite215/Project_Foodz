@@ -85,6 +85,7 @@ import {
   SITE_PAGES,
   subtitleCap,
   valuesFrom,
+  wentLiveWords,
   withStartOf,
 } from '@/lib/admin/campaign-form';
 import { campaignHref, CAMPAIGNS_PATH } from '@/lib/admin/promotions-url';
@@ -438,7 +439,20 @@ function Builder({
       if (!ownSave.current) {
         // The banner is for a job that starts it while it's open, not for her own Resume or Undo.
         if (!own) {
-          setWentLive(`${current.content.title} went live. Saving now changes the site at once.`);
+          // A job starts it at its start (and records it as its first time live); anyone else's
+          // Resume, when this read saw it.
+          const at =
+            before === 'scheduled'
+              ? (current.firstLiveAt ?? current.schedule.startsAt ?? current.serverNow)
+              : current.serverNow;
+          setWentLive(
+            wentLiveWords(
+              current.content.title,
+              new Date(at),
+              timeZone,
+              new Date(current.serverNow),
+            ),
+          );
         }
         // The start turns read-only on both sides, as a save's answer would set them (decision
         // 11), so only what she typed counts as unsaved.

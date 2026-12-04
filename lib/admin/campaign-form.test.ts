@@ -12,6 +12,7 @@ import {
   notesInputOf,
   primaryOf,
   sameValues,
+  wentLiveWords,
   withStartOf,
 } from './campaign-form';
 
@@ -166,6 +167,48 @@ describe('a job starting the campaign while the builder is open (design 2.13)', 
 });
 
 describe('the builder words', () => {
+  it('says when a job started it, in store time by the server clock (design 2.13)', () => {
+    const zone = 'America/New_York';
+    const flash = 'Thai Friday flash';
+    const tail = 'Saving now changes the site at once.';
+    // Today: the time alone.
+    expect(
+      wentLiveWords(
+        flash,
+        new Date('2026-12-04T23:00:00Z'),
+        zone,
+        new Date('2026-12-04T23:00:02Z'),
+      ),
+    ).toBe(`${flash} went live at 6:00 pm. ${tail}`);
+    // Just after Boston's midnight, still today there (UTC is a day on).
+    expect(
+      wentLiveWords(
+        flash,
+        new Date('2026-12-05T05:10:00Z'),
+        zone,
+        new Date('2026-12-05T05:11:00Z'),
+      ),
+    ).toBe(`${flash} went live at 12:10 am. ${tail}`);
+    // Another day: with its day.
+    expect(
+      wentLiveWords(
+        flash,
+        new Date('2026-12-03T22:30:00Z'),
+        zone,
+        new Date('2026-12-04T23:00:00Z'),
+      ),
+    ).toBe(`${flash} went live on Thu, Dec 3 at 5:30 pm. ${tail}`);
+    // On a clock-change day the zone is added.
+    expect(
+      wentLiveWords(
+        flash,
+        new Date('2027-11-07T06:30:00Z'),
+        zone,
+        new Date('2027-11-07T06:31:00Z'),
+      ),
+    ).toBe(`${flash} went live at 1:30 am EST. ${tail}`);
+  });
+
   it("drops what the new placement doesn't use, and says so", () => {
     const home: BuilderValues = {
       ...bar,

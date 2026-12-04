@@ -276,6 +276,19 @@ function bostonWall(at: number) {
   };
 }
 
+/** An instant as the app writes Boston's clock: "6:00 pm". */
+const bostonClock = (at: number) =>
+  new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  })
+    .format(new Date(at))
+    .replace(/\s+/g, ' ')
+    .replace(' AM', ' am')
+    .replace(' PM', ' pm');
+
 test('Taylor’s builder stays saved when a job starts the campaign, and keeps what she typed', async ({
   page,
 }, testInfo) => {
@@ -333,6 +346,10 @@ test('Taylor’s builder stays saved when a job starts the campaign, and keeps w
       .toBe(1);
     started = true;
     await expect(header.getByText('Live', { exact: true })).toBeVisible();
+    // When it went live, in store time: its start (design 2.13).
+    await expect(banner).toHaveText(
+      `${title} went live at ${bostonClock(startsAt)}. Saving now changes the site at once.`,
+    );
 
     // What she typed stays, and still counts as a change to save.
     await expect(subtitle).toHaveValue('Supper for two, Fridays.');

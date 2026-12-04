@@ -7,6 +7,7 @@ import type {
 } from '@/server/modules/campaigns/schema';
 import { CAMPAIGN_LIMITS, saveCampaignInput } from '@/server/modules/campaigns/schema';
 import { codePoints } from '@/server/modules/promotions/text-input';
+import { clockZoneWords, dayWords, sameStoreDay } from '@/server/modules/promotions/words';
 import { parseSiteLink, SITE_LINK_WORDS } from '@/lib/site-links';
 
 /*
@@ -518,6 +519,19 @@ export function withStartOf(values: BuilderValues, from: BuilderValues): Builder
     startTime: from.startTime,
     startFold: from.startFold,
   };
+}
+
+/**
+ * Design 2.13's banner when a job starts the campaign while the builder is open: "Thai Friday
+ * flash went live at 6:00 pm. Saving now changes the site at once." Store time, judged by the
+ * server's clock (`now`): the time alone today, with its day otherwise (design 0).
+ */
+export function wentLiveWords(title: string, at: Date, zone: string, now: Date): string {
+  const clock = clockZoneWords(at, zone);
+  const when = sameStoreDay(at, now, zone)
+    ? `at ${clock}`
+    : `on ${dayWords(at, zone, now)} at ${clock}`;
+  return `${title} went live ${when}. Saving now changes the site at once.`;
 }
 
 /** "Thai Friday flash is now 1st of 2." */
