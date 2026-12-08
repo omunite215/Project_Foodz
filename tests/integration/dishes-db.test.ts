@@ -5,6 +5,7 @@ import type { Role } from '@/server/auth/roles';
 import { db } from '@/server/db/client';
 import { type Actor, runAs } from '@/server/db/context';
 import { PrismaClient } from '@/server/db/generated/client';
+import { untilUndoEnds } from './support/menu-states';
 import { fixtureOrderNumber } from './support/order-number';
 
 /*
@@ -624,7 +625,7 @@ describe('app_change_dish_price (§4.4)', () => {
         db(ctx)
           .$queryRaw`SELECT app_change_dish_price(${String(dish.dishId)}::uuid, 1299, 1399, NULL, ${uuid()}::uuid, 1) AS r`,
     );
-    await new Promise((resolve) => setTimeout(resolve, 1_200));
+    await untilUndoEnds(migrator, String(result.eventId));
     expect((await undo(daniel, String(result.eventId))).outcome).toBe('window-over');
   });
 });

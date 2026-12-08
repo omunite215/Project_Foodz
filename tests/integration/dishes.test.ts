@@ -7,6 +7,7 @@ import { redis } from '@/server/redis';
 import type { RateLimitPolicy } from '@/server/security/rate-limit';
 import { seedCatalog } from '../../prisma/seeding';
 import { newBrowser, nextHeaders, switchBrowser } from './support/browser';
+import { untilUndoEnds } from './support/menu-states';
 import { fixtureOrderNumber } from './support/order-number';
 import { signedInAgo, type StaffMember, staffMember } from './support/staff';
 
@@ -1184,7 +1185,7 @@ describe('the Undo window (§4.9)', () => {
         expectedUnpaidOrderIds: [],
         ...key(),
       });
-      await new Promise((resolve) => setTimeout(resolve, 1_500));
+      await untilUndoEnds(migrator, hidden.data!.undo!.eventId);
       const late = await actions.undoDishAction({ eventId: hidden.data!.undo!.eventId });
       expect(late?.serverError?.code).toBe('UNDO_WINDOW_OVER');
     } finally {

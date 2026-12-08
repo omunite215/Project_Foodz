@@ -61,3 +61,20 @@ export async function putBackDish(migrator: PrismaClient, id: string, at = new D
 export async function removeDishes(migrator: PrismaClient, ids: readonly string[]) {
   await migrator.menuItem.deleteMany({ where: { id: { in: [...ids] } } });
 }
+
+/**
+ * Waits until the database's clock has passed an event's Undo window. The window ends by that
+ * clock, and a container's clock can lag the test's by a moment.
+ */
+export async function untilUndoEnds(
+  migrator: PrismaClient,
+  eventId: string,
+  deadline = Date.now() + 10_000,
+): Promise<void> {
+  const [row] = await migrator.$queryRaw<{ over: boolean }[]>`
+    SELECT app_now() > undo_until AS over FROM menu_item_events WHERE id = ${eventId}::uuid`;
+  if (row?.over) return;
+  if (Date.now() > deadline) throw new Error(`the Undo window of ${eventId} did not end`);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  return untilUndoEnds(migrator, eventId, deadline);
+}
