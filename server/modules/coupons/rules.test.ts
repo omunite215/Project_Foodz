@@ -136,6 +136,40 @@ describe('terms both ways', () => {
     });
   });
 
+  it('keeps an untouched start and end to the second (A112, staff acceptance S2)', () => {
+    // The seed's times carry seconds; the form shows and sends whole minutes.
+    const stored = {
+      startsAt: at('2026-12-05T01:13:27.512Z'),
+      endsAt: at('2026-12-31T10:13:42.250Z'),
+    };
+    const shown = termsToForm({ ...kbbq5, ...stored }, ZONE);
+    const input = couponTermsInput.parse({
+      code: { value: shown.code, generated: false },
+      description: shown.description,
+      discount: { kind: 'amount', cents: 700 },
+      cuisines: shown.cuisines,
+      minSubtotalCents: shown.minSubtotalCents,
+      who: shown.who,
+      usageLimit: shown.usageLimit,
+      perUserLimit: shown.perUserLimit,
+      starts: { kind: 'at', date: shown.starts.date, time: shown.starts.time },
+      ends: { kind: 'at', date: shown.ends?.date, time: shown.ends?.time },
+    });
+    const { terms, problems } = termsFromInput(input, stored, T, ZONE);
+    expect(problems).toEqual([]);
+    expect(terms?.startsAt).toEqual(stored.startsAt);
+    expect(terms?.endsAt).toEqual(stored.endsAt);
+
+    // A moved end is the minute she typed.
+    const moved = couponTermsInput.parse({
+      ...input,
+      ends: { kind: 'at', date: '2026-12-31', time: '06:00' },
+    });
+    expect(termsFromInput(moved, stored, T, ZONE).terms?.endsAt).toEqual(
+      at('2026-12-31T11:00:00Z'),
+    );
+  });
+
   it('refuses CREDIT-, a past start and an end before now', () => {
     const input = couponTermsInput.parse({
       code: { value: 'CREDIT-ABCD', generated: false },

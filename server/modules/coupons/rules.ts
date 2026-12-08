@@ -70,6 +70,16 @@ export type TermsProblem =
     }
   | { field: 'code'; code: 'CODE_RESERVED' };
 
+/**
+ * The form shows and sends whole minutes: a time left as it was keeps the stored instant to the
+ * second, so an untouched start or end is neither listed as a change nor moved (staff acceptance
+ * S2).
+ */
+const kept = (typed: Date | null, before: Date | null | undefined) =>
+  typed && before && typed.getTime() === Math.floor(before.getTime() / 60_000) * 60_000
+    ? before
+    : typed;
+
 /** The row a form means, and every rule it breaks that zod can't see. */
 export function termsFromInput(
   input: CouponTermsInput,
@@ -115,7 +125,7 @@ export function termsFromInput(
   let startsAt: Date | null = null;
   if (input.starts.kind === 'now') startsAt = now;
   else if (input.starts.kind === 'keep') startsAt = stored?.startsAt ?? null;
-  else startsAt = resolve('starts', input.starts);
+  else startsAt = kept(resolve('starts', input.starts), stored?.startsAt);
   if (input.starts.kind === 'keep' && !stored) {
     problems.push({ field: 'starts', code: 'SCHEDULE_INVALID', why: 'missing-start' });
   }
@@ -127,7 +137,8 @@ export function termsFromInput(
   ) {
     problems.push({ field: 'starts', code: 'SCHEDULE_INVALID', why: 'start-past' });
   }
-  const endsAt = input.ends.kind === 'none' ? null : resolve('ends', input.ends);
+  const endsAt =
+    input.ends.kind === 'none' ? null : kept(resolve('ends', input.ends), stored?.endsAt);
   const endChanged = endsAt !== null && endsAt.getTime() !== stored?.endsAt?.getTime();
   if (endsAt && endChanged && endsAt <= now) {
     problems.push({ field: 'ends', code: 'SCHEDULE_INVALID', why: 'end-past' });
