@@ -757,15 +757,22 @@ test('Daniel’s open builder names who saved Lunar New Year feast, when and wha
 
 test('Taylor’s preview counts down only once the campaign has an end (N2, N5)', async ({
   page,
-}) => {
+}, testInfo) => {
+  // Below xl the preview is its own tab.
+  const tabs = testInfo.project.name !== 'promotions-flows-1440';
+  const show = async (tab: 'Edit' | 'Preview') => {
+    if (tabs) await page.getByRole('tab', { name: tab }).click();
+  };
   await signInStaff(page, STAFF.editor, '/admin/campaigns/new');
   await page.getByText('Home carousel', { exact: true }).click();
   await page.getByLabel('Title', { exact: true }).fill('Countdown check');
   const preview = page.getByRole('complementary', { name: 'Preview' });
+  await show('Preview');
   await expect(preview.getByText('Add a schedule to see the countdown.')).toBeVisible();
   // (The preview's hidden copies, which measure the title, aren't what Taylor sees.)
   await expect(preview.getByText(/^Ends in /).filter({ visible: true })).toHaveCount(0);
   // With "No code", the subtitle's hint names no code; with one, it names that one (N5).
+  await show('Edit');
   await expect(page.getByText(/the site adds/)).toHaveCount(0);
   const code = page.getByLabel('Code', { exact: true });
   const kbbq5 = await code.locator('option', { hasText: /^KBBQ5 / }).getAttribute('value');
@@ -783,6 +790,7 @@ test('Taylor’s preview counts down only once the campaign has an end (N2, N5)'
   await page.getByLabel('Start time (Boston time)').fill('20:00');
   await page.getByLabel('End date (Boston time)').fill('2027-11-14');
   await page.getByLabel('End time (Boston time)').fill('02:30');
+  await show('Preview');
   await expect(preview.getByText('Ends in 6 h')).toBeVisible();
 });
 
