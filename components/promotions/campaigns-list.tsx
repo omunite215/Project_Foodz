@@ -67,6 +67,7 @@ import { type CampaignMenuAction, CampaignRowMenu } from './campaign-row-menu';
 import { CampaignTimeline } from './campaign-timeline';
 import { CampaignStatus, PartHiddenLines, ShowingLine } from './chips';
 import { OnTheSiteNow } from './on-the-site-now';
+import { useMovedRows } from './moved-rows';
 import {
   failureOf,
   promotionKeys,
@@ -499,6 +500,15 @@ export function CampaignsList({
   const pending = list.isPlaceholderData && (list.isFetching || list.isPaused);
   const stable = useStableRows(raw, list.isPlaceholderData, undefined, { addNew: true });
   const [page, patchRow] = usePatchedRows<CampaignRow, CampaignsPage>(raw, stable);
+  // A row someone's change moved off this tab changes in place (design 1.10).
+  useMovedRows({
+    kind: 'campaigns',
+    shown: page.rows,
+    latest: list.data && !list.isPlaceholderData ? list.data : null,
+    readAt: list.dataUpdatedAt,
+    enabled: !ended && !timelineView,
+    patch: patchRow,
+  });
   const pageChanging = pending && raw.page !== query.page;
   const skeleton = useSkeletonFlag(pageChanging);
   const failed = list.isError && (list.isPlaceholderData || !list.data);

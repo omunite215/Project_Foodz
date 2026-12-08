@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { heldRows } from './held-rows';
+import { heldRows, movedIds } from './held-rows';
 
 interface Row {
   id: string;
@@ -35,5 +35,13 @@ describe('rows across a refresh (design 1.10)', () => {
     expect(heldRows([row('kbbq')], [row('thai'), row('kbbq')], id, { addNew: false })).toEqual([
       row('kbbq'),
     ]);
+  });
+
+  it('names the rows on screen the last answer no longer holds (M4)', () => {
+    expect(movedIds([row('kbbq'), row('noodle'), row('first')], [row('first')])).toEqual([
+      'kbbq',
+      'noodle',
+    ]);
+    expect(movedIds([row('kbbq')], [row('kbbq')])).toEqual([]);
   });
 });

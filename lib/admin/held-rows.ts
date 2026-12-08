@@ -28,3 +28,12 @@ export function heldRows<R>(
   }
   return rows;
 }
+
+/** The rows on screen that the list's last answer no longer holds: they changed tab. */
+export function movedIds(
+  shown: readonly { id: string }[],
+  latest: readonly { id: string }[],
+): string[] {
+  const fresh = new Set(latest.map((row) => row.id));
+  return shown.filter((row) => !fresh.has(row.id)).map((row) => row.id);
+}

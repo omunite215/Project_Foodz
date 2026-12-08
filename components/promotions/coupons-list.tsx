@@ -83,6 +83,7 @@ import { focusRowMenu, RowUndoButton, rowOfMenu, UndoStrip } from './campaign-ac
 import { DISABLED_ITEM } from './campaign-row-menu';
 import { CouponStatus, CreditStatus, FirstOrderOnlyChip } from './chips';
 import { type CouponRef, useCouponActions } from './coupon-actions';
+import { useMovedRows } from './moved-rows';
 import { failureOf, promotionKeys, signedOutError, useCouponsList } from './queries';
 import { noteServerNow } from './server-time';
 
@@ -788,6 +789,15 @@ export function CouponsList({
   const pending = list.isPlaceholderData && (list.isFetching || list.isPaused);
   const stable = useStableRows(raw, list.isPlaceholderData, undefined, { addNew: true });
   const [page, patchRow] = usePatchedRows<CouponRow, CouponsPage>(raw, stable);
+  // A row someone's change moved off this tab changes in place (design 1.10, A111.4).
+  useMovedRows({
+    kind: 'coupons',
+    shown: page.rows,
+    latest: list.data && !list.isPlaceholderData ? list.data : null,
+    readAt: list.dataUpdatedAt,
+    enabled: !ended && query.tab !== 'credit',
+    patch: patchRow,
+  });
   const pageChanging = pending && raw.page !== query.page;
   const skeleton = useSkeletonFlag(pageChanging);
   const failed = list.isError && (list.isPlaceholderData || !list.data);

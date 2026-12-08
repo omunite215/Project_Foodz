@@ -181,6 +181,73 @@ test('Taylor’s Undo leaves at once while the page’s reads are slow (A109.5)'
   await expect(row.getByText('Live', { exact: true })).toBeVisible();
 });
 
+test('Taylor’s paused tab changes Noodle night in place when another window resumes it (M4)', async ({
+  page,
+  browser,
+}, testInfo) => {
+  await signInStaff(page, STAFF.editor, '/admin/campaigns?tab=paused&q=Noodle');
+  const row = itemFor(page, testInfo, 'Noodle night');
+  await expect(row.getByText('Paused', { exact: true })).toBeVisible();
+  const pausedTab = page.getByRole('link', { name: /^Paused, \d+ campaigns?$/ });
+  const pausedBefore = await pausedTab.ariaSnapshot();
+
+  const other = await browser.newContext({ viewport: page.viewportSize() ?? undefined });
+  const second = await other.newPage();
+  try {
+    await signInStaff(second, STAFF.editor, '/admin/campaigns?tab=paused&q=Noodle');
+    const theirs = itemFor(second, testInfo, 'Noodle night');
+    await theirs.getByRole('button', { name: 'More actions for Noodle night' }).click();
+    await second.getByRole('menuitem', { name: 'Resume' }).click();
+    await expect(liveRegion(second)).toContainText('Noodle night is live again.');
+
+    // Off this tab now, it stays where it stood with its new chip and words (design 1.10).
+    await expect(row.getByText('Live', { exact: true })).toBeVisible({ timeout: 5_000 });
+    await expect(row).not.toContainText('Paused by');
+    // The tab's count changes at once.
+    await expect.poll(() => pausedTab.ariaSnapshot()).not.toBe(pausedBefore);
+
+    // Paused again, as seeded: the row reads so in place.
+    await theirs.getByRole('button', { name: 'More actions for Noodle night' }).click();
+    await second.getByRole('menuitem', { name: 'Pause' }).click();
+    await expect(liveRegion(second)).toContainText('Noodle night is paused.');
+    await expect(row.getByText('Paused', { exact: true })).toBeVisible({ timeout: 5_000 });
+  } finally {
+    await other.close();
+  }
+});
+
+test('Morgan’s list reads LASTONE off in place while Daniel has it off (M4)', async ({
+  page,
+  browser,
+}, testInfo) => {
+  const secret = skipWithoutAdmin();
+  await signInStaff(page, STAFF.support, '/admin/coupons?q=LASTONE');
+  const row = itemFor(page, testInfo, 'LASTONE');
+  await expect(row.getByText('On', { exact: true })).toBeVisible();
+
+  const other = await browser.newContext({ viewport: page.viewportSize() ?? undefined });
+  const admin = await other.newPage();
+  try {
+    await signInAdmin(admin, secret, '/admin/coupons?q=LASTONE');
+    const theirs = itemFor(admin, testInfo, 'LASTONE');
+    await theirs.getByRole('button', { name: 'More actions for LASTONE' }).click();
+    await admin.getByRole('menuitem', { name: 'Switch off…' }).click();
+    const dialog = admin.getByRole('dialog', { name: 'Switch off LASTONE?' });
+    await expect(dialog.getByText(/Customers who try LASTONE will read/)).toBeVisible();
+    await dialog.getByRole('button', { name: 'Switch off' }).click();
+    await expect(liveRegion(admin)).toContainText('LASTONE is off.');
+
+    // Morgan's "On" tab keeps the row where it stood, and it says the code is off.
+    await expect(row.getByText('Off', { exact: true })).toBeVisible({ timeout: 5_000 });
+
+    await theirs.getByRole('button', { name: 'Undo switching off LASTONE' }).click();
+    await expect(liveRegion(admin)).toContainText('LASTONE is on again.');
+    await expect(row.getByText('On', { exact: true })).toBeVisible({ timeout: 5_000 });
+  } finally {
+    await other.close();
+  }
+});
+
 test('Taylor’s Undo pressed in time waits for its answer, however late, and raises no banner', async ({
   page,
 }, testInfo) => {
