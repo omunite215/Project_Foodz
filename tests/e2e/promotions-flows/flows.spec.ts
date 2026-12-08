@@ -929,10 +929,15 @@ test('Taylor’s campaign words stay words: preview, Home, list and history (A10
     await page.getByRole('button', { name: 'Save and go live now' }).click();
     await expect(liveRegion(page)).toContainText(`${title} is live.`);
 
-    // On Home, where every visitor reads it.
-    await open(page, '/');
+    // On Home, where every visitor reads it. The start is the database's clock and Home decides
+    // at the app server's, so a load in the moment they differ shows it from the next one.
     const home = page.locator('main');
-    await expect(home.locator('h2, h3').filter({ hasText: title }).first()).toHaveText(title);
+    await expect(async () => {
+      await open(page, '/');
+      await expect(home.locator('h2, h3').filter({ hasText: title }).first()).toHaveText(title, {
+        timeout: 2_000,
+      });
+    }).toPass({ timeout: 15_000 });
     await expect(home.getByText(subtitle, { exact: true }).first()).toBeAttached();
     await expect(home.locator('a').filter({ hasText: words }).first()).toHaveText(words);
     expect(await altsIn(home)).toContain(alt);
