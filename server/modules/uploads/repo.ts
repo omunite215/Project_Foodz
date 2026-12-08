@@ -186,12 +186,16 @@ export function findUnattachedMenuUploads(ctx: DbContext, uploadedBefore: Date, 
   });
 }
 
-/** The row stays (History and the photo rows name it); only its file is gone. */
+/**
+ * The row stays (History and the photo rows name it); only its file is gone. The removed photos
+ * on those files stop offering Restore.
+ */
 export async function markUploadsDeleted(ctx: DbContext, ids: readonly string[]) {
   if (ids.length === 0) return 0;
   const { count } = await db(ctx).upload.updateMany({
     where: { id: { in: [...ids] }, status: { not: 'DELETED' } },
     data: { status: 'DELETED' },
   });
+  await db(ctx).$queryRaw`SELECT app_mark_menu_photo_files_deleted(${[...ids]}::uuid[])`;
   return count;
 }

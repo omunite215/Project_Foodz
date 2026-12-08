@@ -472,6 +472,11 @@ describe('the daily menu photo cleanup (§6.5)', () => {
     }));
   });
 
+  // Other suites count every dish in the shared database; its photo rows go with it.
+  afterAll(async () => {
+    await migrator.menuItem.delete({ where: { id: dishId } });
+  });
+
   const photo = (uploadId: string, place: { position: number } | { removedAt: Date }) =>
     migrator.menuItemPhoto.create({
       data: {
@@ -547,8 +552,13 @@ describe('the daily menu photo cleanup (§6.5)', () => {
     for (const kept of [removedRecently, sharedWithLive, live, unattachedFresh]) {
       expect(await objectSize('PUBLIC', `menu-image/${kept}.webp`)).not.toBeNull();
     }
-    // The photo rows stay for History.
+    // The photo rows stay for History; only the one whose file went stops offering Restore.
     expect(await migrator.menuItemPhoto.count({ where: { menuItemId: dishId } })).toBe(5);
+    const gone = await migrator.menuItemPhoto.findMany({
+      where: { menuItemId: dishId, fileDeletedAt: { not: null } },
+      select: { uploadId: true },
+    });
+    expect(gone).toEqual([{ uploadId: removedLongAgo }]);
     // A file that is gone answers like an unknown upload.
     await expect(
       service.getMenuPhotoStatus(taylor.actor, { uploadId: unattached }),

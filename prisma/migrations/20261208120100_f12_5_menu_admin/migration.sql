@@ -29,12 +29,14 @@ CREATE OR REPLACE FUNCTION app_credit_link_ok(link text) RETURNS boolean
       AND link !~ '[­؜᠎​-‏‪-‮⁠-⁤⁦-⁯﻿]')
   $$;
 
--- A photo address: a site path (seeded photos) or an https address in the public bucket.
+-- A photo address: a site path (seeded photos) or an address in the public bucket: https, or
+-- plain http on this machine only (any loopback address: the local storage the dev stack and the
+-- tests use).
 CREATE OR REPLACE FUNCTION app_photo_url_ok(url text) RETURNS boolean
   LANGUAGE sql IMMUTABLE
   AS $$
     SELECT url IS NOT NULL AND char_length(url) <= 2048
-      AND url ~ '^(/(?![/\\])[A-Za-z0-9/_.%-]+|https://[^[:space:][:cntrl:]]+)$'
+      AND url ~ '^(/(?![/\\])[A-Za-z0-9/_.%-]+|https://[^[:space:][:cntrl:]]+|http://(127(\.[0-9]{1,3}){3}|localhost)(:[0-9]{1,5})?/[^[:space:][:cntrl:]]*)$'
   $$;
 
 -- The dish a site path points at: /menu/<slug>, with an optional query or fragment.
@@ -190,6 +192,8 @@ CREATE TABLE "menu_item_events" (
   -- Set on the first row a press writes; the press's other rows share its version or batch.
   "idempotency_key" UUID,
   "at" TIMESTAMP(3) NOT NULL,
+  -- One press writes several rows at the same "at"; this orders them as written.
+  "seq" BIGSERIAL NOT NULL,
   CONSTRAINT "menu_item_events_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "menu_item_events_kind" CHECK ("kind" IN ('seeded', 'created', 'duplicated', 'saved', 'address-changed',
     'photo-added', 'photo-removed', 'photo-restored', 'photo-cover', 'price-changed', 'put-on', 'hidden', 'put-back',
@@ -198,7 +202,7 @@ CREATE TABLE "menu_item_events" (
   CONSTRAINT "menu_item_events_source" CHECK ("source" IN ('menu-admin', 'board', 'refusal')),
   CONSTRAINT "menu_item_events_actor" CHECK ("actor_kind" IN ('staff', 'system', 'seed'))
 );
-CREATE INDEX "menu_item_events_dish_idx" ON "menu_item_events"("menu_item_id", "at" DESC, "id" DESC);
+CREATE INDEX "menu_item_events_dish_idx" ON "menu_item_events"("menu_item_id", "at" DESC, "seq" DESC);
 CREATE UNIQUE INDEX "menu_item_events_undo_of_key" ON "menu_item_events"("undo_of");
 CREATE UNIQUE INDEX "menu_item_events_idempotency_key_key" ON "menu_item_events"("idempotency_key");
 ALTER TABLE "menu_item_events"
@@ -323,7 +327,7 @@ CREATE OR REPLACE FUNCTION app_dish_latest(target uuid) RETURNS jsonb
       'state', app_dish_state_of(m), 'priceCents', m.price_cents)
     FROM menu_items m
     LEFT JOIN LATERAL (SELECT * FROM menu_item_events x WHERE x.menu_item_id = m.id
-      ORDER BY x.at DESC, x.id DESC LIMIT 1) e ON true
+      ORDER BY x.at DESC, x.seq DESC LIMIT 1) e ON true
     WHERE m.id = target
   $$;
 
@@ -536,9 +540,14 @@ DECLARE
   src text := coalesce(nullif(current_setting('foodz.availability_from', true), ''), 'board');
   secs integer := nullif(current_setting('foodz.undo_seconds', true), '')::integer;
 BEGIN
+  -- An Undo from the menu admin writes its own `undone` row instead.
+  IF current_setting('foodz.availability_undoing', true) = 'on' THEN
+    RETURN NEW;
+  END IF;
   IF NEW.is_available IS DISTINCT FROM OLD.is_available THEN
     PERFORM app_dish_event(NEW.id, CASE WHEN NEW.is_available THEN 'back-on' ELSE 'sold-out' END, NEW.version,
-      jsonb_build_object('soldOutAt', app_iso(coalesce(NEW.sold_out_at, OLD.sold_out_at))),
+      jsonb_build_object('soldOutAt', app_iso(coalesce(NEW.sold_out_at, OLD.sold_out_at)),
+        'soldOutBy', coalesce(NEW.sold_out_by, OLD.sold_out_by)),
       CASE WHEN src = 'menu-admin' THEN app_dish_undo_until(secs) END, NULL, NULL, NULL, src);
   END IF;
   RETURN NEW;
@@ -1194,7 +1203,13 @@ BEGIN
         FROM jsonb_array_elements_text(coalesce(p -> 'expectedUnpaidOrderIds', '[]')) x)
       IS DISTINCT FROM (SELECT coalesce(array_agg((u ->> 'id')::uuid ORDER BY (u ->> 'id')::uuid), '{}')
         FROM jsonb_array_elements(unpaid) u) THEN
-      RETURN jsonb_build_object('outcome', 'impact-changed', 'unpaidOrders', unpaid);
+      -- The listed orders that stopped waiting (paid, or settled otherwise), by number for the words.
+      RETURN jsonb_build_object('outcome', 'impact-changed', 'unpaidOrders', unpaid,
+        'leftOrders', coalesce((SELECT jsonb_agg(jsonb_build_object('id', o.id, 'number', o.number, 'status', o.status)
+          ORDER BY o.number)
+          FROM orders o
+          WHERE o.id IN (SELECT x::uuid FROM jsonb_array_elements_text(coalesce(p -> 'expectedUnpaidOrderIds', '[]')) x)
+            AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(unpaid) u WHERE (u ->> 'id')::uuid = o.id)), '[]'));
     END IF;
     IF jsonb_array_length(unpaid) > 0 AND can_make IS NULL THEN
       RETURN jsonb_build_object('outcome', 'answer-needed', 'unpaidOrders', unpaid);
@@ -1403,7 +1418,8 @@ BEGIN
     RETURN jsonb_build_object('outcome', 'demo');
   END IF;
   SELECT * INTO e FROM menu_item_events WHERE id = target;
-  IF NOT FOUND OR e.kind NOT IN ('put-on', 'hidden', 'put-back', 'price-changed', 'photo-removed', 'moved') THEN
+  IF NOT FOUND OR e.kind NOT IN ('put-on', 'hidden', 'put-back', 'price-changed', 'photo-removed', 'moved',
+    'sold-out', 'back-on') THEN
     RETURN jsonb_build_object('outcome', 'not-found');
   END IF;
   IF e.actor_id IS DISTINCT FROM app_user_id() THEN
@@ -1449,7 +1465,7 @@ BEGIN
     ELSE
       UPDATE menu_items SET hidden_at = now_, hidden_by = app_user_id(), on_menu_since = NULL, updated_at = now_,
         hidden_reason = CASE WHEN e.kind = 'put-back' THEN (SELECT x.changes ->> 'reason' FROM menu_item_events x
-          WHERE x.menu_item_id = d.id AND x.kind = 'hidden' ORDER BY x.at DESC, x.id DESC LIMIT 1) END
+          WHERE x.menu_item_id = d.id AND x.kind = 'hidden' ORDER BY x.at DESC, x.seq DESC LIMIT 1) END
       WHERE id = d.id
       RETURNING * INTO d;
       result := 'hidden';
@@ -1505,6 +1521,30 @@ BEGIN
     UPDATE menu_items SET version = version + 1, edited_at = now_, updated_by = app_user_id(), updated_at = now_
     WHERE id = d.id
     RETURNING * INTO d;
+    result := st;
+  ELSIF e.kind IN ('sold-out', 'back-on') THEN
+    -- The opposite of the switch, unless the kitchen changed it again since.
+    IF d.is_available IS DISTINCT FROM (e.kind = 'back-on') OR EXISTS (SELECT 1 FROM menu_item_events x
+      WHERE x.menu_item_id = d.id AND x.id <> e.id AND x.at >= e.at
+        AND (x.kind IN ('sold-out', 'back-on') OR (x.kind = 'undone' AND x.changes ->> 'step' IN ('sold-out', 'back-on'))))
+    THEN
+      RETURN jsonb_build_object('outcome', 'changed', 'step', step, 'latest', app_dish_latest(d.id));
+    END IF;
+    PERFORM set_config('foodz.availability_undoing', 'on', true);
+    IF e.kind = 'sold-out' THEN
+      UPDATE menu_items SET is_available = true, sold_out_at = NULL, sold_out_by = NULL, updated_at = now_
+      WHERE id = d.id
+      RETURNING * INTO d;
+    ELSE
+      UPDATE menu_items SET is_available = false,
+        sold_out_at = coalesce(((e.changes ->> 'soldOutAt')::timestamptz AT TIME ZONE 'UTC')::timestamp(3), now_),
+        sold_out_by = CASE WHEN e.changes ->> 'soldOutBy' IS NOT NULL THEN (e.changes ->> 'soldOutBy')::uuid
+          ELSE app_user_id() END,
+        updated_at = now_
+      WHERE id = d.id
+      RETURNING * INTO d;
+    END IF;
+    PERFORM set_config('foodz.availability_undoing', '', true);
     result := st;
   ELSE
     IF mo.version IS DISTINCT FROM (e.changes ->> 'orderVersion')::integer THEN
@@ -1568,7 +1608,8 @@ BEGIN
         'button', coalesce(app_href_dish_slug(c.cta_href) = ANY (addresses), false),
         'buttonHref', CASE WHEN app_href_dish_slug(c.cta_href) = ANY (addresses) THEN c.cta_href END,
         'text', strpos(c.title || ' ' || coalesce(c.subtitle, ''), price_words) > 0,
-        'couponId', c.coupon_id, 'couponCode', cp.code, 'couponCuisines', to_jsonb(cp.cuisines))
+        'couponId', c.coupon_id, 'couponCode', cp.code, 'couponCuisines', to_jsonb(cp.cuisines),
+        'couponType', cp.type, 'couponValue', cp.value)
         ORDER BY c.title)
       FROM campaigns c LEFT JOIN coupons cp ON cp.id = c.coupon_id
       WHERE EXISTS (SELECT 1 FROM "_CampaignToMenuItem" l WHERE l."A" = c.id AND l."B" = target)
@@ -1625,6 +1666,26 @@ ALTER TABLE "menu_orders" ENABLE ROW LEVEL SECURITY;
 CREATE POLICY menu_orders_read ON "menu_orders" FOR SELECT
   USING ((SELECT app_role()) IN ('admin', 'content_editor', 'system'));
 
+-- ---------------------------------------------------------------- the nightly cleanup (§6.5)
+
+-- The cleanup deleted these uploads' files: their removed photos can no longer be put back.
+CREATE OR REPLACE FUNCTION app_mark_menu_photo_files_deleted(ids uuid[]) RETURNS integer
+  LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
+  AS $$
+DECLARE
+  marked integer;
+BEGIN
+  IF app_role() IS DISTINCT FROM 'system' THEN
+    RAISE EXCEPTION 'permission denied: only the platform marks photo files deleted'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  UPDATE menu_item_photos SET file_deleted_at = app_now()
+  WHERE upload_id = ANY (ids) AND removed_at IS NOT NULL AND file_deleted_at IS NULL;
+  GET DIAGNOSTICS marked = ROW_COUNT;
+  RETURN marked;
+END
+$$;
+
 -- ---------------------------------------------------------------- grants (three roles)
 
 REVOKE ALL ON FUNCTION app_dish_address_ok(text), app_credit_link_ok(text), app_photo_url_ok(text),
@@ -1637,7 +1698,8 @@ REVOKE ALL ON FUNCTION app_dish_address_ok(text), app_credit_link_ok(text), app_
   app_change_dish_price(uuid, integer, integer, text, uuid, integer),
   app_dish_state(uuid, text, jsonb, uuid, integer), app_delete_dish(uuid, integer),
   app_save_menu_order("Cuisine", uuid[], integer, uuid, integer), app_undo_dish(uuid, integer),
-  app_dish_facts(uuid), app_dish_counts(uuid[]), app_lock_dishes(uuid[])
+  app_dish_facts(uuid), app_dish_counts(uuid[]), app_lock_dishes(uuid[]),
+  app_mark_menu_photo_files_deleted(uuid[])
   FROM PUBLIC;
 
 DO $$
@@ -1649,7 +1711,8 @@ BEGIN
       app_change_dish_price(uuid, integer, integer, text, uuid, integer),
       app_dish_state(uuid, text, jsonb, uuid, integer), app_delete_dish(uuid, integer),
       app_save_menu_order("Cuisine", uuid[], integer, uuid, integer), app_undo_dish(uuid, integer),
-      app_dish_facts(uuid), app_dish_counts(uuid[]), app_lock_dishes(uuid[])
+      app_dish_facts(uuid), app_dish_counts(uuid[]), app_lock_dishes(uuid[]),
+      app_mark_menu_photo_files_deleted(uuid[])
       TO foodz_app;
     -- The app writes only the kitchen's switch; every other dish write is a function above.
     REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON "menu_items" FROM foodz_app;

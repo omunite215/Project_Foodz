@@ -366,11 +366,13 @@ model MenuItemEvent {
   undoOf         String?        @unique @map("undo_of") @db.Uuid
   idempotencyKey String?        @unique @map("idempotency_key") @db.Uuid
   at             DateTime
+  /// Write order: one press's rows share `at`, and this keeps them in the order they were written.
+  seq            BigInt         @default(autoincrement())
   menuItem       MenuItem       @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
   undoes         MenuItemEvent? @relation("MenuItemEventUndo", fields: [undoOf], references: [id], onDelete: Cascade)
   undoneBy       MenuItemEvent? @relation("MenuItemEventUndo")
 
-  @@index([menuItemId, at(sort: Desc), id(sort: Desc)], map: "menu_item_events_dish_idx")
+  @@index([menuItemId, at(sort: Desc), seq(sort: Desc)], map: "menu_item_events_dish_idx")
   @@map("menu_item_events")
 }
 

@@ -694,6 +694,7 @@ describe('app_dish_state (§4.5)', () => {
     expect(await state(taylor, id, 'hide')).toEqual({
       outcome: 'impact-changed',
       unpaidOrders: [{ id: unpaid.id, number }],
+      leftOrders: [],
     });
     expect((await state(taylor, id, 'hide', { expectedUnpaidOrderIds: [unpaid.id] })).outcome).toBe(
       'answer-needed',
@@ -875,6 +876,84 @@ describe('app_save_menu_order (§4.7)', () => {
   });
 });
 
+/** Marks the dish the way the menu admin's path does: the app role, its source and window. */
+const switchTo = (who: Actor, id: string, available: boolean) =>
+  runAs(who, async (ctx) => {
+    await db(ctx).$queryRaw`SELECT set_config('foodz.availability_from', 'menu-admin', true),
+      set_config('foodz.undo_seconds', '10', true)`;
+    await db(ctx).menuItem.updateMany({
+      where: { id },
+      data: available
+        ? { isAvailable: true, soldOutAt: null, soldOutById: null }
+        : { isAvailable: false, soldOutAt: new Date(), soldOutById: userOf(who) },
+    });
+  });
+const lastEvent = (id: string, kind: string) =>
+  migrator.menuItemEvent.findFirstOrThrow({
+    where: { menuItemId: id, kind },
+    orderBy: [{ at: 'desc' }, { seq: 'desc' }],
+  });
+
+describe('the switch from the menu admin (§4.8)', () => {
+  it('records who marked it, and Undo flips it back with an undone row only', async () => {
+    const dish = await created(taylor, { mode: 'put-on' });
+    const id = String(dish.dishId);
+    await switchTo(daniel, id, false);
+    const soldOut = await lastEvent(id, 'sold-out');
+    expect(soldOut).toMatchObject({ source: 'menu-admin', actorId: userOf(daniel) });
+    expect(soldOut.undoUntil).not.toBeNull();
+    expect(soldOut.changes).toMatchObject({ soldOutBy: userOf(daniel) });
+
+    expect((await undo(taylor, soldOut.id)).outcome).toBe('not-yours');
+    const undone = await undo(daniel, soldOut.id);
+    expect(undone).toMatchObject({ outcome: 'done', step: 'sold-out' });
+    const row = await dishRow(id);
+    expect([row.isAvailable, row.soldOutAt, row.soldOutById]).toEqual([true, null, null]);
+    expect(await migrator.menuItemEvent.count({ where: { menuItemId: id, kind: 'back-on' } })).toBe(
+      0,
+    );
+    expect(await migrator.menuItemEvent.count({ where: { undoOf: soldOut.id } })).toBe(1);
+    expect((await undo(daniel, soldOut.id)).outcome).toBe('replayed');
+  });
+
+  it('puts back the first mark when back on is undone, and refuses after the kitchen moved', async () => {
+    const dish = await created(taylor, { mode: 'put-on' });
+    const id = String(dish.dishId);
+    const markedAt = new Date(Date.now() - 3_600_000);
+    await migrator.menuItem.update({
+      where: { id },
+      data: { isAvailable: false, soldOutAt: markedAt, soldOutById: userOf(alex) },
+    });
+    await switchTo(daniel, id, true);
+    const backOn = await lastEvent(id, 'back-on');
+    expect(backOn.changes).toMatchObject({
+      soldOutAt: markedAt.toISOString(),
+      soldOutBy: userOf(alex),
+    });
+    expect((await undo(daniel, backOn.id)).outcome).toBe('done');
+    const row = await dishRow(id);
+    expect([row.isAvailable, row.soldOutAt?.toISOString(), row.soldOutById]).toEqual([
+      false,
+      markedAt.toISOString(),
+      userOf(alex),
+    ]);
+
+    await switchTo(daniel, id, true);
+    const again = await lastEvent(id, 'back-on');
+    // The kitchen marks it sold out again from the board before the Undo.
+    await runAs(alex, (ctx) =>
+      db(ctx).menuItem.updateMany({
+        where: { id },
+        data: { isAvailable: false, soldOutAt: new Date(), soldOutById: userOf(alex) },
+      }),
+    );
+    const board = await lastEvent(id, 'sold-out');
+    expect([board.source, board.undoUntil]).toEqual(['board', null]);
+    expect((await undo(daniel, again.id)).outcome).toBe('changed');
+    expect((await undo(alex, board.id)).outcome).toBe('not-allowed');
+  });
+});
+
 describe('staff reads', () => {
   it('counts orders and favorites for staff only', async () => {
     const dish = await created(taylor, { mode: 'put-on' });
@@ -906,5 +985,23 @@ describe('staff reads', () => {
     expect(
       await call(mila, (ctx) => db(ctx).$queryRaw`SELECT app_dish_facts(${id}::uuid) AS r`),
     ).toBeNull();
+  });
+});
+
+describe('app_photo_url_ok (§1.3)', () => {
+  it('takes a site path, https, or plain http on a loopback address only', async () => {
+    const urls = [
+      '/images/menu/kimchi.webp',
+      'https://files.test/foodz-public/menu-image/a.webp',
+      'http://127.0.0.2:9000/foodz-public/menu-image/a.webp',
+      'http://localhost:9000/foodz-public/menu-image/a.webp',
+      'http://files.test/foodz-public/menu-image/a.webp',
+      'http://127.0.0.1.files.test/a.webp',
+      '//files.test/a.webp',
+      'javascript:alert(1)',
+    ];
+    const rows = await migrator.$queryRaw<{ url: string; ok: boolean }[]>`
+      SELECT u AS url, app_photo_url_ok(u) AS ok FROM unnest(${urls}::text[]) AS u`;
+    expect(rows.map((row) => row.ok)).toEqual([true, true, true, true, false, false, false, false]);
   });
 });
