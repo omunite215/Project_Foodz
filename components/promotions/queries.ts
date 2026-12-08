@@ -30,6 +30,7 @@ import {
   OFFLINE_MESSAGE,
   TIMEOUT_MESSAGE,
 } from '@/lib/action-result';
+import { refreshIn } from '@/lib/admin/refresh-at';
 
 /*
  * The campaign and coupon screens' reads in the browser (F12 design, "Data shown"): lists keep
@@ -191,6 +192,19 @@ export const signedOutError = (error: unknown) => failureOf(error)?.code === 'UN
 
 const LIST_REFRESH_MS = 60_000;
 
+/**
+ * The usual refresh, or sooner: just after the next start or end the last answer named, so a
+ * campaign the sweep records late still changes on screen at its time (staff acceptance S10).
+ */
+const refreshAt =
+  <T extends { serverNow: string }>(enabled: boolean, instants: (data: T) => (string | null)[]) =>
+  (query: { state: { data: T | undefined; dataUpdatedAt: number } }) => {
+    if (!enabled) return false as const;
+    const { data, dataUpdatedAt } = query.state;
+    if (!data) return LIST_REFRESH_MS;
+    return refreshIn(instants(data), data.serverNow, Date.now() - dataUpdatedAt, LIST_REFRESH_MS);
+  };
+
 // ------------------------------------------------------------------ campaigns
 
 export function useCampaignsList(
@@ -207,7 +221,9 @@ export function useCampaignsList(
     staleTime: 5_000,
     placeholderData: keepPreviousData,
     // The relative words ("starts in 30 min") are the server's; they refresh with the rows.
-    refetchInterval: enabled ? LIST_REFRESH_MS : false,
+    refetchInterval: refreshAt<CampaignsPage>(enabled, (page) =>
+      page.rows.flatMap((row) => [row.startsAt, row.endsAt, row.effectiveEndsAt]),
+    ),
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: enabled,
     enabled,
@@ -248,7 +264,9 @@ export function useTimeline(
     initialData: initial ?? undefined,
     placeholderData: keepPreviousData,
     staleTime: 5_000,
-    refetchInterval: enabled ? LIST_REFRESH_MS : false,
+    refetchInterval: refreshAt<Timeline>(enabled, (timeline) =>
+      timeline.lanes.flatMap((lane) => lane.bars.flatMap((bar) => [bar.startsAt, bar.endsAt])),
+    ),
     refetchIntervalInBackground: false,
     enabled,
     retry: false,
@@ -263,7 +281,11 @@ export function useCampaign(initial: CampaignView, enabled: boolean) {
     initialData: initial,
     initialDataUpdatedAt: Date.parse(initial.serverNow),
     staleTime: 2_000,
-    refetchInterval: enabled ? 60_000 : false,
+    refetchInterval: refreshAt<CampaignView>(enabled, ({ schedule }) => [
+      schedule.startsAt,
+      schedule.endsAt,
+      schedule.effectiveEndsAt,
+    ]),
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: enabled,
     enabled,
