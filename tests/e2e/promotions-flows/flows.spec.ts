@@ -716,6 +716,18 @@ test('Taylor picks which 1:30 am an end in the clock change means, once (A106.5)
   ).toBeVisible();
   await expect(second).toBeChecked();
   await expect(twice.getByRole('radio', { name: 'The first 1:30 am (EDT)' })).not.toBeChecked();
+
+  // A start in the hour the clocks skip is refused at the save; changing it takes the words away
+  // (N3).
+  await page.getByLabel('Start date (Boston time)').fill('2027-03-14');
+  await page.getByLabel('Start time (Boston time)').fill('02:30');
+  await page.getByLabel('End date (Boston time)').fill('2027-03-15');
+  await page.getByLabel('End time (Boston time)').fill('12:00');
+  await page.getByRole('button', { name: 'Save and schedule' }).click();
+  const skipped = page.locator('[data-field="start"]').getByText(/^2:30 am doesn't exist/);
+  await expect(skipped).toBeVisible();
+  await page.getByLabel('Start time (Boston time)').fill('03:30');
+  await expect(skipped).toHaveCount(0);
 });
 
 test('Taylor saves a new Home draft, then deletes it', async ({ page }) => {

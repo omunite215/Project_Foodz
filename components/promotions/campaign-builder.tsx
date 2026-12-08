@@ -1007,6 +1007,17 @@ function Builder({
     </Section>
   );
 
+  // A save's problem with the start or end judged the old time: it goes once that side changes
+  // (staff acceptance N3).
+  const changeSide = (side: 'start' | 'end', patch: Partial<BuilderValues>) => {
+    set(patch);
+    if (problems?.fields[side]) {
+      const rest = Object.fromEntries(
+        Object.entries(problems.fields).filter(([field]) => field !== side),
+      );
+      setProblems(Object.keys(rest).length > 0 ? problemsOf(rest) : null);
+    }
+  };
   const fieldError = (field: string) =>
     fields[field] ? <FieldError id={`${id}-${field}-error`}>{fields[field]}</FieldError> : null;
   const described = (field: string, ...more: (string | false | undefined)[]) =>
@@ -1446,7 +1457,7 @@ function Builder({
     const moved = addStoreDays(baseDate, baseTime, days, timeZone);
     if (!moved.ok) return;
     const wall = toStoreWall(moved.at, timeZone);
-    set({ endDate: wall.date, endTime: wall.time, endFold: '' });
+    changeSide('end', { endDate: wall.date, endTime: wall.time, endFold: '' });
   };
   const closedWords =
     values.startDate && !closing
@@ -1525,10 +1536,10 @@ function Builder({
             {values.startKind === 'at' ? (
               <div className="mt-2 grid max-w-md grid-cols-2 gap-3">
                 {dateInput('start', 'Date', values.startDate, (value) =>
-                  set({ startDate: value, startFold: '' }),
+                  changeSide('start', { startDate: value, startFold: '' }),
                 )}
                 {dateInput('start', 'Time', values.startTime, (value) =>
-                  set({ startTime: value, startFold: '' }),
+                  changeSide('start', { startTime: value, startFold: '' }),
                 )}
               </div>
             ) : null}
@@ -1540,10 +1551,10 @@ function Builder({
         <legend className={LABEL}>End</legend>
         <div className="mt-2 grid max-w-md grid-cols-2 gap-3">
           {dateInput('end', 'Date', values.endDate, (value) =>
-            set({ endDate: value, endFold: '' }),
+            changeSide('end', { endDate: value, endFold: '' }),
           )}
           {dateInput('end', 'Time', values.endTime, (value) =>
-            set({ endTime: value, endFold: '' }),
+            changeSide('end', { endTime: value, endFold: '' }),
           )}
         </div>
         {readOnly ? null : (
@@ -1555,7 +1566,9 @@ function Builder({
               aria-disabled={!closing || undefined}
               aria-describedby={closedWords ? `${id}-closed` : undefined}
               onClick={() => {
-                if (closing) set({ endDate: closing.date, endTime: closing.time, endFold: '' });
+                if (closing) {
+                  changeSide('end', { endDate: closing.date, endTime: closing.time, endFold: '' });
+                }
               }}
             >
               At closing time
