@@ -7,8 +7,10 @@ import type {
 } from '@/server/modules/campaigns/schema';
 import { CAMPAIGN_LIMITS, saveCampaignInput } from '@/server/modules/campaigns/schema';
 import { codePoints } from '@/server/modules/promotions/text-input';
+import { twiceWords } from '@/server/modules/campaigns/text';
 import { clockZoneWords, dayWords, sameStoreDay } from '@/server/modules/promotions/words';
 import { parseSiteLink, SITE_LINK_WORDS } from '@/lib/site-links';
+import { resolveStoreTime } from '@/lib/store-time';
 
 /*
  * The campaign builder's form (F12 design 2): what the form holds, the save it sends, the notes
@@ -542,4 +544,41 @@ export function movedWords(title: string, position: number, of: number) {
       ? 'th'
       : (({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[position % 10] ?? 'th');
   return `${title} is now ${position}${suffix} of ${of}.`;
+}
+
+/** A start or end whose wall clock happens twice, the night the clocks go back (design 2.9). */
+export interface RepeatedTime {
+  side: 'start' | 'end';
+  /** "1:30 am happens twice on Sun, Nov 7, 2027, when clocks go back. Which one?" */
+  legend: string;
+  choices: { fold: 'first' | 'second'; words: string }[];
+}
+
+/**
+ * The sides of the schedule that need "which one?": each while its time is a repeated one,
+ * picked or not, so a pick stays shown and checked (staff acceptance M3).
+ */
+export function repeatedTimes(values: BuilderValues, zone: string): RepeatedTime[] {
+  const sides = [
+    values.startKind === 'at'
+      ? { side: 'start' as const, date: values.startDate, time: values.startTime }
+      : null,
+    { side: 'end' as const, date: values.endDate, time: values.endTime },
+  ];
+  return sides.flatMap((entry) => {
+    if (!entry?.date || !entry.time) return [];
+    const resolved = resolveStoreTime(entry.date, entry.time, zone);
+    if (resolved.ok || resolved.code !== 'TIME_AMBIGUOUS') return [];
+    const words = twiceWords({
+      field: entry.side === 'start' ? 'schedule.start' : 'schedule.end',
+      code: 'TIME_AMBIGUOUS',
+      date: entry.date,
+      time: entry.time,
+      choices: [
+        { fold: 'first', at: resolved.first.at, abbr: resolved.first.abbr },
+        { fold: 'second', at: resolved.second.at, abbr: resolved.second.abbr },
+      ],
+    });
+    return [{ side: entry.side, legend: words.legend, choices: words.choices }];
+  });
 }

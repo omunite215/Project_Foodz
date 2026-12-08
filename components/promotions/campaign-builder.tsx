@@ -79,6 +79,7 @@ import {
   PLACEMENT_FIELDS,
   primaryOf,
   problemsOf,
+  repeatedTimes,
   sameValues,
   SITE_PAGES,
   subtitleCap,
@@ -1452,7 +1453,8 @@ function Builder({
       ? `Foodz is closed on ${new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(`${values.startDate}T12:00:00Z`))}.`
       : null;
   const problem = noteData?.scheduleProblem ?? null;
-  const twice = problem?.code === 'TIME_AMBIGUOUS' ? problem : null;
+  // Which side's time happens twice is read here, from the form itself (M3, S6).
+  const repeated = readOnly ? [] : repeatedTimes(values, timeZone);
   const zoneWords =
     values.startKind === 'at' ? zoneLine(values.startDate, values.startTime, timeZone) : null;
   const dateInput = (
@@ -1576,36 +1578,29 @@ function Builder({
         ) : null}
         {fieldError('end')}
       </fieldset>
-      {twice && twice.choices ? (
-        <fieldset data-field={twice.words.includes('start') ? 'start' : 'end'}>
-          <legend className="text-body-4 font-medium text-neutral-1">{twice.words}</legend>
-          <div className="mt-1">
-            {twice.choices.map((choice) => {
-              const which = values.startFold || values.endFold ? null : null;
-              void which;
-              const field: 'startFold' | 'endFold' =
-                values.startDate &&
-                values.startTime &&
-                !values.startFold &&
-                values.startKind === 'at'
-                  ? 'startFold'
-                  : 'endFold';
-              return (
+      {repeated.map((twice) => {
+        const field = twice.side === 'start' ? 'startFold' : 'endFold';
+        return (
+          <fieldset key={twice.side} data-field={twice.side}>
+            <legend className="text-body-4 font-medium text-neutral-1">{twice.legend}</legend>
+            <div className="mt-1">
+              {twice.choices.map((choice) => (
                 <label key={choice.fold} className={RADIO_ROW}>
                   <input
                     type="radio"
-                    name={`${id}-fold`}
+                    name={`${id}-${twice.side}-fold`}
                     className={RADIO}
                     checked={values[field] === choice.fold}
                     onChange={() => set({ [field]: choice.fold })}
                   />
                   {choice.words}
                 </label>
-              );
-            })}
-          </div>
-        </fieldset>
-      ) : problem && !twice ? (
+              ))}
+            </div>
+          </fieldset>
+        );
+      })}
+      {problem && problem.code !== 'TIME_AMBIGUOUS' ? (
         <FormAlert variant="error">{problem.words}</FormAlert>
       ) : null}
       <p className="flex items-start gap-2 rounded-xl bg-neutral-7 p-4 text-body-4 text-neutral-1">

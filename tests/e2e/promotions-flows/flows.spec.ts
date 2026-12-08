@@ -688,6 +688,36 @@ test('Taylor restores an earlier version of Lunar New Year feast from History (A
   );
 });
 
+test('Taylor picks which 1:30 am an end in the clock change means, once (A106.5)', async ({
+  page,
+}) => {
+  await signInStaff(page, STAFF.editor, '/admin/campaigns/new');
+  await page.getByText('Home carousel', { exact: true }).click();
+  await page.getByLabel('Title', { exact: true }).fill('Clock change check');
+  await page.getByText('At a date and time', { exact: true }).click();
+  await page.getByLabel('Start date (Boston time)').fill('2027-11-06');
+  await page.getByLabel('Start time (Boston time)').fill('20:00');
+  await page.getByLabel('End date (Boston time)').fill('2027-11-07');
+  await page.getByLabel('End time (Boston time)').fill('01:30');
+
+  // The question names the hour and the day (design 2.9), for the end.
+  const twice = page.getByRole('group', {
+    name: '1:30 am happens twice on Sun, Nov 7, 2027, when clocks go back. Which one?',
+  });
+  await expect(twice).toBeVisible();
+  const second = twice.getByRole('radio', { name: 'The second 1:30 am (EST)' });
+  await second.check();
+  // The first pick holds, and the summary settles on it.
+  await expect(second).toBeChecked();
+  await expect(
+    page.getByText(
+      'Sat, Nov 6, 2027, 8:00 pm → Sun, Nov 7, 1:30 am EST · runs 6 hours and 30 minutes (clocks go back on Sun, Nov 7)',
+    ),
+  ).toBeVisible();
+  await expect(second).toBeChecked();
+  await expect(twice.getByRole('radio', { name: 'The first 1:30 am (EDT)' })).not.toBeChecked();
+});
+
 test('Taylor saves a new Home draft, then deletes it', async ({ page }) => {
   const title = `Spring picnic ${Date.now() % 100000}`;
   await signInStaff(page, STAFF.editor, '/admin/campaigns/new');
