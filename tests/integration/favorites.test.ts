@@ -7,6 +7,7 @@ import { PrismaClient } from '@/server/db/generated/client';
 import { redis } from '@/server/redis';
 import { seedCatalog } from '../../prisma/seeding';
 import { nextHeaders, newBrowser, switchBrowser } from './support/browser';
+import { addDish, hideDish, putBackDish, removeDishes } from './support/menu-states';
 
 /*
  * Favorites (F3 S5) through their Server Actions: hearting, the list, the 100 limit, the demo
@@ -169,6 +170,7 @@ describe('limits (S5.10, B13)', () => {
         description: 'For the favorites limit.',
         priceCents: 1000,
         cuisine: 'THAI' as const,
+        publishedAt: new Date(),
       })),
     });
     try {
@@ -210,6 +212,109 @@ describe('limits (S5.10, B13)', () => {
     expect((await account.updateProfileAction({ name: 'Someone else' }))?.serverError?.code).toBe(
       'DEMO_READ_ONLY',
     );
+  });
+});
+
+describe('dishes off the menu (F12.5 §9.5)', () => {
+  const ids = { hidden: '', draft: '', seasonal: '' };
+
+  beforeAll(async () => {
+    ids.hidden = await addDish(migrator, {
+      slug: 'fav-hidden-stew',
+      title: 'Fav Hidden Stew',
+      state: 'hidden',
+    });
+    ids.draft = await addDish(migrator, {
+      slug: 'fav-draft-wrap',
+      title: 'Fav Draft Wrap',
+      state: 'draft',
+    });
+    ids.seasonal = await addDish(migrator, {
+      slug: 'fav-seasonal-curry',
+      title: 'Fav Seasonal Curry',
+      state: 'on',
+    });
+  });
+
+  afterAll(async () => {
+    await removeDishes(migrator, Object.values(ids));
+  });
+
+  it('refuses to save a hidden dish with its name, and a draft as if it never was', async () => {
+    await signUp();
+    const refused = await favorites.setFavoriteAction({ menuItemId: ids.hidden, on: true });
+    expect(refused?.serverError).toMatchObject({
+      code: 'DISH_NOT_ON_MENU',
+      message: "Fav Hidden Stew is no longer on our menu, so we couldn't save it.",
+    });
+    expect(
+      (await favorites.setFavoriteAction({ menuItemId: ids.draft, on: true }))?.serverError,
+    ).toMatchObject({ code: 'NOT_FOUND', message: "That dish isn't on our menu any more." });
+    // Removing always works.
+    expect(
+      (await favorites.setFavoriteAction({ menuItemId: ids.hidden, on: false }))?.data,
+    ).toMatchObject({ on: false, count: 0 });
+  });
+
+  it('keeps a favorite through a hide: listed apart, not counted, back when put back', async () => {
+    const { userId } = await signUp();
+    await favorites.setFavoriteAction({ menuItemId: ids.seasonal, on: true });
+    await heart('bulgogi');
+    await hideDish(migrator, ids.seasonal);
+    try {
+      const list = (await favorites.listFavoritesAction())?.data;
+      expect(list?.dishes.map((row) => row.slug)).toEqual(['bulgogi']);
+      expect(list?.dishes[0]).toMatchObject({ soldOutWhen: null });
+      expect(list?.offMenu).toEqual([
+        { id: ids.seasonal, title: 'Fav Seasonal Curry', savedAt: expect.any(String) as string },
+      ]);
+      expect(list?.count).toBe(1);
+      expect((await heart('gimbap'))?.data?.count).toBe(2);
+      expect((await account.getAccountAction())?.data?.favoriteCount).toBe(2);
+      // Nothing is removed by itself, and the export lists every favorite.
+      expect(await migrator.favorite.count({ where: { userId } })).toBe(3);
+      expect((await account.exportMyDataAction())?.data?.data?.favorites).toHaveLength(3);
+    } finally {
+      await putBackDish(migrator, ids.seasonal);
+    }
+    const back = (await favorites.listFavoritesAction())?.data;
+    expect(back?.dishes.map((row) => row.slug)).toEqual([
+      'gimbap',
+      'bulgogi',
+      'fav-seasonal-curry',
+    ]);
+    expect(back?.offMenu).toEqual([]);
+  });
+
+  it('counts only favorites on the menu toward the 100 (S6.2)', async () => {
+    const { userId } = await signUp();
+    const tag = uuid().slice(-8);
+    const published = new Date();
+    await migrator.menuItem.createMany({
+      data: Array.from({ length: 100 }, (_, i) => ({
+        slug: `hidden-limit-${tag}-${i}`,
+        title: `Hidden limit dish ${tag} ${i}`,
+        description: 'For the favorites limit, taken off the menu.',
+        priceCents: 1000,
+        cuisine: 'THAI' as const,
+        publishedAt: published,
+        hiddenAt: i < 10 ? published : null,
+      })),
+    });
+    try {
+      const extra = await migrator.menuItem.findMany({
+        where: { slug: { startsWith: `hidden-limit-${tag}-` } },
+        select: { id: true },
+      });
+      await migrator.favorite.createMany({
+        data: extra.map((row) => ({ userId, menuItemId: row.id })),
+      });
+      expect((await heart('gimbap'))?.data?.count).toBe(91);
+    } finally {
+      await migrator.menuItem.deleteMany({
+        where: { slug: { startsWith: `hidden-limit-${tag}-` } },
+      });
+    }
   });
 });
 
