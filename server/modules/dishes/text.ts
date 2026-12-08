@@ -445,11 +445,20 @@ export function problemWords(facts: ProblemFacts): string {
       return SPECIALS_FULL_WORDS;
     case 'FIELD_NOT_ALLOWED':
     default:
+      if (facts.why === 'characters') return DISH_FIELD_ERRORS.characters;
+      if (facts.why === 'length') return lengthWords(facts.field);
       if (facts.why === 'price') return 'Change the price with Change price.';
       if (facts.why === 'seeded') return SEEDED_CREDIT_WORDS;
       if (facts.why === 'seeded-credited') return SEEDED_CREDITED_WORDS;
       return DISH_FIELD_ERRORS.notHere;
   }
+}
+
+function lengthWords(field: string): string {
+  if (field === 'title') return DISH_FIELD_ERRORS.titleLength;
+  if (field === 'description') return DISH_FIELD_ERRORS.descriptionLength;
+  if (field.startsWith('flavors.')) return DISH_FIELD_ERRORS.flavor;
+  return DISH_FIELD_ERRORS.notHere;
 }
 
 /** "Fix 3 things to save" · "Fix 2 things to put Japchae on the menu" */

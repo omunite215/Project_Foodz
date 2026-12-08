@@ -835,10 +835,12 @@ function stateOutcomeError(
       return refusal('MENU_FULL', MENU_FULL_WORDS.menu, 409, { limit: 'menu' });
     case 'not-ready':
       return notReadyRefusal(out, title);
-    case 'invalid':
-      return new AppError('INVALID_INPUT', DISH_FIELD_ERRORS.hideReasonLong, 422, {
-        fieldErrors: { reason: [DISH_FIELD_ERRORS.hideReasonLong] },
-      });
+    case 'invalid': {
+      const why = list(out.problems).find(isRecord)?.why;
+      const words =
+        why === 'characters' ? DISH_FIELD_ERRORS.characters : DISH_FIELD_ERRORS.hideReasonLong;
+      return new AppError('INVALID_INPUT', words, 422, { fieldErrors: { reason: [words] } });
+    }
     default:
       return null;
   }

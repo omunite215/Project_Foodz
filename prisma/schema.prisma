@@ -376,6 +376,16 @@ model MenuItemEvent {
   @@map("menu_item_events")
 }
 
+/// Deployment facts the dish functions check against (F12.5 security S3): `photo_base`, the
+/// public storage's address, and `deployment`. Only the migrator writes them (prisma/seed.ts).
+model AppSetting {
+  name      String   @id
+  value     String
+  updatedAt DateTime @default(now()) @map("updated_at")
+
+  @@map("app_settings")
+}
+
 /// One row per category: its order's version, for the menu order's races (F12.5 §1.6).
 model MenuOrder {
   cuisine     Cuisine  @id

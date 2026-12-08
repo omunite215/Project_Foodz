@@ -4,6 +4,7 @@ import { CreateBucketCommand, S3Client } from '@aws-sdk/client-s3';
 import path from 'node:path';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { RedisContainer, type StartedRedisContainer } from '@testcontainers/redis';
+import { Client } from 'pg';
 import { GenericContainer, type StartedTestContainer, Wait } from 'testcontainers';
 import type { TestProject } from 'vitest/node';
 
@@ -90,10 +91,27 @@ export async function setup(project: TestProject) {
     },
   );
 
+  await recordStorage(migratorUrl, `${s3Endpoint}/${S3_TEST.publicBucket}`);
+
   project.provide('databaseUrl', databaseUrl);
   project.provide('migratorUrl', migratorUrl);
   project.provide('redisUrl', redis.getConnectionUrl());
   project.provide('s3Endpoint', s3Endpoint);
+}
+
+/** As the seed does: the public storage photos are uploaded to (setup-env.ts's S3_PUBLIC_URL). */
+async function recordStorage(migratorUrl: string, photoBase: string) {
+  const client = new Client({ connectionString: migratorUrl });
+  await client.connect();
+  try {
+    await client.query(
+      `INSERT INTO app_settings (name, value) VALUES ('photo_base', $1), ('deployment', 'local')
+       ON CONFLICT (name) DO UPDATE SET value = EXCLUDED.value`,
+      [photoBase],
+    );
+  } finally {
+    await client.end();
+  }
 }
 
 /**

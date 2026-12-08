@@ -103,6 +103,10 @@ export const DISH_FIELD_ERRORS = {
   link: 'Links must start with https://.',
   notHere: "You can't change that here.",
   hideReasonLong: 'Keep the reason to 200 characters.',
+  /** The database's own text rules (security S4); the form's cleaning never reaches them. */
+  characters: 'Remove the hidden formatting characters.',
+  titleLength: 'Use 2 to 50 characters.',
+  descriptionLength: 'Use 20 to 500 characters.',
 } as const;
 
 // ------------------------------------------------------------------ text fields

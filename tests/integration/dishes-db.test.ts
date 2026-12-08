@@ -5,6 +5,7 @@ import type { Role } from '@/server/auth/roles';
 import { db } from '@/server/db/client';
 import { type Actor, runAs } from '@/server/db/context';
 import { PrismaClient } from '@/server/db/generated/client';
+import { inTurn } from '@/server/modules/promotions/in-turn';
 import { seedPhotoCredits } from '../../prisma/seeding/menu';
 import { untilUndoEnds } from './support/menu-states';
 import { fixtureOrderNumber } from './support/order-number';
@@ -17,7 +18,8 @@ import { fixtureOrderNumber } from './support/order-number';
 
 let migrator: PrismaClient;
 const TAG = uuid().slice(-6);
-const PUBLIC_URL = 'https://files.test/foodz-public';
+// This site's storage, as the database knows it (tests/integration/global-setup.ts).
+const PUBLIC_URL = process.env.S3_PUBLIC_URL ?? '';
 
 type Outcome = Record<string, unknown> & { outcome: string };
 type Problem = { field: string; code: string; why?: string; holderId?: string };
@@ -172,6 +174,15 @@ async function upload(owner: Actor, extra: Record<string, unknown> = {}) {
   return { id: row.id, url: `${PUBLIC_URL}/${row.key}` };
 }
 
+const newPhoto = (photo: { id: string; url: string }) => ({
+  kind: 'new',
+  id: photo.id,
+  url: photo.url,
+  alt: null,
+  decorative: true,
+  credit: null,
+});
+
 const credit = {
   source: 'UNSPLASH',
   author: 'Jane Doe',
@@ -253,7 +264,7 @@ describe('app_save_dish (§4.2)', () => {
         title: `pho bo ${TAG}`,
         slug: String(holder.slug),
         priceCents: null,
-        flavors: ['Lime', 'lime', 'a', 'b', 'c', 'd', 'e', 'f', 'g'],
+        flavors: ['Lime', 'lime', 'Mint', 'Salt', 'Dill', 'Sage', 'Basil', 'Chili', 'Garlic'],
       }),
     );
     expect(result.outcome).toBe('invalid');
@@ -1185,5 +1196,95 @@ describe('seeded photos and their credits (§1.3, §1.8)', () => {
         data: { creditSource: 'OWN', creditAuthor: 'Foodz' },
       }),
     ).rejects.toThrow(/menu_item_photos_seeded_credit/);
+  });
+});
+
+describe("a new photo comes from this site's storage (§1.3)", () => {
+  it('refuses another host, or the right key at another address', async () => {
+    const a = await upload(taylor);
+    const key = a.url.slice(PUBLIC_URL.length + 1);
+    const elsewhere = [
+      `https://evil.example/anything/${key}`,
+      `http://127.0.0.1:9/${key}`,
+      `${PUBLIC_URL}/other/${key}`,
+    ];
+    const answers = await inTurn(elsewhere, (url) =>
+      save(
+        taylor,
+        content({
+          photos: [{ kind: 'new', id: a.id, url, alt: null, decorative: true, credit: null }],
+        }),
+      ),
+    );
+    expect(answers.map(problemsOf)).toEqual(elsewhere.map(() => ['photos.0:PHOTO_NOT_USABLE']));
+    expect((await created(taylor, { photos: [newPhoto(a)] })).outcome).toBe('done');
+  });
+
+  it('takes plain http on this machine only outside production', async () => {
+    const a = await upload(taylor);
+    await migrator.$executeRaw`UPDATE app_settings SET value = 'production' WHERE name = 'deployment'`;
+    try {
+      expect(problemsOf(await save(taylor, content({ photos: [newPhoto(a)] })))).toEqual([
+        'photos.0:PHOTO_NOT_USABLE',
+      ]);
+    } finally {
+      await migrator.$executeRaw`UPDATE app_settings SET value = 'local' WHERE name = 'deployment'`;
+    }
+    expect((await created(taylor, { photos: [newPhoto(a)] })).outcome).toBe('done');
+  });
+});
+
+describe('text the functions refuse (§2)', () => {
+  it('refuses a name over 50 characters and a flavor outside 2 to 40', async () => {
+    const result = await save(
+      taylor,
+      content({ title: `${'x'.repeat(45)} ${TAG}`, flavors: ['f'.repeat(41), 'a', 'Garlic'] }),
+    );
+    expect(result.outcome).toBe('invalid');
+    expect(result.problems).toEqual([
+      { field: 'title', code: 'FIELD_NOT_ALLOWED', why: 'length' },
+      { field: 'flavors.0', code: 'FIELD_NOT_ALLOWED', why: 'length' },
+      { field: 'flavors.1', code: 'FIELD_NOT_ALLOWED', why: 'length' },
+    ]);
+  });
+
+  it('refuses control and direction characters in every text a person types', async () => {
+    const a = await upload(taylor);
+    const result = await save(
+      taylor,
+      content({
+        title: `Kimchi \u202E ${TAG}`,
+        description: 'A dish with a bell \u0007 in its description.',
+        flavors: ['Garlic \u2066'],
+        photos: [
+          {
+            kind: 'new',
+            id: a.id,
+            url: a.url,
+            alt: 'A bowl \u202D of kimchi',
+            decorative: false,
+            credit: { ...credit, author: 'Jane \u0007 Doe', title: 'Kimchi \u2069' },
+          },
+        ],
+      }),
+    );
+    expect(problemsOf(result)).toEqual([
+      'title:FIELD_NOT_ALLOWED',
+      'description:FIELD_NOT_ALLOWED',
+      'flavors.0:FIELD_NOT_ALLOWED',
+      'photos.0.alt:FIELD_NOT_ALLOWED',
+      'photos.0.credit.author:FIELD_NOT_ALLOWED',
+      'photos.0.credit.title:FIELD_NOT_ALLOWED',
+    ]);
+    expect((result.problems as Problem[]).every((problem) => problem.why === 'characters')).toBe(
+      true,
+    );
+    const dish = await created(taylor, { mode: 'put-on' });
+    expect(
+      await state(taylor, String(dish.dishId), 'hide', { reason: 'Out \u202E today' }),
+    ).toEqual({
+      outcome: 'invalid',
+      problems: [{ field: 'reason', code: 'FIELD_NOT_ALLOWED', why: 'characters' }],
+    });
   });
 });

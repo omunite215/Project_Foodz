@@ -52,6 +52,9 @@ const TODAY_512PM = new Date('2026-12-11T22:12:00Z');
 const MON_DEC_7 = new Date('2026-12-07T19:00:00Z');
 const SAT_OCT_31 = new Date('2026-10-31T16:00:00Z');
 
+const refused = (field: string, why: string) =>
+  problemWords({ field, code: 'FIELD_NOT_ALLOWED', why });
+
 describe('people', () => {
   it('names the kitchen with its role, office staff alone, the seed and the system', () => {
     expect(actorWords({ kind: 'staff', name: 'Alex Kim', role: 'kitchen' })).toBe(
@@ -297,6 +300,16 @@ describe('problems', () => {
         justCreatedBy: 'Taylor Brooks',
       }),
     ).toBe('Japchae was just created by Taylor Brooks.');
+  });
+
+  it("words the database's own text refusals: lengths and hidden characters", () => {
+    expect(refused('title', 'length')).toBe('Use 2 to 50 characters.');
+    expect(refused('description', 'length')).toBe('Use 20 to 500 characters.');
+    expect(refused('flavors.3', 'length')).toBe('Each extra flavor needs 2 to 40 characters.');
+    expect(refused('photos.1.credit.author', 'characters')).toBe(
+      'Remove the hidden formatting characters.',
+    );
+    expect(refused('photos.0', 'length')).toBe("You can't change that here.");
   });
 
   it('words addresses taken, used before and malformed', () => {

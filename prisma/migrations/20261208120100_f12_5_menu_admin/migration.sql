@@ -39,6 +39,37 @@ CREATE OR REPLACE FUNCTION app_photo_url_ok(url text) RETURNS boolean
       AND url ~ '^(/(?![/\\])[A-Za-z0-9/_.%-]+|https://[^[:space:][:cntrl:]]+|http://(127(\.[0-9]{1,3}){3}|localhost)(:[0-9]{1,5})?/[^[:space:][:cntrl:]]*)$'
   $$;
 
+-- Text a person typed: no control characters, and none of the direction overrides and isolates
+-- (U+202A to U+202E, U+2066 to U+2069) that make text read in another order than it is stored.
+CREATE OR REPLACE FUNCTION app_plain_text_ok(t text) RETURNS boolean
+  LANGUAGE sql IMMUTABLE
+  AS $$ SELECT t IS NULL OR t !~ '[[:cntrl:]\u202A-\u202E\u2066-\u2069]' $$;
+
+-- Deployment facts the functions check against, written by the migrator only (prisma/seed.ts,
+-- from the migration task's environment): `photo_base`, the public storage's address that every
+-- uploaded photo's address starts with, and `deployment`. The app role can't read or change them.
+CREATE TABLE "app_settings" (
+  "name" TEXT NOT NULL PRIMARY KEY CHECK ("name" IN ('photo_base', 'deployment')),
+  "value" TEXT NOT NULL CHECK (char_length("value") BETWEEN 1 AND 2048),
+  "updated_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+ALTER TABLE "app_settings" ENABLE ROW LEVEL SECURITY;
+
+-- An uploaded photo's address (security S3): this site's public storage and the upload's key,
+-- exactly. Plain http is this machine's storage only (a loopback address), and never in
+-- production. No setting, no new photo.
+CREATE OR REPLACE FUNCTION app_upload_url_ok(url text, upload_key text) RETURNS boolean
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
+  AS $$
+    SELECT url IS NOT NULL AND upload_key IS NOT NULL AND EXISTS (
+      SELECT 1 FROM app_settings b
+      WHERE b.name = 'photo_base'
+        AND url = rtrim(b.value, '/') || '/' || upload_key
+        AND (b.value ~ '^https://[^/?#@[:space:][:cntrl:]]+(/|$)'
+          OR (b.value ~ '^http://(127(\.[0-9]{1,3}){3}|localhost)(:[0-9]{1,5})?(/|$)'
+            AND NOT EXISTS (SELECT 1 FROM app_settings p WHERE p.name = 'deployment' AND p.value = 'production'))))
+  $$;
+
 -- The dish a site path points at: /menu/<slug>, with an optional query or fragment.
 CREATE OR REPLACE FUNCTION app_href_dish_slug(href text) RETURNS text
   LANGUAGE sql IMMUTABLE
@@ -441,6 +472,8 @@ BEGIN
   END IF;
   IF nullif(btrim(cr ->> 'author'), '') IS NULL OR char_length(cr ->> 'author') > 60 THEN
     problems := problems || jsonb_build_object('field', at || '.author', 'code', 'PHOTO_CREDIT_REQUIRED', 'why', 'author');
+  ELSIF NOT app_plain_text_ok(cr ->> 'author') THEN
+    problems := problems || jsonb_build_object('field', at || '.author', 'code', 'FIELD_NOT_ALLOWED', 'why', 'characters');
   END IF;
   IF NOT app_credit_link_ok(nullif(cr ->> 'authorUrl', '')) THEN
     problems := problems || jsonb_build_object('field', at || '.authorUrl', 'code', 'CREDIT_LINK_INVALID');
@@ -453,6 +486,8 @@ BEGIN
   END IF;
   IF char_length(cr ->> 'title') > 100 THEN
     problems := problems || jsonb_build_object('field', at || '.title', 'code', 'PHOTO_CREDIT_REQUIRED', 'why', 'title');
+  ELSIF NOT app_plain_text_ok(cr ->> 'title') THEN
+    problems := problems || jsonb_build_object('field', at || '.title', 'code', 'FIELD_NOT_ALLOWED', 'why', 'characters');
   END IF;
   IF src IN ('FLICKR', 'WIKIMEDIA', 'OTHER') THEN
     IF lic IS NULL THEN
@@ -685,7 +720,30 @@ BEGIN
   END IF;
   goes_on := mode = 'put-on' OR st = 'on';
 
-  -- §2: every rule together.
+  -- §2: every rule together. First what the service cleans and counts (security S4): lengths in
+  -- characters, and no control or direction characters in what a person typed. A dish keeps
+  -- text it already had.
+  IF creating OR new_title IS DISTINCT FROM prev.title THEN
+    IF char_length(btrim(coalesce(new_title, ''))) NOT BETWEEN 2 AND 50 THEN
+      problems := problems || jsonb_build_object('field', 'title', 'code', 'FIELD_NOT_ALLOWED', 'why', 'length');
+    ELSIF NOT app_plain_text_ok(new_title) THEN
+      problems := problems || jsonb_build_object('field', 'title', 'code', 'FIELD_NOT_ALLOWED', 'why', 'characters');
+    END IF;
+  END IF;
+  IF creating OR new_description IS DISTINCT FROM prev.description THEN
+    IF char_length(btrim(coalesce(new_description, ''))) NOT BETWEEN 20 AND 500 THEN
+      problems := problems || jsonb_build_object('field', 'description', 'code', 'FIELD_NOT_ALLOWED', 'why', 'length');
+    ELSIF NOT app_plain_text_ok(new_description) THEN
+      problems := problems || jsonb_build_object('field', 'description', 'code', 'FIELD_NOT_ALLOWED',
+        'why', 'characters');
+    END IF;
+  END IF;
+  problems := problems || coalesce((
+    SELECT jsonb_agg(jsonb_build_object('field', 'flavors.' || (f.n - 1), 'code', 'FIELD_NOT_ALLOWED',
+      'why', CASE WHEN char_length(f.x) NOT BETWEEN 2 AND 40 THEN 'length' ELSE 'characters' END) ORDER BY f.n)
+    FROM unnest(new_flavors) WITH ORDINALITY AS f(x, n)
+    WHERE NOT (f.x = ANY (coalesce(prev.flavors, '{}')))
+      AND (char_length(f.x) NOT BETWEEN 2 AND 40 OR NOT app_plain_text_ok(f.x))), '[]');
   SELECT id INTO holder FROM menu_items
   WHERE lower(foodz_unaccent(title)) = lower(foodz_unaccent(new_title)) AND id <> this_id LIMIT 1;
   IF FOUND THEN
@@ -746,7 +804,7 @@ BEGIN
         CONTINUE;
       END IF;
       IF up.status <> 'READY' OR up.shape IS NULL OR NOT app_photo_url_ok(ph ->> 'url')
-        OR right(ph ->> 'url', char_length(up.key) + 1) <> '/' || up.key THEN
+        OR NOT app_upload_url_ok(ph ->> 'url', up.key) THEN
         problems := problems || jsonb_build_object('field', 'photos.' || (n - 1), 'code', 'PHOTO_NOT_USABLE');
         CONTINUE;
       END IF;
@@ -775,6 +833,9 @@ BEGIN
     END IF;
     IF char_length(ph ->> 'alt') > 150 THEN
       problems := problems || jsonb_build_object('field', 'photos.' || (n - 1) || '.alt', 'code', 'PHOTO_NOT_USABLE');
+    ELSIF NOT app_plain_text_ok(ph ->> 'alt') THEN
+      problems := problems || jsonb_build_object('field', 'photos.' || (n - 1) || '.alt', 'code', 'FIELD_NOT_ALLOWED',
+        'why', 'characters');
     END IF;
 
     cr := CASE WHEN jsonb_typeof(ph -> 'credit') = 'object' THEN ph -> 'credit' END;
@@ -1202,6 +1263,9 @@ BEGIN
     IF char_length(reason) > 200 THEN
       RETURN jsonb_build_object('outcome', 'invalid', 'problems', jsonb_build_array(
         jsonb_build_object('field', 'reason', 'code', 'FIELD_NOT_ALLOWED', 'why', 'length')));
+    ELSIF NOT app_plain_text_ok(reason) THEN
+      RETURN jsonb_build_object('outcome', 'invalid', 'problems', jsonb_build_array(
+        jsonb_build_object('field', 'reason', 'code', 'FIELD_NOT_ALLOWED', 'why', 'characters')));
     END IF;
     -- Card orders waiting for payment that hold the dish (CP2).
     unpaid := coalesce((SELECT jsonb_agg(jsonb_build_object('id', o.id, 'number', o.number) ORDER BY o.number)
@@ -1728,7 +1792,7 @@ $$;
 -- ---------------------------------------------------------------- grants (three roles)
 
 REVOKE ALL ON FUNCTION app_dish_address_ok(text), app_credit_link_ok(text), app_photo_url_ok(text),
-  app_href_dish_slug(text), app_dish_undo_until(integer), app_dish_state_of(menu_items), app_dish_actor(),
+  app_plain_text_ok(text), app_upload_url_ok(text, text), app_href_dish_slug(text), app_dish_undo_until(integer), app_dish_state_of(menu_items), app_dish_actor(),
   app_dish_event(uuid, text, integer, jsonb, timestamp(3), uuid, uuid, text, text), app_dish_latest(uuid),
   app_dish_brief(uuid), app_dish_end_position("Cuisine", uuid), app_dish_photo_list(uuid),
   app_dish_sync_images(uuid), app_dish_changes(menu_items, menu_items), app_dish_missing(menu_items),
@@ -1758,8 +1822,10 @@ BEGIN
     GRANT UPDATE ("is_available", "sold_out_at", "sold_out_by", "updated_at") ON "menu_items" TO foodz_app;
     REVOKE ALL ON "menu_item_photos", "menu_item_old_slugs", "menu_item_events", "menu_orders" FROM foodz_app;
     GRANT SELECT ON "menu_item_photos", "menu_item_old_slugs", "menu_item_events", "menu_orders" TO foodz_app;
+    REVOKE ALL ON "app_settings" FROM foodz_app;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'foodz_readonly') THEN
+    REVOKE ALL ON "app_settings" FROM foodz_readonly;
     REVOKE ALL ON "menu_item_photos", "menu_item_old_slugs", "menu_item_events", "menu_orders" FROM foodz_readonly;
   END IF;
 END
