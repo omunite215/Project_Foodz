@@ -147,16 +147,23 @@ export async function promotionsAccess(screen: 'campaigns' | 'coupons'): Promise
   return { kind: 'allowed', actor, shell };
 }
 
-/** A campaigns or coupons page's tab title, or the gate's. */
+/**
+ * A campaigns or coupons page's tab title, or the gate's. `adminOnly`: a page only ADMIN (and
+ * the demo admin) opens, such as a new coupon, is the gate's for everyone else (N4).
+ */
 export async function promotionsPageMetadata(
   screen: 'campaigns' | 'coupons',
   title: string,
+  { adminOnly = false }: { adminOnly?: boolean } = {},
 ): Promise<Metadata> {
   const shell = await loadStaffShell();
   if (shell.kind === 'notStaff') return STOREFRONT_NOT_FOUND;
   if (shell.kind === 'twoFactorRequired') return { title: GATE_TAB_TITLES.twoFactor };
   if (shell.kind === 'staff' && !shell.screens.includes(screen)) {
     return { title: GATE_TAB_TITLES[`${screen}NoAccess`] };
+  }
+  if (adminOnly && shell.kind === 'staff' && shell.user.role !== 'admin') {
+    return { title: GATE_TAB_TITLES.couponCreateNoAccess };
   }
   return { title };
 }

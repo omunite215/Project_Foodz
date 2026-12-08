@@ -412,6 +412,22 @@ test('the kitchen tablet gets no campaign or coupon data and hears none of their
   }
 });
 
+test('support at a new coupon gets the gate, titled No access, and goes back to coupons (N4)', async ({
+  page,
+}) => {
+  await signInStaff(page, STAFF.support, '/admin/coupons/new');
+  await expect(
+    page.getByRole('heading', { level: 1, name: "You don't have access to this page" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText('Only an admin can create coupons. Ask one if you need a new code.'),
+  ).toBeVisible();
+  await expect(page).toHaveTitle('No access | Foodz Admin');
+  await page.getByRole('link', { name: 'Back to coupons' }).click();
+  await expect(page).toHaveURL(/\/admin\/coupons$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Coupons' })).toBeVisible();
+});
+
 test('a content editor at coupons is sent back to campaigns', async ({ page }) => {
   await signInStaff(page, STAFF.editor, '/admin/coupons');
   await expect(
