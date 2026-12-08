@@ -19,6 +19,7 @@ import {
   statusWords,
   summaryWords,
   twiceWords,
+  versionLineWords,
 } from './text';
 
 const ZONE = 'America/New_York';
@@ -421,6 +422,23 @@ describe('history words', () => {
         ZONE,
       ).sentence,
     ).toBe('v6 · Taylor Brooks · Subtitle, Dishes · current');
+  });
+
+  it('reads "on" for another day and "at" for a time today (staff acceptance N6)', () => {
+    const facts = { actorName: 'Taylor Brooks', actorKind: 'staff', kind: 'created' };
+    expect(versionLineWords(3, { ...facts, at: at('2026-12-01T19:54:00Z') }, T, ZONE)).toBe(
+      'v3 · created by Taylor Brooks on Tue, Dec 1, 2:54 pm',
+    );
+    expect(versionLineWords(3, { ...facts, at: at('2026-12-04T22:12:00Z') }, T, ZONE)).toBe(
+      'v3 · created by Taylor Brooks at 5:12 pm',
+    );
+    expect(
+      historyWords(
+        { ...base, kind: 'ended-early', at: at('2026-12-01T19:54:00Z'), data: {} },
+        T,
+        ZONE,
+      ).sentence,
+    ).toBe('Ended early by Taylor Brooks on Tue, Dec 1, 2:54 pm');
   });
 
   it('cuts a duplicate’s title to 60 characters', () => {

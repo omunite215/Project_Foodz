@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  COUPON_REFUSALS,
   campaignAlertWords,
   campaignNamingWords,
   cartsGetWords,
@@ -140,6 +141,20 @@ describe('a campaign naming the code (design 6.4, staff acceptance S3)', () => {
     );
     expect(campaignAlertWords('Korean BBQ weekend', 'Hurry!')).toBe(
       "Korean BBQ weekend shows this code. Its subtitle says 'Hurry!' Update it?",
+    );
+  });
+});
+
+describe('when someone else changed it (staff acceptance N6)', () => {
+  const NOW = new Date('2026-12-04T22:30:00Z');
+  const ZONE = 'America/New_York';
+
+  it('reads "at" for a time today and "on" for another day', () => {
+    expect(COUPON_REFUSALS.stale('Robin', new Date('2026-12-04T22:12:00Z'), [], NOW, ZONE)).toBe(
+      'Robin changed this coupon at 5:12 pm. Review the change, then save again.',
+    );
+    expect(COUPON_REFUSALS.stale('Robin', new Date('2026-12-01T19:54:00Z'), [], NOW, ZONE)).toBe(
+      'Robin changed this coupon on Tue, Dec 1, 2:54 pm. Review the change, then save again.',
     );
   });
 });
