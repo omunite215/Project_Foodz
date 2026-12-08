@@ -72,8 +72,16 @@ export function findDishes(
   });
 }
 
-export function findDishBySlug(ctx: DbContext, slug: string) {
-  return db(ctx).menuItem.findUnique({ where: { slug, ...onMenuWhere }, select: detailFields });
+/**
+ * The dish a campaign button's `/menu/<slug>` names, by its current or an old address (F12.5
+ * §18.9). Unlike the storefront's reads it finds a hidden dish too, and says so with `onMenu`;
+ * a draft is never found.
+ */
+export function findLinkedDish(ctx: DbContext, slug: string) {
+  return db(ctx).menuItem.findFirst({
+    where: { publishedAt: { not: null }, OR: [{ slug }, { oldSlugs: { some: { slug } } }] },
+    select: { title: true, slug: true, onMenu: true },
+  });
 }
 
 /** Other available dishes of the same cuisine, most ordered first. */

@@ -2,6 +2,7 @@ import 'server-only';
 import { Prisma } from '@/server/db/generated/client';
 import { db } from '@/server/db/client';
 import type { DbContext } from '@/server/db/context';
+import { onMenuWhere } from '@/server/modules/menu/on-menu';
 import type { CampaignPlacement } from './schema';
 
 /*
@@ -157,6 +158,7 @@ export function findCoupons(ctx: DbContext, ids: readonly string[]) {
   return db(ctx).coupon.findMany({ where: { id: { in: [...ids] } }, select: couponFacts });
 }
 
+/** Dishes by id whatever their state, with it: a featured dish may be hidden since (F12.5 §18.9). */
 export function findDishes(ctx: DbContext, ids: readonly string[]) {
   if (ids.length === 0) return Promise.resolve([]);
   return db(ctx).menuItem.findMany({
@@ -168,12 +170,15 @@ export function findDishes(ctx: DbContext, ids: readonly string[]) {
       cuisine: true,
       priceCents: true,
       isAvailable: true,
+      onMenu: true,
+      publishedAt: true,
     },
   });
 }
 
 export function findAllDishes(ctx: DbContext) {
   return db(ctx).menuItem.findMany({
+    where: onMenuWhere,
     orderBy: [{ cuisine: 'asc' }, { title: 'asc' }],
     select: {
       id: true,
@@ -184,10 +189,6 @@ export function findAllDishes(ctx: DbContext) {
       isAvailable: true,
     },
   });
-}
-
-export function findDishBySlug(ctx: DbContext, slug: string) {
-  return db(ctx).menuItem.findUnique({ where: { slug }, select: { id: true, slug: true } });
 }
 
 export function findUpload(ctx: DbContext, id: string) {

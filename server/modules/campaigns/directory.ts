@@ -975,9 +975,12 @@ export async function getCampaignVersion(
 
     // What can come back: dishes still on the menu, a code still usable on a campaign.
     const leftOut: string[] = [];
+    // A dish featured now may stay while hidden; one the restore features anew must be on the menu.
+    const featured = new Set(record.menuItems.map((d) => d.id));
     const keptDishes = version.dishIds.filter((id) => {
-      if (dishTitle.has(id)) return true;
-      leftOut.push(leftOutDishWords('A dish'));
+      const dish = dishes.find((d) => d.id === id);
+      if (dish && (dish.onMenu || (dish.publishedAt !== null && featured.has(id)))) return true;
+      leftOut.push(leftOutDishWords(dish?.title ?? 'A dish'));
       return false;
     });
     let couponId = version.couponId;

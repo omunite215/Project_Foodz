@@ -6,6 +6,7 @@ import { PrismaClient } from '@/server/db/generated/client';
 import { seedCatalog } from '../../prisma/seeding';
 import { nextHeaders, switchBrowser } from './support/browser';
 import { campaignIdsNow, clearCampaignsSince } from './support/campaigns';
+import { addDish, hideDish, removeDishes } from './support/menu-states';
 import { type StaffMember, staffMember } from './support/staff';
 
 /*
@@ -811,5 +812,127 @@ describe('the storefront catalog (§8)', () => {
       expect(Number(epoch)).toBeGreaterThan(Number(seen.at(-1)));
       seen.push(epoch);
     }
+  });
+});
+
+// ------------------------------------------------------------------ dishes off the menu (F12.5 §18.9)
+
+const notesFor = (extra: Record<string, unknown>) => {
+  switchBrowser(taylor.browser);
+  return actions.campaignNotesAction({
+    placement: 'HOME_CAROUSEL',
+    content: { dishIds: [gimbap] },
+    ...extra,
+  });
+};
+
+describe('dishes off the menu (F12.5 §18.9)', () => {
+  const tag = uuid().slice(-6);
+  const made: string[] = [];
+  let japchae: string;
+  let hiddenBowl: string;
+  const oldSlug = `basil-bowl-${tag}`;
+
+  beforeAll(async () => {
+    japchae = await addDish(migrator, { slug: `japchae-${tag}`, title: 'Japchae', state: 'on' });
+    hiddenBowl = await addDish(migrator, {
+      slug: `hidden-bowl-${tag}`,
+      title: 'Hidden Bowl',
+      state: 'hidden',
+    });
+    made.push(
+      japchae,
+      hiddenBowl,
+      await addDish(migrator, { slug: `draft-bowl-${tag}`, title: 'Draft Bowl', state: 'draft' }),
+    );
+    await migrator.menuItemOldSlug.create({
+      data: { slug: oldSlug, menuItemId: japchae, replacedAt: new Date() },
+    });
+  });
+
+  afterAll(async () => {
+    await clearCampaignsSince(migrator, keptCampaigns);
+    await removeDishes(migrator, made);
+  });
+
+  it('takes a button to an old address, and offers the new one', async () => {
+    const href = `/menu/${oldSlug}`;
+    const saved = await save(taylor, {
+      content: content({ button: { label: 'Order now', href } }),
+    });
+    expect(saved?.serverError).toBeUndefined();
+    const notes = await notesFor({ content: { button: { label: 'Order now', href } } });
+    expect(notes?.data).toMatchObject({
+      linkNoteWords: `${href} now leads to /menu/japchae-${tag}. Use the new address?`,
+      linkCurrentHref: `/menu/japchae-${tag}`,
+    });
+  });
+
+  it('takes a button to a hidden dish, and says customers will not see it', async () => {
+    const href = `/menu/hidden-bowl-${tag}`;
+    const saved = await save(taylor, {
+      content: content({ button: { label: 'Order now', href } }),
+    });
+    expect(saved?.serverError).toBeUndefined();
+    const notes = await notesFor({ content: { button: { label: 'Order now', href } } });
+    expect(notes?.data).toMatchObject({
+      linkNoteWords:
+        "Hidden Bowl is hidden, so customers won't see this button until it's put back.",
+      linkCurrentHref: null,
+    });
+  });
+
+  it("refuses a draft's address in words, and a hidden dish featured anew", async () => {
+    const href = `/menu/draft-bowl-${tag}`;
+    const linked = await save(taylor, {
+      content: content({ button: { label: 'Order now', href } }),
+    });
+    expect(linked?.serverError?.details?.problems).toContainEqual(
+      expect.objectContaining({
+        field: 'button',
+        code: 'DISH_NOT_FOUND',
+        words: `${href} isn't a dish on the menu.`,
+      }),
+    );
+    const featured = await save(taylor, { content: content({ dishIds: [hiddenBowl] }) });
+    expect(featured?.serverError?.details?.problems).toContainEqual(
+      expect.objectContaining({ field: 'dishes', code: 'DISH_NOT_FOUND' }),
+    );
+  });
+
+  it('keeps a featured dish hidden since, with a note on its row', async () => {
+    const kept = await addDish(migrator, {
+      slug: `kept-bowl-${tag}`,
+      title: 'Kept Bowl',
+      state: 'on',
+    });
+    made.push(kept);
+    const first = await save(taylor, { content: content({ dishIds: [kept] }) });
+    expect(first?.serverError).toBeUndefined();
+    const campaign = first.data!.campaign;
+    await hideDish(migrator, kept);
+    const again = await save(taylor, {
+      campaignId: campaign.id,
+      expectedVersion: campaign.version,
+      mode: 'draft',
+      content: content({ title: 'Kept bowl night', dishIds: [kept] }),
+    });
+    expect(again?.serverError).toBeUndefined();
+    const notes = await notesFor({ campaignId: campaign.id, content: { dishIds: [kept] } });
+    expect(notes?.data?.dishes).toEqual([
+      {
+        id: kept,
+        title: 'Kept Bowl',
+        soldOutWords: null,
+        sharedWords: null,
+        goneWords: null,
+        hiddenWords: "Hidden from the menu. The banner leaves it out until it's put back.",
+      },
+    ]);
+    const fresh = await notesFor({ content: { dishIds: [kept] } });
+    expect(fresh?.data?.dishes[0]).toMatchObject({
+      goneWords: expect.any(String),
+      hiddenWords: null,
+    });
   });
 });
