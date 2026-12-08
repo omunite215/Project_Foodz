@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  campaignAlertWords,
+  campaignNamingWords,
   cartsGetWords,
   couponStatusWords,
   customerEndsWords,
@@ -123,5 +125,21 @@ describe('"What customers see" (design 6.3)', () => {
       'For example, a cart with $7.50.',
     );
     expect(exampleCartWords({ minSubtotalCents: 0, cuisines: ['KOREAN'] })).toBeNull();
+  });
+});
+
+describe('a campaign naming the code (design 6.4, staff acceptance S3)', () => {
+  it('quotes its subtitle once, without a second full stop after one it already has', () => {
+    expect(
+      campaignNamingWords('Korean BBQ weekend', '$5 off Korean dishes. This weekend only.'),
+    ).toBe(
+      "Korean BBQ weekend shows this code. Its subtitle says '$5 off Korean dishes. This weekend only.' You can update it after saving.",
+    );
+    expect(campaignNamingWords('Korean BBQ weekend', '$5 off with KBBQ5')).toBe(
+      "Korean BBQ weekend shows this code. Its subtitle says '$5 off with KBBQ5'. You can update it after saving.",
+    );
+    expect(campaignAlertWords('Korean BBQ weekend', 'Hurry!')).toBe(
+      "Korean BBQ weekend shows this code. Its subtitle says 'Hurry!' Update it?",
+    );
   });
 });

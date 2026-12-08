@@ -1378,12 +1378,8 @@ function Editor({
                 <div>
                   <h3 className="text-body-4 font-semibold text-neutral-1">What happens</h3>
                   <div className="mt-2">
-                    <OutcomeBox
-                      lines={[
-                        ...preview.effects,
-                        ...preview.campaignsNaming.map((item) => item.words),
-                      ]}
-                    />
+                    {/* The effects name the campaigns showing the code already (S3). */}
+                    <OutcomeBox lines={preview.effects} />
                   </div>
                 </div>
               ) : null}

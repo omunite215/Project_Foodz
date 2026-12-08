@@ -489,10 +489,12 @@ export function switchOffLines(facts: {
   return lines;
 }
 
+/** Quoted words as a sentence: no second full stop after words that end one already. */
+const quoted = (words: string) => `'${words}'${/[.!?…]$/.test(words.trim()) ? '' : '.'}`;
 export const campaignNamingWords = (title: string, subtitle: string) =>
-  `${title} shows this code. Its subtitle says '${subtitle}'. You can update it after saving.`;
+  `${title} shows this code. Its subtitle says ${quoted(subtitle)} You can update it after saving.`;
 export const campaignAlertWords = (title: string, subtitle: string) =>
-  `${title} shows this code. Its subtitle says '${subtitle}'. Update it?`;
+  `${title} shows this code. Its subtitle says ${quoted(subtitle)} Update it?`;
 export const cartsGetWords = (gives: string) => `Carts get ${gives} on their next quote.`;
 export const inProgressWords = (code: string, orders: { number: string; cents: number }[]) => {
   if (orders.length === 0) return 'Orders already placed keep their discount.';
