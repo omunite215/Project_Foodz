@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 
-FROM node:24-alpine AS base
+FROM node:26-alpine AS base
 ENV NEXT_TELEMETRY_DISABLED=1
 # Alpine's security fixes can land before the node image is rebuilt with them (OpenSSL on 1 Dec
 # 2026, BusyBox on 2 Dec), so every package in the base takes its latest fix at build time.
