@@ -14,6 +14,7 @@ import {
   readyOrder,
   type TestPartner,
 } from './support/dispatch';
+import { addDish, removeDishes } from './support/menu-states';
 import { shownText, standalone } from './support/shown';
 import { signedInAgo, type StaffMember, staffMember } from './support/staff';
 
@@ -540,6 +541,21 @@ describe('the live map and the demo run (A46, A54, L10)', () => {
     expect(real?.data?.pool).toBe('REAL');
     expect(real?.data?.couriers.some((courier) => courier.fullName === 'Luis Moreno')).toBe(true);
 
+    // F12.5 §18.7: the run takes the two cheapest dishes on the menu, never a hidden one or a draft.
+    const offMenu = [
+      await addDish(migrator, {
+        slug: 'demo-hidden-bowl',
+        title: 'Hidden Bowl',
+        state: 'hidden',
+        priceCents: 50,
+      }),
+      await addDish(migrator, {
+        slug: 'demo-draft-bowl',
+        title: 'Draft Bowl',
+        state: 'draft',
+        priceCents: 51,
+      }),
+    ];
     const started = await asBrowser(demoAdmin.browser, () => actions.startDemoDeliveryAction({}));
     expect(started?.serverError).toBeUndefined();
     const again = await asBrowser(demoAdmin.browser, () => actions.startDemoDeliveryAction({}));
@@ -547,7 +563,13 @@ describe('the live map and the demo run (A46, A54, L10)', () => {
     const runId = started?.data?.runId ?? '';
     const prepared = await tracking.demoPrepare(runId);
     expect(prepared?.points).toBeGreaterThan(0);
-    expect(await migrator.orderItem.count({ where: { orderId: prepared?.orderId } })).toBe(2);
+    const demoItems = await migrator.orderItem.findMany({
+      where: { orderId: prepared?.orderId },
+      select: { menuItemId: true },
+    });
+    expect(demoItems).toHaveLength(2);
+    expect(demoItems.filter((item) => offMenu.includes(item.menuItemId))).toEqual([]);
+    await removeDishes(migrator, offMenu);
     // Design 3.7 and B9: the run's order is D-1, D-2…, and its start is audited.
     expect(
       (await migrator.order.findUniqueOrThrow({ where: { id: prepared!.orderId } })).number,
