@@ -4,7 +4,7 @@ import { useDebouncer } from '@tanstack/react-pacer';
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Search, X } from 'lucide-react';
 import type { Route } from 'next';
 import Link from 'next/link';
-import { type ComponentProps, type ReactNode, useId, useRef, useState } from 'react';
+import { type ComponentProps, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { BLOCKED_BUTTON_CLASS } from '@/components/forms/submit-button';
 import { Button } from '@/components/ui/button';
 import {
@@ -13,6 +13,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { heldRows } from '@/lib/admin/held-rows';
 import { useMotion } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 import { CountChip } from './list-parts';
@@ -78,6 +79,17 @@ export interface ListTab {
   menuText: string;
 }
 
+/*
+ * A page whose item is gone (a draft or a coupon deleted on its own page, design 3.5) leaves for
+ * its list, and focus goes to the list's current tab when the list comes, not to the page body.
+ */
+let tabFocusUntil = 0;
+
+/** Called just before leaving for a list: its tabs take focus once they mount, within 10 s. */
+export function focusListTabOnArrival(now = Date.now()) {
+  tabFocusUntil = now + 10_000;
+}
+
 /** md and up: a row of link tabs with counts; below md: one menu of the same links. */
 export function ListTabs({
   label,
@@ -90,9 +102,23 @@ export function ListTabs({
   current: string;
 }) {
   const active = tabs.find((tab) => tab.key === current) ?? tabs[0];
+  const navRef = useRef<HTMLElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (Date.now() > tabFocusUntil) return;
+    tabFocusUntil = 0;
+    // The one on screen: the current link from md, the menu's button below it.
+    const link = navRef.current?.querySelector<HTMLElement>('[aria-current="page"]');
+    const target =
+      link && link.getClientRects().length > 0
+        ? link
+        : menuRef.current?.querySelector<HTMLElement>('button');
+    target?.focus();
+  }, []);
   return (
     <>
       <nav
+        ref={navRef}
         aria-label={label}
         className="hidden gap-1 overflow-x-auto border-b border-neutral-6 md:flex"
       >
@@ -117,7 +143,7 @@ export function ListTabs({
         })}
       </nav>
       {active ? (
-        <div className="md:hidden">
+        <div ref={menuRef} className="md:hidden">
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
               <Button
@@ -445,12 +471,14 @@ interface PageWithRows<Q, R extends { id: string }> {
 
 /**
  * Same-query refreshes keep the rows where they were (a row that stops matching stays until the
- * next search, sort, filter or page); a new query replaces them.
+ * next search, sort, filter or page); a new query replaces them. With `addNew`, a row new to the
+ * query comes in where the server places it (F12 N1).
  */
 export function useStableRows<Q, R extends { id: string }, P extends PageWithRows<Q, R>>(
   page: P,
   placeholder: boolean,
   rowId: (row: R) => string = (row) => row.id,
+  { addNew = false }: { addNew?: boolean } = {},
 ): P {
   const key = JSON.stringify(page.query);
   const [held, setHeld] = useState<{ key: string; source: P; page: P }>({
@@ -462,11 +490,10 @@ export function useStableRows<Q, R extends { id: string }, P extends PageWithRow
     if (held.key !== key) {
       setHeld({ key, source: page, page });
     } else {
-      const fresh = new Map(page.rows.map((row) => [rowId(row), row]));
       setHeld({
         key,
         source: page,
-        page: { ...page, rows: held.page.rows.map((row) => fresh.get(rowId(row)) ?? row) },
+        page: { ...page, rows: heldRows(held.page.rows, page.rows, rowId, { addNew }) },
       });
     }
   }

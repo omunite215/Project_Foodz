@@ -219,6 +219,19 @@ export function StaffGate({
         </Button>
       ),
     },
+    couponCreateNoAccess: {
+      media: (
+        <Disc tone="grey">
+          <Lock className="size-8" />
+        </Disc>
+      ),
+      description: 'Only an admin can create coupons. Ask one if you need a new code.',
+      action: (
+        <Button asChild variant="outline" size="touch">
+          <Link href="/admin/coupons">Back to coupons</Link>
+        </Button>
+      ),
+    },
     couponNotFound: {
       illustration: 'pageEaten' as const,
       description: 'It may have been deleted, or the address is wrong.',

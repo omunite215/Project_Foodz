@@ -21,6 +21,7 @@ import {
   noticeHasFocus,
   showBoardNotice,
 } from '@/components/admin/board-notices';
+import { focusListTabOnArrival } from '@/components/admin/list-kit';
 import { useStaffShell } from '@/components/admin/staff-shell-context';
 import { ActionDialog, focusIfShown } from '@/components/board/dialogs/action-dialog';
 import { OutcomeBox } from '@/components/board/dialogs/dialog-fields';
@@ -34,6 +35,7 @@ import { type UndoDone, type UndoRef, undoLeft, undoShown } from '@/lib/admin/un
 import { isSitePath } from '@/lib/navigation';
 import { announce } from '@/lib/announce';
 import { useMotion } from '@/lib/motion';
+import { ownChangeAnswered, ownChangeSent } from '@/lib/admin/own-changes';
 import { promotionKeys } from './queries';
 import { undoDeadline, undoDeadlineFrom, undoOpen, useUndoOpen } from './server-time';
 
@@ -68,8 +70,11 @@ function withUndo(result: CampaignActionResult, step: 'pause' | 'end'): Campaign
 }
 
 export interface QuickActionsOptions {
-  /** After any change: refetch what the screen shows (the page applies its answer first). */
-  onChanged?: (result: CampaignActionResult | null) => void | Promise<void>;
+  /**
+   * After any change: draw the answer (a row, the page's header) at once. Everything shown is
+   * then read again once, in the background.
+   */
+  onChanged?: (result: CampaignActionResult | null) => void;
   /** After an Undo: where focus goes (the h1, or the row's menu button). */
   focusAfterUndo?: (campaignId: string) => void;
   /** After a refused Undo from the notice, when focus has nowhere to be: the control in its place. */
@@ -89,6 +94,21 @@ export interface QuickActionsOptions {
    */
   ownLive?: (on: boolean) => void;
 }
+
+/**
+ * Settles once the answer applied just before has drawn (a frame), or after 100 ms in a tab that
+ * draws none, so focus and the notice follow what the screen shows.
+ */
+export const drawn = () =>
+  new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, 100);
+    requestAnimationFrame(() =>
+      setTimeout(() => {
+        clearTimeout(timer);
+        resolve();
+      }, 0),
+    );
+  });
 
 /** True when nothing holds focus: the control that had it was redrawn or taken away. */
 const focusLost = () => document.activeElement === null || document.activeElement === document.body;
@@ -126,8 +146,11 @@ export function useCampaignQuickActions({
   const confirmed = useRef(false);
 
   const refresh = async (result: CampaignActionResult | null) => {
-    await onChanged?.(result);
-    await queryClient.invalidateQueries({ queryKey: promotionKeys.campaigns });
+    onChanged?.(result);
+    // One read of what the screen shows, never awaited: a read holds no write up, and the
+    // realtime echo of this change reads nothing more (staff acceptance M1).
+    void queryClient.invalidateQueries({ queryKey: promotionKeys.campaigns });
+    await drawn();
   };
 
   // An Undo pressed in two places (the strip, then its notice) is sent once; both wait for it.
@@ -135,7 +158,9 @@ export function useCampaignQuickActions({
 
   const undoOnce = async (campaign: CampaignRef, eventId: string): Promise<boolean> => {
     ownLive?.(true);
+    ownChangeSent(campaign.id);
     const outcome = await callAction(() => undoCampaignAction({ eventId }));
+    ownChangeAnswered(campaign.id, outcome.ok);
     const notice = undoNotices.current.get(eventId);
     undoNotices.current.delete(eventId);
     // A notice holding focus (its own Undo was pressed) stays until focus has moved on (design
@@ -209,9 +234,11 @@ export function useCampaignQuickActions({
     if (kind === 'resume') ownLive?.(true);
     const action = kind === 'pause' ? pauseCampaignAction : resumeCampaignAction;
     const sentAt = Date.now();
+    ownChangeSent(campaign.id);
     const outcome = await callAction(() =>
       action({ campaignId: campaign.id, idempotencyKey: newKey() }),
     );
+    ownChangeAnswered(campaign.id, outcome.ok);
     setPending(null);
     if (!outcome.ok) {
       if (kind === 'resume') ownLive?.(false);
@@ -240,7 +267,7 @@ export function useCampaignQuickActions({
       showBoardNotice(refusalText(outcome.error), { variant: 'error' });
       return;
     }
-    await queryClient.invalidateQueries({ queryKey: promotionKeys.campaigns });
+    void queryClient.invalidateQueries({ queryKey: promotionKeys.campaigns });
     router.push(campaignHref(outcome.data.campaignId));
     // "The picture was left out: upload it again for the copy." and the like.
     for (const note of outcome.data.notes) showBoardNotice(note);
@@ -253,9 +280,11 @@ export function useCampaignQuickActions({
     const { campaign, kind } = dialog;
     if (kind === 'end') {
       const sentAt = Date.now();
+      ownChangeSent(campaign.id);
       const outcome = await callAction(() =>
         endCampaignAction({ campaignId: campaign.id, idempotencyKey: newKey() }),
       );
+      ownChangeAnswered(campaign.id, outcome.ok);
       setDialogPending(false);
       if (!outcome.ok) {
         setDialogRefusal({
@@ -276,16 +305,20 @@ export function useCampaignQuickActions({
       announceDone(campaign, outcome.data, 'end');
       return;
     }
+    ownChangeSent(campaign.id);
     const outcome = await callAction(() =>
       deleteCampaignDraftAction({ campaignId: campaign.id, expectedVersion: campaign.version }),
     );
+    ownChangeAnswered(campaign.id, outcome.ok);
     setDialogPending(false);
     if (!outcome.ok) {
       setDialogRefusal({ text: refusalText(outcome.error), closeOnly: true });
       return;
     }
     setDialog(null);
-    await queryClient.invalidateQueries({ queryKey: promotionKeys.campaigns });
+    void queryClient.invalidateQueries({ queryKey: promotionKeys.campaigns });
+    // Its own page is gone: the Drafts tab takes focus when the list comes (design 3.5).
+    if (window.location.pathname !== CAMPAIGNS_PATH) focusListTabOnArrival();
     router.push(`${CAMPAIGNS_PATH}?tab=drafts` as Route);
     showBoardNotice(outcome.data.noticeWords);
   };

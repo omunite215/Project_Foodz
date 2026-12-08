@@ -74,6 +74,7 @@ import {
 } from '@/lib/admin/promotions-url';
 import { announce } from '@/lib/announce';
 import { formatPrice } from '@/lib/format';
+import { isOwnEcho } from '@/lib/admin/own-changes';
 import { channels } from '@/lib/realtime/channels';
 import { useChannelEvent } from '@/lib/realtime/client';
 import { markSessionEnded, useSessionEnded } from '@/lib/session-ended';
@@ -82,6 +83,7 @@ import { focusRowMenu, RowUndoButton, rowOfMenu, UndoStrip } from './campaign-ac
 import { DISABLED_ITEM } from './campaign-row-menu';
 import { CouponStatus, CreditStatus, FirstOrderOnlyChip } from './chips';
 import { type CouponRef, useCouponActions } from './coupon-actions';
+import { useMovedRows } from './moved-rows';
 import { failureOf, promotionKeys, signedOutError, useCouponsList } from './queries';
 import { noteServerNow } from './server-time';
 
@@ -785,8 +787,17 @@ export function CouponsList({
   // A tab change offline waits (paused) rather than fetching: it's still the old tab's rows.
   const offlineWait = list.isPlaceholderData && list.isPaused;
   const pending = list.isPlaceholderData && (list.isFetching || list.isPaused);
-  const stable = useStableRows(raw, list.isPlaceholderData);
+  const stable = useStableRows(raw, list.isPlaceholderData, undefined, { addNew: true });
   const [page, patchRow] = usePatchedRows<CouponRow, CouponsPage>(raw, stable);
+  // A row someone's change moved off this tab changes in place (design 1.10, A111.4).
+  useMovedRows({
+    kind: 'coupons',
+    shown: page.rows,
+    latest: list.data && !list.isPlaceholderData ? list.data : null,
+    readAt: list.dataUpdatedAt,
+    enabled: !ended && query.tab !== 'credit',
+    patch: patchRow,
+  });
   const pageChanging = pending && raw.page !== query.page;
   const skeleton = useSkeletonFlag(pageChanging);
   const failed = list.isError && (list.isPlaceholderData || !list.data);
@@ -800,7 +811,7 @@ export function CouponsList({
   if (signedOutError(list.error) && !ended) markSessionEnded();
 
   const actions = useCouponActions({
-    onChanged: async (result) => {
+    onChanged: (result) => {
       if (result) {
         // The answer first: the row shows "Off" and its Undo even once it leaves this tab.
         const coupon = result.coupon;
@@ -818,7 +829,6 @@ export function CouponsList({
           });
         }
       }
-      await list.refetch();
       if (result) setWashes((current) => new Map(current).set(result.coupon.id, Date.now()));
     },
     focusAfterUndo: (id) => requestAnimationFrame(() => focusRowMenu(id)),
@@ -826,7 +836,10 @@ export function CouponsList({
     afterNotice: (id) => keepClearOfNotices(rowOfMenu(id)),
   });
 
-  useChannelEvent(ended ? null : channels.coupons, 'coupons.changed', ({ id }) => {
+  useChannelEvent(ended ? null : channels.coupons, 'coupons.changed', (event) => {
+    // Her own change was drawn from its answer and is being read already (staff acceptance M1).
+    if (isOwnEcho(event)) return;
+    const { id } = event;
     if (!page.rows.some((row) => row.id === id)) {
       void queryClient.invalidateQueries({ queryKey: promotionKeys.couponList(query) });
       return;

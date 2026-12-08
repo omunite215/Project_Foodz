@@ -10,7 +10,9 @@ import {
   movedWords,
   NEW_ID,
   notesInputOf,
+  othersSavedWords,
   primaryOf,
+  repeatedTimes,
   sameValues,
   wentLiveWords,
   withStartOf,
@@ -209,6 +211,16 @@ describe('the builder words', () => {
     ).toBe(`${flash} went live at 1:30 am EST. ${tail}`);
   });
 
+  it('names who saved, when and what while the builder is open (staff acceptance S7)', () => {
+    expect(othersSavedWords('Taylor Brooks saved changes at 5:42 pm (Subtitle, Dishes).')).toBe(
+      'Taylor Brooks saved changes at 5:42 pm (Subtitle, Dishes). Your save will ask you to review them.',
+    );
+    // Before the read comes (or when it fails), the save still asks.
+    expect(othersSavedWords(null)).toBe(
+      'Someone saved changes to this campaign. Your save will ask you to review them.',
+    );
+  });
+
   it("drops what the new placement doesn't use, and says so", () => {
     const home: BuilderValues = {
       ...bar,
@@ -256,5 +268,43 @@ describe('the builder words', () => {
       placement: 'ANNOUNCEMENT_BAR',
       schedule: { start: { kind: 'at', date: '2026-12-04', time: '18:00' } },
     });
+  });
+});
+
+describe('a time that happens twice (design 2.9, staff acceptance M3)', () => {
+  const ZONE = 'America/New_York';
+  const night: BuilderValues = {
+    ...bar,
+    startKind: 'at',
+    startDate: '2027-11-06',
+    startTime: '20:00',
+    endDate: '2027-11-07',
+    endTime: '01:30',
+  };
+
+  it('asks about the end when the end is the repeated time, in the design’s words', () => {
+    expect(repeatedTimes(night, ZONE)).toEqual([
+      {
+        side: 'end',
+        legend: '1:30 am happens twice on Sun, Nov 7, 2027, when clocks go back. Which one?',
+        choices: [
+          { fold: 'first', words: 'The first 1:30 am (EDT)' },
+          { fold: 'second', words: 'The second 1:30 am (EST)' },
+        ],
+      },
+    ]);
+  });
+
+  it('keeps asking once a pick is made, so the pick stays shown', () => {
+    expect(repeatedTimes({ ...night, endFold: 'second' }, ZONE).map((t) => t.side)).toEqual([
+      'end',
+    ]);
+  });
+
+  it('asks about each side that needs it, and none for an ordinary time or "Now"', () => {
+    const both = { ...night, startDate: '2027-11-07', startTime: '01:15' };
+    expect(repeatedTimes(both, ZONE).map((t) => t.side)).toEqual(['start', 'end']);
+    expect(repeatedTimes({ ...both, startKind: 'now' }, ZONE).map((t) => t.side)).toEqual(['end']);
+    expect(repeatedTimes(bar, ZONE)).toEqual([]);
   });
 });

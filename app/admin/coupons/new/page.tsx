@@ -13,7 +13,7 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function generateMetadata(): Promise<Metadata> {
-  return promotionsPageMetadata('coupons', 'New coupon');
+  return promotionsPageMetadata('coupons', 'New coupon', { adminOnly: true });
 }
 
 /**
@@ -23,10 +23,18 @@ export function generateMetadata(): Promise<Metadata> {
 export default async function NewCouponPage({ searchParams }: { searchParams: SearchParams }) {
   const access = await promotionsAccess('coupons');
   if (access.kind === 'handledByLayout') return null;
-  if (access.kind === 'noAccess' || access.shell.user.role !== 'admin') {
+  if (access.kind === 'noAccess') {
     return (
       <AdminPage>
         <StaffGate kind="couponsNoAccess" />
+      </AdminPage>
+    );
+  }
+  // SUPPORT reads coupons but doesn't create them: back to the list it can read (N4).
+  if (access.shell.user.role !== 'admin') {
+    return (
+      <AdminPage>
+        <StaffGate kind="couponCreateNoAccess" />
       </AdminPage>
     );
   }

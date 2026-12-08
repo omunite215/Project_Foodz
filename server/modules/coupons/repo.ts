@@ -148,6 +148,7 @@ export function campaignsShowing(ctx: DbContext, couponIds: readonly string[], n
       subtitle: true,
       placement: true,
       couponId: true,
+      version: true,
       publishedAt: true,
       startsAt: true,
       endsAt: true,

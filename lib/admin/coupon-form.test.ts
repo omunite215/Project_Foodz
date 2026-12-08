@@ -11,6 +11,7 @@ import {
   guessable,
   normalisedWords,
   onlyDescriptionChanged,
+  staleWordsWarning,
   termsOf,
 } from './coupon-form';
 
@@ -41,6 +42,26 @@ describe('coupon money and limits', () => {
     expect(centsOf('abc')).toBeNaN();
     expect(dollars(2500)).toBe('25.00');
     expect(dollars(null)).toBe('');
+  });
+});
+
+describe('refusals the form can name before the review (staff acceptance N9)', () => {
+  it('keeps CREDIT- for store credit, whatever the case typed', () => {
+    const result = checkCoupon({ ...thai, code: 'credit-may' });
+    expect(result.ok ? null : result.fields.code).toBe('CREDIT- is kept for store credit.');
+  });
+
+  it("won't take a total below the uses already made", () => {
+    const below = checkCoupon({ ...thai, usageLimit: '90' }, { usedCount: 100 });
+    expect(below.ok ? null : below.fields.usageLimit).toBe(
+      "100 have already used it. The total can't be lower than 100.",
+    );
+    expect(checkCoupon({ ...thai, usageLimit: '0' }, { usedCount: 1 })).toMatchObject({
+      ok: false,
+      fields: { usageLimit: 'Enter 1 or more, or leave it empty.' },
+    });
+    expect(checkCoupon({ ...thai, usageLimit: '100' }, { usedCount: 100 }).ok).toBe(true);
+    expect(checkCoupon({ ...thai, usageLimit: '' }, { usedCount: 100 }).ok).toBe(true);
   });
 });
 
@@ -127,5 +148,41 @@ describe('the coupon terms', () => {
     expect(normalisedWords('KBBQ5')).toBeNull();
     expect(couponFieldOf('discount.maxCents')).toBe('upTo');
     expect(couponFieldOf('code.value')).toBe('code');
+  });
+});
+
+describe('words that still name an old value (lead decision Q1)', () => {
+  const kbbq5: CouponFormValues = {
+    ...EMPTY_COUPON,
+    code: 'KBBQ5',
+    description: '$5 off Korean dishes over $25',
+    kind: 'amount',
+    amount: '5.00',
+    minimum: '25.00',
+  };
+  const tail = 'Keep editing to change it, or save as it is.';
+
+  it('warns when the amount or the minimum changes and the words still name the old one', () => {
+    expect(staleWordsWarning(kbbq5, { ...kbbq5, amount: '7.00' })).toBe(
+      `What customers read still names $5: '$5 off Korean dishes over $25'. ${tail}`,
+    );
+    expect(staleWordsWarning(kbbq5, { ...kbbq5, amount: '7.00', minimum: '30.00' })).toBe(
+      `What customers read still names $5 and $25: '$5 off Korean dishes over $25'. ${tail}`,
+    );
+    const thaiFood = { ...EMPTY_COUPON, description: '20% off Thai food', percent: '20' };
+    expect(staleWordsWarning(thaiFood, { ...thaiFood, percent: '25' })).toContain(
+      'still names 20%:',
+    );
+    const cents = { ...kbbq5, description: 'Take $5.50 off', amount: '5.50' };
+    expect(staleWordsWarning(cents, { ...cents, amount: '6.00' })).toContain('still names $5.50:');
+  });
+
+  it('says nothing once the words change too, for other changes, or for a lookalike', () => {
+    expect(
+      staleWordsWarning(kbbq5, { ...kbbq5, amount: '7.00', description: '$7 off Korean dishes' }),
+    ).toBeNull();
+    expect(staleWordsWarning(kbbq5, { ...kbbq5, usageLimit: '50' })).toBeNull();
+    const tray = { ...kbbq5, description: '$50 off a party tray over $250' };
+    expect(staleWordsWarning(tray, { ...tray, amount: '6.00', minimum: '20.00' })).toBeNull();
   });
 });

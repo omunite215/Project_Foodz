@@ -76,9 +76,11 @@ import {
   movedWords,
   NEW_ID,
   notesInputOf,
+  othersSavedWords,
   PLACEMENT_FIELDS,
   primaryOf,
   problemsOf,
+  repeatedTimes,
   sameValues,
   SITE_PAGES,
   subtitleCap,
@@ -86,6 +88,8 @@ import {
   wentLiveWords,
   withStartOf,
 } from '@/lib/admin/campaign-form';
+import { isOwnEcho, ownChangeAnswered, ownChangeSent } from '@/lib/admin/own-changes';
+import { viewWithRow } from '@/lib/admin/promotions-patch';
 import { campaignHref, CAMPAIGNS_PATH } from '@/lib/admin/promotions-url';
 import { announce } from '@/lib/announce';
 import { CUISINE_LABELS, formatPrice } from '@/lib/format';
@@ -116,7 +120,7 @@ import { type BuilderDish, DishSheet } from './dish-sheet';
 import { Input, Textarea } from './fields';
 import { PictureField } from './picture-field';
 import { promotionKeys, signedOutError, useCampaign, useCampaignNotes } from './queries';
-import { arriveAt, arrivedAt } from './section-arrival';
+import { arriveAt, arrivedAt, leaveRestore, takeRestore } from './section-arrival';
 import { noteServerNow } from './server-time';
 
 /*
@@ -470,12 +474,22 @@ function Builder({
     'campaigns.changed',
     (event) => {
       if (event.id !== campaignId) return;
-      void refetch?.();
+      // Her own change was drawn from its answer and is being read already (staff acceptance M1).
+      if (isOwnEcho(event)) return;
+      const read = refetch?.();
       if (ownSave.current) return;
       if (event.kind === 'saved' && version !== null && event.version > version) {
-        setOthersSaved(
-          'Someone saved changes to this campaign. Your save will ask you to review them.',
-        );
+        // Who saved, when and what, from the read it starts (design 2.x, staff acceptance S7).
+        void Promise.resolve(read)
+          .then((fresh) => fresh?.data)
+          .catch(() => undefined)
+          .then((fresh) =>
+            setOthersSaved(
+              othersSavedWords(
+                fresh && fresh.version >= event.version ? fresh.lastChangeWords : null,
+              ),
+            ),
+          );
       }
     },
   );
@@ -636,7 +650,9 @@ function Builder({
     setProblems(null);
     setPending(mode);
     ownSave.current = true;
+    if (campaignId) ownChangeSent(campaignId);
     const outcome = await callAction(() => saveCampaignAction(built.input));
+    if (campaignId) ownChangeAnswered(campaignId, outcome.ok);
     setPending(null);
     if (!outcome.ok) {
       ownSave.current = false;
@@ -713,10 +729,12 @@ function Builder({
     headingRef.current?.focus();
   };
 
-  const restore = (request: RestoreRequest) => {
+  // Restored in History, the Campaign view mounts afresh and takes the restore here (M2).
+  const focusRestore = useRef(false);
+  const applyRestore = (request: RestoreRequest) => {
     const content = request.content;
     const next: BuilderValues = {
-      ...values,
+      ...form.state.values,
       title: content.title,
       subtitle: content.subtitle ?? '',
       couponId: content.couponId ?? '',
@@ -734,10 +752,29 @@ function Builder({
       ...(content.button ? { linkKind: 'path' as const, linkPath: content.button.href } : {}),
     };
     replaceValues(next);
+    focusRestore.current = true;
     setRestoreNote({ words: request.noteWords, lines: request.leftOut, from: request.version });
-    router.replace(campaignHref(campaignId ?? ''), { scroll: false });
-    requestAnimationFrame(() => restoreRef.current?.focus());
   };
+  const restore = (request: RestoreRequest) => {
+    if (view === 'campaign' || !campaignId) {
+      applyRestore(request);
+      return;
+    }
+    leaveRestore(campaignId, request);
+    router.replace(campaignHref(campaignId), { scroll: false });
+  };
+  useEffect(() => {
+    const waiting = view === 'campaign' && current ? takeRestore(current.id) : null;
+    if (waiting) applyRestore(waiting);
+    // Once, as the Campaign view mounts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // The note takes focus once it's drawn (design 4).
+  useEffect(() => {
+    if (!restoreNote || !focusRestore.current) return;
+    focusRestore.current = false;
+    restoreRef.current?.focus();
+  }, [restoreNote]);
 
   // The last quick action's Undo, from its answer (the page's read may not carry it yet).
   const [answeredUndo, setAnsweredUndo] = useState<CampaignView['undo']>(null);
@@ -759,9 +796,16 @@ function Builder({
     else headingRef.current?.focus();
   };
   const quick = useCampaignQuickActions({
-    onChanged: async (result) => {
-      setAnsweredUndo(result?.campaign?.undo ?? null);
-      await refetch?.();
+    // The answer's row turns the header, its actions and the strip at once (design 3.2); the
+    // page is then read again behind it.
+    onChanged: (result) => {
+      const row = result?.campaign;
+      setAnsweredUndo(row?.undo ?? null);
+      if (row) {
+        queryClient.setQueryData<CampaignView>(promotionKeys.campaign(row.id), (shown) =>
+          shown ? viewWithRow(shown, row, new Date()) : shown,
+        );
+      }
     },
     focusAfterUndo: () => headingRef.current?.focus(),
     focusAfterRefusal: () => focusFirstAction(),
@@ -772,6 +816,11 @@ function Builder({
       ownLive.current = on;
     },
   });
+  // "Pausing…" after 300 ms (design 3.2), on the button that was pressed.
+  const [pressed, setPressed] = useState<'pause' | 'resume' | null>(null);
+  const slowQuick = useSlowPending(pressed !== null && quick.pending !== null);
+  const sending = (kind: 'pause' | 'resume') =>
+    pressed === kind && slowQuick ? { 'aria-disabled': true as const } : {};
   const ref = current
     ? {
         id: current.id,
@@ -797,9 +846,10 @@ function Builder({
     };
     const swap = (kind: 'pause' | 'resume', next: string) =>
       act(async () => {
-        if (!ref) return;
+        if (!ref || quick.pending) return;
         focusNext.current = next;
-        const answer = await quick[kind](ref);
+        setPressed(kind);
+        const answer = await quick[kind](ref).finally(() => setPressed(null));
         if (!answer && focusNext.current === next) focusNext.current = null;
       });
     if (a.pause || (demo && (current.status === 'live' || current.status === 'scheduled'))) {
@@ -812,10 +862,11 @@ function Builder({
           className={READ_ONLY_LOOK.outline}
           data-action="pause"
           {...disabledProps}
+          {...sending('pause')}
           onClick={swap('pause', 'resume')}
         >
           <CirclePause className="size-5" aria-hidden />
-          Pause
+          {pressed === 'pause' && slowQuick ? 'Pausing…' : 'Pause'}
         </Button>,
       );
     }
@@ -828,10 +879,11 @@ function Builder({
           className={READ_ONLY_LOOK.filled}
           data-action="resume"
           {...disabledProps}
+          {...sending('resume')}
           onClick={swap('resume', 'pause')}
         >
           <CirclePlay className="size-5" aria-hidden />
-          Resume
+          {pressed === 'resume' && slowQuick ? 'Resuming…' : 'Resume'}
         </Button>,
       );
     }
@@ -964,16 +1016,31 @@ function Builder({
     </Section>
   );
 
+  // A save's problem with the start or end judged the old time: it goes once that side changes
+  // (staff acceptance N3).
+  const changeSide = (side: 'start' | 'end', patch: Partial<BuilderValues>) => {
+    set(patch);
+    if (problems?.fields[side]) {
+      const rest = Object.fromEntries(
+        Object.entries(problems.fields).filter(([field]) => field !== side),
+      );
+      setProblems(Object.keys(rest).length > 0 ? problemsOf(rest) : null);
+    }
+  };
   const fieldError = (field: string) =>
     fields[field] ? <FieldError id={`${id}-${field}-error`}>{fields[field]}</FieldError> : null;
   const described = (field: string, ...more: (string | false | undefined)[]) =>
     [...more, fields[field] ? `${id}-${field}-error` : ''].filter(Boolean).join(' ') || undefined;
 
+  // The Home line names the chosen code; with "No code" there is nothing to add (N5).
+  const hintCode = coupons.find((item) => item.id === values.couponId)?.code;
   const subtitleHint =
     values.placement === 'ANNOUNCEMENT_BAR'
       ? 'Phones show only this line, with the code. Say what the offer gives.'
-      : values.placement === 'HOME_CAROUSEL'
-        ? `If it doesn't name the code, the site adds "Code ${coupons.find((item) => item.id === values.couponId)?.code ?? 'KBBQ5'}" after it.`
+      : values.placement === 'HOME_CAROUSEL' && values.couponId
+        ? hintCode
+          ? `If it doesn't name the code, the site adds "Code ${hintCode}" after it.`
+          : "If it doesn't name the code, the site adds the code after it."
         : null;
 
   const wordsSection = (
@@ -1403,14 +1470,15 @@ function Builder({
     const moved = addStoreDays(baseDate, baseTime, days, timeZone);
     if (!moved.ok) return;
     const wall = toStoreWall(moved.at, timeZone);
-    set({ endDate: wall.date, endTime: wall.time, endFold: '' });
+    changeSide('end', { endDate: wall.date, endTime: wall.time, endFold: '' });
   };
   const closedWords =
     values.startDate && !closing
       ? `Foodz is closed on ${new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(`${values.startDate}T12:00:00Z`))}.`
       : null;
   const problem = noteData?.scheduleProblem ?? null;
-  const twice = problem?.code === 'TIME_AMBIGUOUS' ? problem : null;
+  // Which side's time happens twice is read here, from the form itself (M3, S6).
+  const repeated = readOnly ? [] : repeatedTimes(values, timeZone);
   const zoneWords =
     values.startKind === 'at' ? zoneLine(values.startDate, values.startTime, timeZone) : null;
   const dateInput = (
@@ -1481,10 +1549,10 @@ function Builder({
             {values.startKind === 'at' ? (
               <div className="mt-2 grid max-w-md grid-cols-2 gap-3">
                 {dateInput('start', 'Date', values.startDate, (value) =>
-                  set({ startDate: value, startFold: '' }),
+                  changeSide('start', { startDate: value, startFold: '' }),
                 )}
                 {dateInput('start', 'Time', values.startTime, (value) =>
-                  set({ startTime: value, startFold: '' }),
+                  changeSide('start', { startTime: value, startFold: '' }),
                 )}
               </div>
             ) : null}
@@ -1496,10 +1564,10 @@ function Builder({
         <legend className={LABEL}>End</legend>
         <div className="mt-2 grid max-w-md grid-cols-2 gap-3">
           {dateInput('end', 'Date', values.endDate, (value) =>
-            set({ endDate: value, endFold: '' }),
+            changeSide('end', { endDate: value, endFold: '' }),
           )}
           {dateInput('end', 'Time', values.endTime, (value) =>
-            set({ endTime: value, endFold: '' }),
+            changeSide('end', { endTime: value, endFold: '' }),
           )}
         </div>
         {readOnly ? null : (
@@ -1511,7 +1579,9 @@ function Builder({
               aria-disabled={!closing || undefined}
               aria-describedby={closedWords ? `${id}-closed` : undefined}
               onClick={() => {
-                if (closing) set({ endDate: closing.date, endTime: closing.time, endFold: '' });
+                if (closing) {
+                  changeSide('end', { endDate: closing.date, endTime: closing.time, endFold: '' });
+                }
               }}
             >
               At closing time
@@ -1534,36 +1604,29 @@ function Builder({
         ) : null}
         {fieldError('end')}
       </fieldset>
-      {twice && twice.choices ? (
-        <fieldset data-field={twice.words.includes('start') ? 'start' : 'end'}>
-          <legend className="text-body-4 font-medium text-neutral-1">{twice.words}</legend>
-          <div className="mt-1">
-            {twice.choices.map((choice) => {
-              const which = values.startFold || values.endFold ? null : null;
-              void which;
-              const field: 'startFold' | 'endFold' =
-                values.startDate &&
-                values.startTime &&
-                !values.startFold &&
-                values.startKind === 'at'
-                  ? 'startFold'
-                  : 'endFold';
-              return (
+      {repeated.map((twice) => {
+        const field = twice.side === 'start' ? 'startFold' : 'endFold';
+        return (
+          <fieldset key={twice.side} data-field={twice.side}>
+            <legend className="text-body-4 font-medium text-neutral-1">{twice.legend}</legend>
+            <div className="mt-1">
+              {twice.choices.map((choice) => (
                 <label key={choice.fold} className={RADIO_ROW}>
                   <input
                     type="radio"
-                    name={`${id}-fold`}
+                    name={`${id}-${twice.side}-fold`}
                     className={RADIO}
                     checked={values[field] === choice.fold}
                     onChange={() => set({ [field]: choice.fold })}
                   />
                   {choice.words}
                 </label>
-              );
-            })}
-          </div>
-        </fieldset>
-      ) : problem && !twice ? (
+              ))}
+            </div>
+          </fieldset>
+        );
+      })}
+      {problem && problem.code !== 'TIME_AMBIGUOUS' ? (
         <FormAlert variant="error">{problem.words}</FormAlert>
       ) : null}
       <p className="flex items-start gap-2 rounded-xl bg-neutral-7 p-4 text-body-4 text-neutral-1">

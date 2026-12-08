@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parsePictureLink, parseSiteLink, SITE_LINK_WORDS } from './site-links';
+import { parsePictureLink, parseSiteLink, PICTURE_LINK_WORDS, SITE_LINK_WORDS } from './site-links';
 
 describe('parseSiteLink', () => {
   it('reads the menu, a menu tab, a dish and any other page', () => {
@@ -138,6 +138,12 @@ describe('parseSiteLink', () => {
 });
 
 describe('parsePictureLink', () => {
+  it("refuses in design 3.6's words (staff acceptance N7)", () => {
+    expect(PICTURE_LINK_WORDS).toBe(
+      'Pictures must be uploaded here or come from an https address.',
+    );
+  });
+
   const hosts = ['images.unsplash.com', 'cdn.example.org'];
 
   it('accepts a site path and an https address on an allowed host', () => {

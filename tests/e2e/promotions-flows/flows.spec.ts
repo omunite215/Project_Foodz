@@ -1,5 +1,5 @@
 import { execSync } from 'node:child_process';
-import type { Locator, Page } from '@playwright/test';
+import type { Locator, Page, Route } from '@playwright/test';
 import { expectHeard, listenToLiveRegion, liveRegion, open } from '../account/support';
 import { STAFF } from '../admin/support';
 import { expectAccessibleBothThemes } from '../support/support';
@@ -31,6 +31,22 @@ test.beforeAll(() => {
 const holds = new WeakMap<Page, { released: boolean }[]>();
 
 /**
+ * Fetches a held request and answers it `ms` later. A test that has what it needs may end while
+ * one is held; that request has nowhere to go any more, and its route says so ("Test ended",
+ * "Target page, context or browser has been closed"), which is not the test's failure.
+ */
+async function answerLater(route: Route, ms: number) {
+  try {
+    const response = await route.fetch();
+    await new Promise((done) => setTimeout(done, ms));
+    await route.fulfill({ response });
+  } catch (error) {
+    const gone = /Test ended|has been closed|Route is already handled/.test(String(error));
+    if (!gone) throw error;
+  }
+}
+
+/**
  * Lets the server take a server action at once but holds its answer back `ms`: an Undo pressed in
  * time whose answer comes late, or "What happens" still loading. `releaseAnswers` ends the hold.
  */
@@ -47,9 +63,7 @@ async function holdAnswers(page: Page, matches: (body: string) => boolean, ms: n
       await route.fallback();
       return;
     }
-    const response = await route.fetch();
-    await new Promise((done) => setTimeout(done, ms));
-    await route.fulfill({ response });
+    await answerLater(route, ms);
   });
 }
 
@@ -62,6 +76,42 @@ function releaseAnswers(page: Page) {
   for (const hold of holds.get(page) ?? []) hold.released = true;
 }
 
+/** A write's request: every change sends its own key, its Undo's event or the version it read. */
+const isWrite = (body: string) => /"(idempotencyKey|eventId|expectedVersion)"/.test(body);
+
+/**
+ * Holds back `ms` the answer to every read the page makes from now on, as a loaded server would
+ * (A109.5): the staff reads, and any Server Action that changes nothing. `releaseAnswers` ends it.
+ */
+async function holdReads(page: Page, ms: number) {
+  const hold = { released: false };
+  holds.set(page, [...(holds.get(page) ?? []), hold]);
+  await page.route('**/*', async (route) => {
+    const request = route.request();
+    const staffRead = new URL(request.url()).pathname.startsWith('/api/v1/admin/');
+    const actionRead =
+      request.method() === 'POST' &&
+      Boolean(request.headers()['next-action']) &&
+      !isWrite(request.postData() ?? '');
+    if (hold.released || !(staffRead || actionRead)) {
+      await route.fallback();
+      return;
+    }
+    await answerLater(route, ms);
+  });
+}
+
+/** When each Undo left the browser. */
+function undoRequests(page: Page) {
+  const sent: number[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && (request.postData() ?? '').includes('"eventId"')) {
+      sent.push(Date.now());
+    }
+  });
+  return sent;
+}
+
 /** Nothing sits over the middle of `control` (a notice, say): a pointer there reaches it. */
 const uncovered = (control: Locator) =>
   control.evaluate((element) => {
@@ -72,6 +122,20 @@ const uncovered = (control: Locator) =>
 
 const heardSoFar = (page: Page) =>
   page.evaluate(() => ((window as { foodzHeard?: string[] }).foodzHeard ?? []).join(' | '));
+
+/**
+ * Focus is on the list's current tab (design 3.5): its link from `md`, the status menu's button
+ * below it.
+ */
+async function expectCurrentTabFocused(page: Page, label: string, tab: string) {
+  const focused = page.locator(':focus');
+  if (await page.locator('nav[aria-label="' + label + '"]').isVisible()) {
+    await expect(focused).toHaveAttribute('aria-current', 'page');
+    await expect(focused).toHaveAccessibleName(new RegExp(`^${tab}, `));
+  } else {
+    await expect(focused).toHaveAccessibleName(new RegExp(`^${label}: ${tab}, `));
+  }
+}
 
 test('Taylor pauses First 100 orders from the list and undoes it', async ({ page }, testInfo) => {
   await signInStaff(page, STAFF.editor, '/admin/campaigns?q=First');
@@ -110,6 +174,140 @@ test('Taylor pauses First 100 orders from the list and undoes it', async ({ page
   }
   await expect(row.getByText('Live', { exact: true })).toBeVisible();
   await expectAccessibleBothThemes(page);
+});
+
+test('Taylor’s Undo leaves at once while the page’s reads are slow (A109.5)', async ({
+  page,
+}, testInfo) => {
+  await signInStaff(page, STAFF.editor, '/admin/campaigns?q=First');
+  const row = itemFor(page, testInfo, 'First 100 orders');
+  const menu = row.getByRole('button', { name: 'More actions for First 100 orders' });
+  await expect(row.getByText('Live', { exact: true })).toBeVisible();
+  const sent = undoRequests(page);
+
+  // Every read takes 4 s from here: the answer's own refetch and the realtime event's.
+  await holdReads(page, 4_000);
+  try {
+    await menu.click();
+    await page.getByRole('menuitem', { name: 'Pause' }).click();
+    const undo = row.getByRole('button', { name: 'Undo pausing First 100 orders' });
+    await expect(undo).toBeVisible();
+    await expect(row.getByText('Paused', { exact: true })).toBeVisible();
+
+    // Pressed while those reads are on their way, the Undo still leaves at once.
+    const pressed = Date.now();
+    await undo.click();
+    await expect.poll(() => sent.length, { timeout: 10_000 }).toBe(1);
+    expect(sent[0]! - pressed).toBeLessThan(1_000);
+    await expect(liveRegion(page)).toContainText('First 100 orders is live again.');
+    await expect(menu).toBeFocused();
+  } finally {
+    releaseAnswers(page);
+  }
+  await expect(row.getByText('Live', { exact: true })).toBeVisible();
+});
+
+test('Taylor’s Pause on its page reads "Pausing…", then the chip, then the notice (design 3.2)', async ({
+  page,
+}, testInfo) => {
+  await signInStaff(page, STAFF.editor, '/admin/campaigns?q=Korean');
+  await itemFor(page, testInfo, 'Korean BBQ weekend')
+    .getByRole('link', { name: 'Korean BBQ weekend', exact: true })
+    .click();
+  const heading = page.getByRole('heading', { level: 1, name: 'Korean BBQ weekend' });
+  await expect(heading).toBeVisible();
+  await listenToLiveRegion(page);
+  const header = page.locator('header').filter({ has: heading });
+  const resume = header.getByRole('button', { name: 'Resume', exact: true });
+
+  // The pause's answer takes 1.5 s; every read after it takes 6 s.
+  await holdAnswers(page, (body) => body.includes('"idempotencyKey"'), 1_500);
+  await holdReads(page, 6_000);
+  try {
+    await header.getByRole('button', { name: 'Pause', exact: true }).click();
+    await expect(header.getByRole('button', { name: 'Pausing…' })).toBeVisible();
+    // The answer turns the header at once, without waiting for the page's read.
+    await expect(header.getByText('Paused', { exact: true })).toBeVisible({ timeout: 3_000 });
+    await expect(resume).toBeVisible();
+    await expectHeard(page, 'Korean BBQ weekend is paused.', { timeout: 3_000 });
+    expect(await heardSoFar(page)).not.toContain('live again');
+  } finally {
+    releaseAnswers(page);
+  }
+  await resume.click();
+  await expectHeard(page, 'Korean BBQ weekend is live again.');
+  await expect(header.getByText('Live', { exact: true })).toBeVisible();
+});
+
+test('Taylor’s paused tab changes Noodle night in place when another window resumes it (M4)', async ({
+  page,
+  browser,
+}, testInfo) => {
+  await signInStaff(page, STAFF.editor, '/admin/campaigns?tab=paused&q=Noodle');
+  const row = itemFor(page, testInfo, 'Noodle night');
+  await expect(row.getByText('Paused', { exact: true })).toBeVisible();
+  // The Paused tab: its link from md, the status menu's button below it.
+  const pausedTab = page
+    .getByRole('link', { name: /^Paused, \d+ campaigns?$/ })
+    .or(page.getByRole('button', { name: /^Campaign status: Paused, \d+ campaigns?$/ }))
+    .filter({ visible: true });
+  const pausedBefore = await pausedTab.ariaSnapshot();
+
+  const other = await browser.newContext({ viewport: page.viewportSize() ?? undefined });
+  const second = await other.newPage();
+  try {
+    await signInStaff(second, STAFF.editor, '/admin/campaigns?tab=paused&q=Noodle');
+    const theirs = itemFor(second, testInfo, 'Noodle night');
+    await theirs.getByRole('button', { name: 'More actions for Noodle night' }).click();
+    await second.getByRole('menuitem', { name: 'Resume' }).click();
+    await expect(liveRegion(second)).toContainText('Noodle night is live again.');
+
+    // Off this tab now, it stays where it stood with its new chip and words (design 1.10).
+    await expect(row.getByText('Live', { exact: true })).toBeVisible({ timeout: 5_000 });
+    await expect(row).not.toContainText('Paused by');
+    // The tab's count changes at once.
+    await expect.poll(() => pausedTab.ariaSnapshot()).not.toBe(pausedBefore);
+
+    // Paused again, as seeded: the row reads so in place.
+    await theirs.getByRole('button', { name: 'More actions for Noodle night' }).click();
+    await second.getByRole('menuitem', { name: 'Pause' }).click();
+    await expect(liveRegion(second)).toContainText('Noodle night is paused.');
+    await expect(row.getByText('Paused', { exact: true })).toBeVisible({ timeout: 5_000 });
+  } finally {
+    await other.close();
+  }
+});
+
+test('Morgan’s list reads LASTONE off in place while Daniel has it off (M4)', async ({
+  page,
+  browser,
+}, testInfo) => {
+  const secret = skipWithoutAdmin();
+  await signInStaff(page, STAFF.support, '/admin/coupons?q=LASTONE');
+  const row = itemFor(page, testInfo, 'LASTONE');
+  await expect(row.getByText('On', { exact: true })).toBeVisible();
+
+  const other = await browser.newContext({ viewport: page.viewportSize() ?? undefined });
+  const admin = await other.newPage();
+  try {
+    await signInAdmin(admin, secret, '/admin/coupons?q=LASTONE');
+    const theirs = itemFor(admin, testInfo, 'LASTONE');
+    await theirs.getByRole('button', { name: 'More actions for LASTONE' }).click();
+    await admin.getByRole('menuitem', { name: 'Switch off…' }).click();
+    const dialog = admin.getByRole('dialog', { name: 'Switch off LASTONE?' });
+    await expect(dialog.getByText(/Customers who try LASTONE will read/)).toBeVisible();
+    await dialog.getByRole('button', { name: 'Switch off' }).click();
+    await expect(liveRegion(admin)).toContainText('LASTONE is off.');
+
+    // Morgan's "On" tab keeps the row where it stood, and it says the code is off.
+    await expect(row.getByText('Off', { exact: true })).toBeVisible({ timeout: 5_000 });
+
+    await theirs.getByRole('button', { name: 'Undo switching off LASTONE' }).click();
+    await expect(liveRegion(admin)).toContainText('LASTONE is on again.');
+    await expect(row.getByText('On', { exact: true })).toBeVisible({ timeout: 5_000 });
+  } finally {
+    await other.close();
+  }
 });
 
 test('Taylor’s Undo pressed in time waits for its answer, however late, and raises no banner', async ({
@@ -477,7 +675,170 @@ test('Taylor’s builder stays saved when a job starts the campaign, and keeps w
   }
 });
 
-test('Taylor saves a new Home draft, then deletes it', async ({ page }) => {
+test('Taylor restores an earlier version of Lunar New Year feast from History (A110.3)', async ({
+  page,
+}, testInfo) => {
+  // Leaving with the restored words unsaved asks first (the browser's own prompt).
+  page.on(
+    'dialog',
+    (dialog) => void (dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss()),
+  );
+  await signInStaff(page, STAFF.editor, '/admin/campaigns?tab=drafts&q=Lunar');
+  await itemFor(page, testInfo, 'Lunar New Year feast')
+    .getByRole('link', { name: 'Lunar New Year feast', exact: true })
+    .click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Lunar New Year feast' })).toBeVisible();
+  const status = page
+    .locator('p')
+    .filter({ hasText: /^(Unsaved changes|All changes saved · v\d+|Saving…)/ });
+  const subtitle = page.getByLabel('Subtitle (optional)');
+  const before = await subtitle.inputValue();
+
+  // A save to restore from: the words she has now become the version before.
+  await subtitle.fill('Lion dances at noon, dumplings all day.');
+  await page.getByRole('button', { name: 'Save draft' }).click();
+  await expect(status).toHaveText(/^All changes saved · v\d+/);
+  const saved = Number(/v(\d+)/.exec((await status.textContent()) ?? '')?.[1]);
+  const earlier = saved - 1;
+
+  await page.getByRole('link', { name: 'History', exact: true }).click();
+  await expect(page).toHaveURL(/view=history/);
+  const entry = page.getByRole('listitem').filter({ hasText: new RegExp(`\\bv${earlier} · `) });
+  await entry.getByRole('button', { name: 'Restore this version' }).click();
+
+  // Back on the Campaign view, the earlier words are in the form as an unsaved change, and the
+  // note says so, with focus (design 4).
+  await expect(page).not.toHaveURL(/view=history/);
+  await expect(subtitle).toHaveValue(before);
+  await expect(status).toHaveText(/^Unsaved changes/);
+  const note = page.getByText(`Restored from v${earlier}. Check the preview, then save.`);
+  await expect(note).toBeVisible();
+  await expect(page.locator(':focus')).toContainText(
+    `Restored from v${earlier}. Check the preview, then save.`,
+  );
+});
+
+test('Daniel’s open builder names who saved Lunar New Year feast, when and what (S7)', async ({
+  page,
+  browser,
+}, testInfo) => {
+  const secret = skipWithoutAdmin();
+  const lunar = '/admin/campaigns?tab=drafts&q=Lunar';
+  await signInAdmin(page, secret, lunar);
+  await itemFor(page, testInfo, 'Lunar New Year feast')
+    .getByRole('link', { name: 'Lunar New Year feast', exact: true })
+    .click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Lunar New Year feast' })).toBeVisible();
+
+  const other = await browser.newContext({ viewport: page.viewportSize() ?? undefined });
+  const taylor = await other.newPage();
+  try {
+    await signInStaff(taylor, STAFF.editor, lunar);
+    await itemFor(taylor, testInfo, 'Lunar New Year feast')
+      .getByRole('link', { name: 'Lunar New Year feast', exact: true })
+      .click();
+    await taylor.getByLabel('Subtitle (optional)').fill('Dumplings and lion dances all weekend.');
+    await taylor.getByRole('button', { name: 'Save draft' }).click();
+    // Saved: the announcement, at every width ("All changes saved" shows from md).
+    await expect(liveRegion(taylor)).toContainText('Saved as a draft.');
+
+    // Who, when and what (design 2.x), as soon as the save is heard.
+    await expect(
+      page
+        .locator('#main')
+        .getByText(
+          /^Taylor Brooks saved changes at \d{1,2}:\d{2} [ap]m \(Subtitle\)\. Your save will ask you to review them\.$/,
+        ),
+    ).toBeVisible({ timeout: 5_000 });
+  } finally {
+    await other.close();
+  }
+});
+
+test('Taylor’s preview counts down only once the campaign has an end (N2, N5)', async ({
+  page,
+}, testInfo) => {
+  // Below xl the preview is its own tab.
+  const tabs = testInfo.project.name !== 'promotions-flows-1440';
+  const show = async (tab: 'Edit' | 'Preview') => {
+    if (tabs) await page.getByRole('tab', { name: tab }).click();
+  };
+  await signInStaff(page, STAFF.editor, '/admin/campaigns/new');
+  await page.getByText('Home carousel', { exact: true }).click();
+  await page.getByLabel('Title', { exact: true }).fill('Countdown check');
+  const preview = page.getByRole('complementary', { name: 'Preview' });
+  await show('Preview');
+  await expect(preview.getByText('Add a schedule to see the countdown.')).toBeVisible();
+  // (The preview's hidden copies, which measure the title, aren't what Taylor sees.)
+  await expect(preview.getByText(/^Ends in /).filter({ visible: true })).toHaveCount(0);
+  // With "No code", the subtitle's hint names no code; with one, it names that one (N5).
+  await show('Edit');
+  await expect(page.getByText(/the site adds/)).toHaveCount(0);
+  const code = page.getByLabel('Code', { exact: true });
+  const kbbq5 = await code.locator('option', { hasText: /^KBBQ5 / }).getAttribute('value');
+  await code.selectOption(kbbq5 ?? '');
+  await expect(
+    page.getByText(`If it doesn't name the code, the site adds "Code KBBQ5" after it.`),
+  ).toBeVisible();
+
+  await code.selectOption('');
+  await expect(page.getByText(/the site adds/)).toHaveCount(0);
+
+  // With an end, the banner counts down to it from the start (6 hours and 30 minutes).
+  await page.getByText('At a date and time', { exact: true }).click();
+  await page.getByLabel('Start date (Boston time)').fill('2027-11-13');
+  await page.getByLabel('Start time (Boston time)').fill('20:00');
+  await page.getByLabel('End date (Boston time)').fill('2027-11-14');
+  await page.getByLabel('End time (Boston time)').fill('02:30');
+  await show('Preview');
+  await expect(preview.getByText('Ends in 6 h')).toBeVisible();
+});
+
+test('Taylor picks which 1:30 am an end in the clock change means, once (A106.5)', async ({
+  page,
+}) => {
+  await signInStaff(page, STAFF.editor, '/admin/campaigns/new');
+  await page.getByText('Home carousel', { exact: true }).click();
+  await page.getByLabel('Title', { exact: true }).fill('Clock change check');
+  await page.getByText('At a date and time', { exact: true }).click();
+  await page.getByLabel('Start date (Boston time)').fill('2027-11-06');
+  await page.getByLabel('Start time (Boston time)').fill('20:00');
+  await page.getByLabel('End date (Boston time)').fill('2027-11-07');
+  await page.getByLabel('End time (Boston time)').fill('01:30');
+
+  // The question names the hour and the day (design 2.9), for the end.
+  const twice = page.getByRole('group', {
+    name: '1:30 am happens twice on Sun, Nov 7, 2027, when clocks go back. Which one?',
+  });
+  await expect(twice).toBeVisible();
+  const second = twice.getByRole('radio', { name: 'The second 1:30 am (EST)' });
+  await second.check();
+  // The first pick holds, and the summary settles on it.
+  await expect(second).toBeChecked();
+  await expect(
+    page.getByText(
+      'Sat, Nov 6, 2027, 8:00 pm → Sun, Nov 7, 1:30 am EST · runs 6 hours and 30 minutes (clocks go back on Sun, Nov 7)',
+    ),
+  ).toBeVisible();
+  await expect(second).toBeChecked();
+  await expect(twice.getByRole('radio', { name: 'The first 1:30 am (EDT)' })).not.toBeChecked();
+
+  // A start in the hour the clocks skip is refused at the save; changing it takes the words away
+  // (N3).
+  await page.getByLabel('Start date (Boston time)').fill('2027-03-14');
+  await page.getByLabel('Start time (Boston time)').fill('02:30');
+  await page.getByLabel('End date (Boston time)').fill('2027-03-15');
+  await page.getByLabel('End time (Boston time)').fill('12:00');
+  await page.getByRole('button', { name: 'Save and schedule' }).click();
+  const skipped = page.locator('[data-field="start"]').getByText(/^2:30 am doesn't exist/);
+  await expect(skipped).toBeVisible();
+  await page.getByLabel('Start time (Boston time)').fill('03:30');
+  await expect(skipped).toHaveCount(0);
+});
+
+test('Taylor saves a new Home draft, then deletes it, and focus lands on Drafts (design 3.5)', async ({
+  page,
+}) => {
   const title = `Spring picnic ${Date.now() % 100000}`;
   await signInStaff(page, STAFF.editor, '/admin/campaigns/new');
   await page.getByText('Home carousel', { exact: true }).click();
@@ -496,6 +857,7 @@ test('Taylor saves a new Home draft, then deletes it', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Delete draft' }).click();
   await expect(page).toHaveURL(/\/admin\/campaigns\?tab=drafts$/);
   await expect(liveRegion(page)).toContainText(`${title} is deleted.`);
+  await expectCurrentTabFocused(page, 'Campaign status', 'Drafts');
 });
 
 /** Every picture's alt text in `scope`, as the browser holds it. */
@@ -567,10 +929,15 @@ test('Taylor’s campaign words stay words: preview, Home, list and history (A10
     await page.getByRole('button', { name: 'Save and go live now' }).click();
     await expect(liveRegion(page)).toContainText(`${title} is live.`);
 
-    // On Home, where every visitor reads it.
-    await open(page, '/');
+    // On Home, where every visitor reads it. The start is the database's clock and Home decides
+    // at the app server's, so a load in the moment they differ shows it from the next one.
     const home = page.locator('main');
-    await expect(home.locator('h2, h3').filter({ hasText: title }).first()).toHaveText(title);
+    await expect(async () => {
+      await open(page, '/');
+      await expect(home.locator('h2, h3').filter({ hasText: title }).first()).toHaveText(title, {
+        timeout: 2_000,
+      });
+    }).toPass({ timeout: 15_000 });
     await expect(home.getByText(subtitle, { exact: true }).first()).toBeAttached();
     await expect(home.locator('a').filter({ hasText: words }).first()).toHaveText(words);
     expect(await altsIn(home)).toContain(alt);
@@ -650,7 +1017,7 @@ test('Daniel switches LASTONE off from its page once "What happens" has loaded',
   const confirm = dialog.getByRole('button', { name: 'Switch off', exact: true });
 
   // Blocked until ready: "Switch off" can't be pressed while "What happens" is checking.
-  await holdAnswers(page, (body) => body.includes('"couponId"') && !body.includes('"on"'), 2_000);
+  await holdReads(page, 2_000);
   try {
     await header.getByRole('button', { name: 'Switch off', exact: true }).click();
     await expect(dialog.getByText('Checking…')).toBeVisible();
@@ -672,6 +1039,34 @@ test('Daniel switches LASTONE off from its page once "What happens" has loaded',
   await page.getByRole('button', { name: 'Undo switch-off', exact: true }).click();
   await expectHeard(page, 'LASTONE is on again.');
   await expect(heading).toBeFocused();
+});
+
+test('Daniel raises KBBQ5 to $7 off and the review warns its words still say $5 (Q1)', async ({
+  page,
+}, testInfo) => {
+  const secret = skipWithoutAdmin();
+  await signInAdmin(page, secret, '/admin/coupons?q=KBBQ5');
+  await itemFor(page, testInfo, 'KBBQ5').getByRole('link', { name: 'KBBQ5' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'KBBQ5' })).toBeVisible();
+  await page.getByLabel('Amount off').fill('7');
+  await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+
+  const review = page.getByRole('dialog', { name: 'Save changes to KBBQ5?' });
+  await expect(review.getByText('What changes')).toBeVisible();
+  // An end nobody touched is neither listed nor changed (S2).
+  await expect(review.getByRole('term').filter({ hasText: /^Ends$/ })).toHaveCount(0);
+  // It warns and doesn't block: "Save changes" stays ready.
+  await expect(
+    review.getByText(
+      "What customers read still names $5: '$5 off Korean dishes over $25'. Keep editing to change it, or save as it is.",
+    ),
+  ).toBeVisible();
+  await expect(review.getByRole('button', { name: 'Save changes' })).not.toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+  await review.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(review).toHaveCount(0);
 });
 
 test('Daniel creates a coupon through the review, then deletes it', async ({ page }) => {
@@ -717,4 +1112,5 @@ test('Daniel creates a coupon through the review, then deletes it', async ({ pag
   await remove.getByRole('button', { name: 'Delete coupon' }).click();
   await expect(page).toHaveURL(/\/admin\/coupons$/);
   await expect(liveRegion(page)).toContainText(`${code} is deleted.`);
+  await expectCurrentTabFocused(page, 'Coupon status', 'On');
 });

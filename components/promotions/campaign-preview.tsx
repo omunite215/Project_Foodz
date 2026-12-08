@@ -52,10 +52,13 @@ function Part({
   placement,
   banner,
   layout,
+  countdown = true,
 }: {
   placement: CampaignPlacement;
   banner: CampaignBanner;
   layout: 'phone' | 'desktop';
+  /** No countdown before the campaign has an end ("Add a schedule to see the countdown"). */
+  countdown?: boolean;
 }) {
   if (placement === 'ANNOUNCEMENT_BAR') {
     return (
@@ -80,7 +83,7 @@ function Part({
     return (
       <div className={layout === 'phone' ? 'space-y-4 p-4' : 'space-y-8 px-[72px] py-10'}>
         <div aria-hidden className="h-24 rounded-xl bg-neutral-6" />
-        <BannerPart campaign={banner} layout={layout} />
+        <BannerPart campaign={banner} layout={layout} countdown={countdown} />
       </div>
     );
   }
@@ -242,7 +245,7 @@ export function CampaignPreview({
         timeZone={timeZone}
         {...(fixedNow === undefined ? {} : { fixedNow })}
       >
-        <Part placement={placement} banner={banner} layout={layout} />
+        <Part placement={placement} banner={banner} layout={layout} countdown={hasSchedule} />
       </ServerClockProvider>
     ) : null;
 

@@ -246,6 +246,9 @@ export function outrankedLine(
 
 const whenOrClock = (at: Date, now: Date, zone: string) =>
   sameStoreDay(at, now, zone) ? clockZoneWords(at, zone) : dateTimeWords(at, zone, now);
+/** "at 5:12 pm" today; "on Mon, Dec 7, 2:54 am" another day (staff acceptance N6). */
+const atWhen = (at: Date, now: Date, zone: string) =>
+  `${sameStoreDay(at, now, zone) ? 'at' : 'on'} ${whenOrClock(at, now, zone)}`;
 
 export const PART_HIDDEN_WORDS = {
   button: "Button hidden: its link isn't a page on this site. Edit the campaign to fix it.",
@@ -465,14 +468,14 @@ export const FIX_WORDS = (count: number) => `Fix ${plural(count, 'thing')} to sa
 
 export const REFUSALS = {
   alreadyLive: (at: Date, now: Date, zone: string) =>
-    `It went live at ${whenOrClock(at, now, zone)} while you were editing. Its start can't change now. Save again to keep your other changes.`,
+    `It went live ${atWhen(at, now, zone)} while you were editing. Its start can't change now. Save again to keep your other changes.`,
   endedOnSave: (by: string | null, at: Date, now: Date, zone: string, early: boolean) =>
     early
-      ? `${by ?? 'Someone'} ended this campaign at ${whenOrClock(at, now, zone)}. Your unsaved changes can't be saved. Duplicate it to run it again.`
-      : `This campaign ended at ${whenOrClock(at, now, zone)}. Your unsaved changes can't be saved. Duplicate it to run it again.`,
+      ? `${by ?? 'Someone'} ended this campaign ${atWhen(at, now, zone)}. Your unsaved changes can't be saved. Duplicate it to run it again.`
+      : `This campaign ended ${atWhen(at, now, zone)}. Your unsaved changes can't be saved. Duplicate it to run it again.`,
   endedWhilePaused: 'Its end passed while it was paused. Duplicate it to run it again.',
   undoAfterEnd: (endsAt: Date, now: Date, zone: string) =>
-    `It can't go live again: its end passed at ${whenOrClock(endsAt, now, zone)}.`,
+    `It can't go live again: its end passed ${atWhen(endsAt, now, zone)}.`,
   wasLive: 'Campaigns that have been on the site are kept for the record. End it instead.',
   notDraft: 'Only drafts can be deleted. Pause it to keep it off the site.',
   overlapChanged:
@@ -480,7 +483,7 @@ export const REFUSALS = {
   undoWindowOver: 'The time to undo is over.',
   notYours: 'Only the person who did this can undo it.',
   stale: (by: string, at: Date, fields: readonly ChangedField[], now: Date, zone: string) =>
-    `${by} changed this campaign at ${whenOrClock(at, now, zone)}${fields.length ? ` (${fieldsWords(fields)})` : ''}. Review the change, then save again.`,
+    `${by} changed this campaign ${atWhen(at, now, zone)}${fields.length ? ` (${fieldsWords(fields)})` : ''}. Review the change, then save again.`,
   noChanges: 'No changes to save.',
 } as const;
 
@@ -551,7 +554,7 @@ export function pausedNotice(
 ): string {
   const base =
     wasScheduled && startsAt
-      ? `${title} is paused. It won't start at ${whenOrClock(startsAt, now, zone)}.`
+      ? `${title} is paused. It won't start ${atWhen(startsAt, now, zone)}.`
       : `${title} is paused. It's off the site.`;
   return `${base}${codeStillWorksWords(code, role)}`;
 }
@@ -564,7 +567,7 @@ export function resumedNotice(
   zone: string,
 ) {
   return status === 'scheduled' && startsAt
-    ? `${title} is scheduled again. It starts at ${whenOrClock(startsAt, now, zone)}.`
+    ? `${title} is scheduled again. It starts ${atWhen(startsAt, now, zone)}.`
     : `${title} is live again. It's on the site from the next page load.`;
 }
 
@@ -612,7 +615,7 @@ export function overlapSentence(
 
 export const CODE_WARNINGS = {
   startsLater: (code: string, at: Date, now: Date, zone: string) =>
-    `${code} starts at ${whenOrClock(at, now, zone)}, after this campaign. The banner stays hidden until then.`,
+    `${code} starts ${atWhen(at, now, zone)}, after this campaign. The banner stays hidden until then.`,
   endsSooner: (code: string, at: Date, now: Date, zone: string) =>
     `${code} ends ${dayWords(at, zone, now)}, before this campaign. The banner disappears then.`,
   alreadyWorks: (code: string) =>
@@ -733,9 +736,9 @@ export function historyWords(
         details: [],
       };
     case 'saved': {
-      const sentence = facts.current
-        ? `${v} · current`
-        : `${v} · ${by}${facts.changedFields.length ? ` · ${fieldsWords(facts.changedFields)}` : ''}`;
+      // Who saved it and what changed, the current one too (A110.1, staff acceptance S8).
+      const fields = facts.changedFields.length ? ` · ${fieldsWords(facts.changedFields)}` : '';
+      const sentence = `${v} · ${by}${fields}${currentMark}`;
       return {
         sentence,
         details: facts.restoredFrom ? [`Restored from v${facts.restoredFrom}`] : [],
@@ -771,12 +774,12 @@ export function historyWords(
     }
     case 'went-live-now':
       return {
-        sentence: `Went live at ${whenOrClock(facts.at, now, zone)} (now, by ${by})`,
+        sentence: `Went live ${atWhen(facts.at, now, zone)} (now, by ${by})`,
         details: [],
       };
     case 'started':
       return {
-        sentence: `Went live at ${whenOrClock(facts.at, now, zone)} (scheduled)`,
+        sentence: `Went live ${atWhen(facts.at, now, zone)} (scheduled)`,
         details: [],
       };
     case 'paused':
@@ -786,13 +789,13 @@ export function historyWords(
     case 'ended-early': {
       const planned = instantOf(facts.data.plannedEnd);
       return {
-        sentence: `Ended early by ${by} at ${whenOrClock(facts.at, now, zone)}${planned ? ` (planned end ${dateTimeWords(planned, zone, now)})` : ''}`,
+        sentence: `Ended early by ${by} ${atWhen(facts.at, now, zone)}${planned ? ` (planned end ${dateTimeWords(planned, zone, now)})` : ''}`,
         details: [],
       };
     }
     case 'ended': {
       const end = instantOf(facts.data.endsAt) ?? facts.at;
-      return { sentence: `Ended at ${whenOrClock(end, now, zone)} (scheduled)`, details: [] };
+      return { sentence: `Ended ${atWhen(end, now, zone)} (scheduled)`, details: [] };
     }
     case 'order-changed': {
       const position = typeof facts.data.position === 'number' ? facts.data.position : 1;
@@ -814,7 +817,7 @@ export function versionLineWords(
 ): string {
   if (facts.actorKind === 'seed') return `v${version} · created by the seed`;
   const verb = facts.kind === 'saved' ? 'edited' : 'created';
-  return `v${version} · ${verb} by ${facts.actorName ?? 'staff'} at ${whenOrClock(facts.at, now, zone)}`;
+  return `v${version} · ${verb} by ${facts.actorName ?? 'staff'} ${atWhen(facts.at, now, zone)}`;
 }
 
 export function lastChangeWords(
@@ -823,7 +826,7 @@ export function lastChangeWords(
   zone: string,
 ): string {
   const by = facts.actorKind === 'seed' ? 'The seed' : (facts.actorName ?? 'Someone');
-  return `${by} saved changes at ${whenOrClock(facts.at, now, zone)}${facts.fields.length ? ` (${fieldsWords(facts.fields)})` : ''}.`;
+  return `${by} saved changes ${atWhen(facts.at, now, zone)}${facts.fields.length ? ` (${fieldsWords(facts.fields)})` : ''}.`;
 }
 
 export const RESTORE_NOTE = (version: number) =>

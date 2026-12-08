@@ -51,6 +51,7 @@ import {
   withCampaignTab,
 } from '@/lib/admin/promotions-url';
 import { announce } from '@/lib/announce';
+import { isOwnEcho } from '@/lib/admin/own-changes';
 import { channels } from '@/lib/realtime/channels';
 import { useChannelEvent } from '@/lib/realtime/client';
 import { markSessionEnded, useSessionEnded } from '@/lib/session-ended';
@@ -66,6 +67,7 @@ import { type CampaignMenuAction, CampaignRowMenu } from './campaign-row-menu';
 import { CampaignTimeline } from './campaign-timeline';
 import { CampaignStatus, PartHiddenLines, ShowingLine } from './chips';
 import { OnTheSiteNow } from './on-the-site-now';
+import { useMovedRows } from './moved-rows';
 import {
   failureOf,
   promotionKeys,
@@ -496,8 +498,17 @@ export function CampaignsList({
   // A tab change offline waits (paused) rather than fetching: it's still the old tab's rows.
   const offlineWait = list.isPlaceholderData && list.isPaused;
   const pending = list.isPlaceholderData && (list.isFetching || list.isPaused);
-  const stable = useStableRows(raw, list.isPlaceholderData);
+  const stable = useStableRows(raw, list.isPlaceholderData, undefined, { addNew: true });
   const [page, patchRow] = usePatchedRows<CampaignRow, CampaignsPage>(raw, stable);
+  // A row someone's change moved off this tab changes in place (design 1.10).
+  useMovedRows({
+    kind: 'campaigns',
+    shown: page.rows,
+    latest: list.data && !list.isPlaceholderData ? list.data : null,
+    readAt: list.dataUpdatedAt,
+    enabled: !ended && !timelineView,
+    patch: patchRow,
+  });
   const pageChanging = pending && raw.page !== query.page;
   const skeleton = useSkeletonFlag(pageChanging);
   const failed = list.isError && (list.isPlaceholderData || !list.data);
@@ -510,15 +521,13 @@ export function CampaignsList({
   if ((signedOutError(list.error) || signedOutError(now.error)) && !ended) markSessionEnded();
 
   const actions = useCampaignQuickActions({
-    onChanged: async (result) => {
+    onChanged: (result) => {
       if (result?.campaign) {
         const id = result.campaign.id;
         // The answer first: the row shows its new status even once it leaves this tab.
         patchRow(result.campaign);
-        await list.refetch();
         setWashes((current) => new Map(current).set(id, Date.now()));
       }
-      void now.refetch();
     },
     focusAfterUndo: (id) => requestAnimationFrame(() => focusRowMenu(id)),
     focusAfterRefusal: (id) => requestAnimationFrame(() => focusRowMenu(id)),
@@ -527,7 +536,10 @@ export function CampaignsList({
   });
 
   // Live (A103.6): a changed campaign's row and the counts refresh in place; the cards refetch.
-  useChannelEvent(ended ? null : channels.campaigns, 'campaigns.changed', ({ id }) => {
+  useChannelEvent(ended ? null : channels.campaigns, 'campaigns.changed', (event) => {
+    // Her own change was drawn from its answer and is being read already (staff acceptance M1).
+    if (isOwnEcho(event)) return;
+    const { id } = event;
     void now.refetch();
     if (timelineView) {
       void timeline.refetch();

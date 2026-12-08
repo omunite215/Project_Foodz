@@ -489,10 +489,12 @@ export function switchOffLines(facts: {
   return lines;
 }
 
+/** Quoted words as a sentence: no second full stop after words that end one already. */
+const quoted = (words: string) => `'${words}'${/[.!?…]$/.test(words.trim()) ? '' : '.'}`;
 export const campaignNamingWords = (title: string, subtitle: string) =>
-  `${title} shows this code. Its subtitle says '${subtitle}'. You can update it after saving.`;
+  `${title} shows this code. Its subtitle says ${quoted(subtitle)} You can update it after saving.`;
 export const campaignAlertWords = (title: string, subtitle: string) =>
-  `${title} shows this code. Its subtitle says '${subtitle}'. Update it?`;
+  `${title} shows this code. Its subtitle says ${quoted(subtitle)} Update it?`;
 export const cartsGetWords = (gives: string) => `Carts get ${gives} on their next quote.`;
 export const inProgressWords = (code: string, orders: { number: string; cents: number }[]) => {
   if (orders.length === 0) return 'Orders already placed keep their discount.';
@@ -572,13 +574,14 @@ export const COUPON_REFUSALS = {
     now: Date,
     zone: string,
   ) => {
+    // "at 5:12 pm" today, "on Tue, Dec 1, 2:54 pm" another day (staff acceptance N6).
     const when = sameStoreDay(at, now, zone)
-      ? clockZoneWords(at, zone)
-      : dateTimeWords(at, zone, now);
+      ? `at ${clockZoneWords(at, zone)}`
+      : `on ${dateTimeWords(at, zone, now)}`;
     const what = lines.length
       ? `: ${lines.map((l) => changeSentence({ ...l, label: l.label.toLowerCase() })).join(', ')}`
       : '';
-    return `${by} changed this coupon at ${when}${what}. Review the change, then save again.`;
+    return `${by} changed this coupon ${when}${what}. Review the change, then save again.`;
   },
   undoWindowOver: 'The time to undo is over.',
   notYours: 'Only the person who switched it off can undo it.',

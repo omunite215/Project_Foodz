@@ -1,6 +1,7 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { v7 as uuid } from 'uuid';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
+import { toStoreWall } from '@/lib/store-time';
 import { PrismaClient } from '@/server/db/generated/client';
 import { seedCatalog } from '../../prisma/seeding';
 import { nextHeaders, switchBrowser } from './support/browser';
@@ -194,6 +195,35 @@ describe('who may (§15)', () => {
   });
 });
 
+describe('staff names for the demo admin (A118.4, staff acceptance S5)', () => {
+  it('masks who switched a code off and who created it, sample staff too, as everywhere else', async () => {
+    // Sample staff show in full to the demo admin in the database's own reads; the screens mask
+    // every staff name the same way.
+    const sasha = await staffMember(migrator, 'admin', { name: 'Sasha Sample', sample: true });
+    const made = (await create(sasha, { cuisines: [] })).data!.coupon;
+    switchBrowser(sasha.browser);
+    await actions.switchCouponAction({
+      couponId: made.id,
+      expectedVersion: made.version,
+      idempotencyKey: uuid(),
+      on: false,
+    });
+    switchBrowser(demoAdmin.browser);
+    const off = await actions.couponsListAction({ tab: 'off', q: made.code });
+    const row = off?.data?.rows.find((item) => item.id === made.id);
+    expect(row?.statusWords).toContain('S•••');
+    expect(row?.statusWords).not.toContain('Sasha Sample');
+    const view = await actions.couponAction({ couponId: made.id });
+    expect(view?.data?.headerWords).toContain('created by S•••');
+    expect(view?.data?.headerWords).not.toContain('Sasha Sample');
+    expect(view?.data?.statusWords).not.toContain('Sasha Sample');
+
+    switchBrowser(robin.browser);
+    const named = await actions.couponAction({ couponId: made.id });
+    expect(named?.data?.headerWords).toContain('created by Sasha Sample');
+  });
+});
+
 describe('the code step (§12)', () => {
   it('asks for a code before a create once the window is over, and checks it', async () => {
     const fresh = await create(daniel);
@@ -293,6 +323,64 @@ describe('switch, undo and delete (§11.3, §11.4)', () => {
       'private-coupons',
       'coupons.changed',
       expect.objectContaining({ id: made.id, kind: 'switched' }),
+    );
+  });
+
+  it('tells open campaign screens when a code they show is switched (A103.4, staff acceptance S4)', async () => {
+    // Content editors don't hear the coupon channel: the campaigns showing the code say it.
+    const made = (await create(daniel, { cuisines: [] })).data!.coupon;
+    const gimbap = await migrator.menuItem.findUniqueOrThrow({
+      where: { slug: 'gimbap' },
+      select: { id: true },
+    });
+    const start = toStoreWall(new Date(Date.now() + 60 * 60_000), 'America/New_York');
+    const end = toStoreWall(new Date(Date.now() + 4 * 60 * 60_000), 'America/New_York');
+    switchBrowser(daniel.browser);
+    const showing = await campaignActions.saveCampaignAction({
+      idempotencyKey: uuid(),
+      placement: 'HOME_CAROUSEL',
+      content: {
+        title: 'Shows the code',
+        subtitle: null,
+        couponId: made.id,
+        dishIds: [gimbap.id],
+        picture: null,
+        button: null,
+      },
+      schedule: {
+        start: { kind: 'at', date: start.date, time: start.time },
+        end: { date: end.date, time: end.time },
+      },
+      mode: 'schedule',
+      order: null,
+    });
+    expect(showing?.serverError).toBeUndefined();
+    const campaign = showing.data!.campaign;
+
+    mocks.publish.mockClear();
+    switchBrowser(daniel.browser);
+    const off = await actions.switchCouponAction({
+      couponId: made.id,
+      expectedVersion: made.version,
+      idempotencyKey: uuid(),
+      on: false,
+    });
+    expect(off?.serverError).toBeUndefined();
+    // Its own kind: the campaign wasn't saved, so no open builder reads it as someone's save.
+    expect(mocks.publish).toHaveBeenCalledWith(
+      'private-campaigns',
+      'campaigns.changed',
+      expect.objectContaining({ id: campaign.id, kind: 'coupon', version: campaign.version }),
+    );
+
+    mocks.publish.mockClear();
+    switchBrowser(daniel.browser);
+    const again = await actions.undoCouponSwitchAction({ eventId: off.data!.undo!.eventId });
+    expect(again?.serverError).toBeUndefined();
+    expect(mocks.publish).toHaveBeenCalledWith(
+      'private-campaigns',
+      'campaigns.changed',
+      expect.objectContaining({ id: campaign.id, kind: 'coupon' }),
     );
   });
 

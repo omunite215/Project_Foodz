@@ -192,6 +192,8 @@ export const deleteCouponInput = z
   .object({ couponId: z.uuid(), expectedVersion: z.int().min(1) })
   .strict();
 export const couponIdInput = z.object({ couponId: z.uuid() }).strict();
+/** Rows a list holds, read again by id whatever their tab (design 1.10): 50 at most. */
+export const couponRowsInput = z.object({ ids: z.array(z.uuid()).min(1).max(50) }).strict();
 export const couponHistoryInput = z
   .object({ couponId: z.uuid(), cursor: z.string().max(200).optional() })
   .strict();

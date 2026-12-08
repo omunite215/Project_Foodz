@@ -26,6 +26,8 @@ export type GateKind =
   | 'campaignsNoAccess'
   /** F12 5.1: KITCHEN and CONTENT_EDITOR at a coupons address. */
   | 'couponsNoAccess'
+  /** F12 6.1: SUPPORT at a new coupon, which only ADMIN creates (staff acceptance N4). */
+  | 'couponCreateNoAccess'
   /** F12 2.14: an unknown or deleted campaign. */
   | 'campaignNotFound'
   /** F12 6.1: an unknown or deleted coupon (and every store-credit id). */
@@ -45,6 +47,7 @@ export const GATE_TITLES: Record<GateKind, string> = {
   accountNotFound: 'Account not found',
   campaignsNoAccess: "You don't have access to this page",
   couponsNoAccess: "You don't have access to this page",
+  couponCreateNoAccess: "You don't have access to this page",
   campaignNotFound: 'Campaign not found',
   couponNotFound: 'Coupon not found',
 };
@@ -64,6 +67,7 @@ export const GATE_TAB_TITLES: Record<GateKind, string> = {
   accountNotFound: 'Account not found',
   campaignsNoAccess: 'No access',
   couponsNoAccess: 'No access',
+  couponCreateNoAccess: 'No access',
   campaignNotFound: 'Campaign not found',
   couponNotFound: 'Coupon not found',
 };

@@ -173,7 +173,10 @@ function rowOf(
 ): CouponRow {
   const counts = context.uses.get(row.id) ?? { held: 0, used: 0, rows: 0 };
   const status = couponStatusOf(row, now);
-  const disabledBy = row.disabledBy ? (context.names.get(row.disabledBy) ?? null) : null;
+  // Masked for the demo admin like every other staff name (staff acceptance S5).
+  const disabledBy = row.disabledBy
+    ? nameFor(viewer, row.disabledBy, context.names.get(row.disabledBy) ?? null)
+    : null;
   const statusWords = couponStatusWords(
     {
       status,
@@ -297,6 +300,30 @@ export async function getCouponsPage(
   });
 }
 
+/**
+ * These coupons' rows as the list shows them, in the order asked, whatever their tab: a list
+ * holding rows a change moved off its tab changes them in place (design 1.10). A missing id
+ * is left out.
+ */
+export async function getCouponRows(
+  actor: UserActor,
+  ids: readonly string[],
+  now = new Date(),
+): Promise<CouponRow[]> {
+  requireCouponRead(actor);
+  const viewer = couponViewerOf(actor);
+  const zone = await zoneAt(now);
+  return runAs(actor, async (ctx) => {
+    const rows = await repo.findCoupons(ctx, ids);
+    const context = await rowContext(ctx, rows, viewer, now);
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    return ids.flatMap((id) => {
+      const row = byId.get(id);
+      return row ? [rowOf(row, context, viewer, now, zone)] : [];
+    });
+  });
+}
+
 function countsOf(counts: Map<string, number>, credit: number): CouponsPage['counts'] {
   return {
     on: counts.get('on') ?? 0,
@@ -327,7 +354,9 @@ export async function getCouponView(
     const locks = locksFor({ usedCount: row.usedCount, redemptions: counts.rows });
     const [latest] = await repo.latestEvents(ctx, [row.id]);
     // No creator: it came with the seed. A creator whose name can't be read is "someone".
-    const createdBy = row.createdBy ? (context.names.get(row.createdBy) ?? 'someone') : null;
+    const createdBy = row.createdBy
+      ? (nameFor(viewer, row.createdBy, context.names.get(row.createdBy) ?? null) ?? 'someone')
+      : null;
     const status = base.status;
     const lastLines = latest ? changeLines(changesOf(latest.changes), row.type, now, zone) : [];
     const lastBy = latest
