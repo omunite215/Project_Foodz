@@ -17,8 +17,10 @@ export const cropEvent = (uploadId: string) =>
   uploadCropRequested.create({ uploadId }, { id: `upload-crop-${uploadId}` });
 
 /**
- * A hide answered "No, cancel them now" (CP2) and Stripe couldn't settle some of its unpaid
- * orders inline: they are retried here. `by` is the staff member who hid the dish.
+ * A hide answered "No, cancel them now" (CP2) and some of its unpaid orders weren't settled
+ * inline (Stripe failed, or more than the hide settles at once): they are retried here, 50 to an
+ * event. `by` is the staff member who hid the dish; `eventId` the hide, which each step checks
+ * still holds.
  */
 export const menuUnpaidCancelRequested = eventType('menu.unpaid-cancel-requested', {
   schema: z
@@ -31,10 +33,10 @@ export const menuUnpaidCancelRequested = eventType('menu.unpaid-cancel-requested
     .strict(),
 });
 
-/** One retry per hide event, however many times it is asked for. */
-export const unpaidCancelEvent = (data: {
-  dishId: string;
-  eventId: string;
-  orderIds: string[];
-  by: string;
-}) => menuUnpaidCancelRequested.create(data, { id: `menu-unpaid-cancel-${data.eventId}` });
+/** One retry per page of a hide event's orders (from 1), however many times it is asked for. */
+export const unpaidCancelEvent = (
+  data: { dishId: string; eventId: string; orderIds: string[]; by: string },
+  page: number,
+) => menuUnpaidCancelRequested.create(data, { id: `menu-unpaid-cancel-${data.eventId}-${page}` });
+
+export const UNPAID_CANCEL_PAGE = 50;

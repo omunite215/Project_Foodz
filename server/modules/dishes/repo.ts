@@ -329,6 +329,32 @@ export function findEventByKey(ctx: DbContext, key: string): Promise<EventRecord
   return db(ctx).menuItemEvent.findUnique({ where: { idempotencyKey: key }, select: eventFields });
 }
 
+/**
+ * Whether a hide's "No, cancel them now" still stands for one order (security S5): the hide
+ * named it among the orders to cancel and wasn't undone, the dish is still off the menu, and the
+ * order still holds the dish and waits for payment.
+ */
+export async function hideStillCancels(
+  ctx: DbContext,
+  input: { eventId: string; dishId: string; orderId: string },
+): Promise<boolean> {
+  const rows = await db(ctx).$queryRaw<{ ok: boolean }[]>`
+    SELECT EXISTS (
+      SELECT 1 FROM menu_item_events e
+      JOIN menu_items m ON m.id = e.menu_item_id
+      WHERE e.id = ${input.eventId}::uuid AND e.kind = 'hidden'
+        AND e.menu_item_id = ${input.dishId}::uuid
+        AND e.changes -> 'cancelledOrders' @> jsonb_build_array(jsonb_build_object('id', ${input.orderId}::text))
+        AND NOT m.on_menu
+        AND NOT EXISTS (SELECT 1 FROM menu_item_events u WHERE u.undo_of = e.id)
+        AND EXISTS (
+          SELECT 1 FROM orders o JOIN order_items oi ON oi.order_id = o.id
+          WHERE o.id = ${input.orderId}::uuid AND o.status = 'PENDING_PAYMENT'
+            AND oi.menu_item_id = e.menu_item_id)
+    ) AS ok`;
+  return rows[0]?.ok === true;
+}
+
 /** Each dish's newest staff event since `since` (A121.4's "Changed by … just now"). */
 export async function recentChanges(ctx: DbContext, since: Date) {
   const rows = await db(ctx).$queryRaw<

@@ -915,7 +915,7 @@ describe('put on, hide and put back (§4.5)', () => {
     });
     expect(sentNamed('menu.unpaid-cancel-requested')).toEqual([
       expect.objectContaining({
-        id: `menu-unpaid-cancel-${hiddenEvent.id}`,
+        id: `menu-unpaid-cancel-${hiddenEvent.id}-1`,
         data: {
           dishId: live.dishId,
           eventId: hiddenEvent.id,
@@ -928,7 +928,12 @@ describe('put on, hide and put back (§4.5)', () => {
       'PENDING_PAYMENT',
     );
 
-    const retry = { dishId: live.dishId, orderId: order.id, by: taylor.userId };
+    const retry = {
+      dishId: live.dishId,
+      eventId: hiddenEvent.id,
+      orderId: order.id,
+      by: taylor.userId,
+    };
     expect(await service.cancelUnpaidForHiddenDish(retry)).toBe('expired');
     expect(await service.cancelUnpaidForHiddenDish(retry)).toBe('none');
     expect(await migrator.order.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({
@@ -938,6 +943,77 @@ describe('put on, hide and put back (§4.5)', () => {
     expect(
       await migrator.auditLog.count({ where: { action: 'order.cancelled', targetId: order.id } }),
     ).toBe(1);
+  });
+
+  it('leaves an order to pay when its retry finds the hide undone, or the order not in it', async () => {
+    const live = await dish('put-on');
+    const order = await unpaidOrder(live.dishId, live.view.title);
+    const elsewhere = await unpaidOrder(phoBo, 'Phở Bò');
+    mocks.expire.mockRejectedValueOnce(new Error('Stripe is not answering'));
+    switchBrowser(taylor.browser);
+    const no = await actions.hideDishAction({
+      dishId: live.dishId,
+      kitchenCanMake: false,
+      expectedUnpaidOrderIds: [order.id],
+      ...key(),
+    });
+    expect(no?.data?.pending).toEqual([{ number: order.number }]);
+    const eventId = no.data!.undo!.eventId;
+    const retry = { dishId: live.dishId, eventId, orderId: elsewhere.id, by: taylor.userId };
+    // An order that waits for payment too, but that the hide didn't cancel.
+    expect(await service.cancelUnpaidForHiddenDish(retry)).toBe('none');
+    expect((await actions.undoDishAction({ eventId }))?.serverError).toBeUndefined();
+    expect(await service.cancelUnpaidForHiddenDish({ ...retry, orderId: order.id })).toBe('none');
+    const rows = await migrator.order.findMany({
+      where: { id: { in: [order.id, elsewhere.id] } },
+      select: { status: true },
+    });
+    expect(rows.map((row) => row.status)).toEqual(['PENDING_PAYMENT', 'PENDING_PAYMENT']);
+  });
+
+  it('hides a dish with more than 50 orders waiting, settling 20 now and queueing the rest', async () => {
+    const live = await dish('put-on');
+    const orders = await inTurn(
+      Array.from({ length: 51 }, () => live),
+      (one) => unpaidOrder(one.dishId, one.view.title),
+    );
+    switchBrowser(daniel.browser);
+    const press = key();
+    const no = await actions.hideDishAction({
+      dishId: live.dishId,
+      kitchenCanMake: false,
+      expectedUnpaidOrderIds: orders.map((order) => order.id),
+      ...press,
+    });
+    expect(no?.serverError).toBeUndefined();
+    const cancelled = no.data!.cancelled.map((order) => order.number);
+    const pending = no.data!.pending.map((order) => order.number);
+    expect(cancelled).toHaveLength(20);
+    expect([...cancelled, ...pending].toSorted()).toEqual(
+      orders.map((order) => order.number).toSorted(),
+    );
+    const queuedIds = () =>
+      sentNamed('menu.unpaid-cancel-requested').flatMap(
+        (event) => (event.data as { orderIds: string[] }).orderIds,
+      );
+    const waiting = orders.filter((order) => pending.includes(order.number)).map((o) => o.id);
+    expect(queuedIds().toSorted()).toEqual(waiting.toSorted());
+
+    // A press answered again queues the hide's orders once more; each retry checks its order.
+    mocks.send.mockClear();
+    const again = await actions.hideDishAction({
+      dishId: live.dishId,
+      kitchenCanMake: false,
+      expectedUnpaidOrderIds: orders.map((order) => order.id),
+      ...press,
+    });
+    expect(again?.data?.replayed).toBe(true);
+    expect(queuedIds().toSorted()).toEqual(orders.map((order) => order.id).toSorted());
+    expect(
+      sentNamed('menu.unpaid-cancel-requested').every(
+        (event) => (event.data as { orderIds: string[] }).orderIds.length <= 50,
+      ),
+    ).toBe(true);
   });
 
   it('asks before putting back a dish sold out since before today', async () => {

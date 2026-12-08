@@ -3,7 +3,7 @@ import { v7 as uuidv7 } from 'uuid';
 import { addressFromName, addressProblem, freeAddressSuggestion } from '@/lib/dish-address';
 import { can } from '@/server/auth/roles';
 import type { UserActor } from '@/server/auth/session';
-import { type DbContext, runAs } from '@/server/db/context';
+import { type DbContext, runAs, runAsSystem } from '@/server/db/context';
 import { Cuisine } from '@/server/db/enums';
 import {
   AppError,
@@ -945,16 +945,20 @@ export async function putDishOnMenu(
   };
 }
 
-/** CP2's "No, cancel them now": each order settled in turn as the system, after the hide's commit. */
+/**
+ * CP2's "No, cancel them now": the first 20 orders settled in turn as the system, after the hide's
+ * commit; the rest, and any Stripe couldn't settle, go to the retry (security S6).
+ */
 async function cancelUnpaid(
   dishId: string,
-  orders: { id: string; number: string }[],
+  all: { id: string; number: string }[],
   by: string,
   now: Date,
 ) {
   const cancelled: string[] = [];
   const paidMeanwhile: string[] = [];
-  const pending: { id: string; number: string }[] = [];
+  const orders = all.slice(0, DISH_LIMITS.hideCancelsInline);
+  const pending: { id: string; number: string }[] = all.slice(DISH_LIMITS.hideCancelsInline);
   // Each order settles in its own transaction with Stripe; one that fails is retried by the job.
   const results = await inTurn(orders, async (order) => {
     try {
@@ -974,14 +978,18 @@ async function cancelUnpaid(
 }
 
 /**
- * §15: the retry for one unpaid order a hide couldn't settle inline, as the system. An order
- * settled since answers `none` (or `paid`, when the payment won) and is left alone; one whose
- * payment is still processing throws, so the step runs again.
+ * §15: the retry for one unpaid order a hide didn't settle inline, as the system. It acts only
+ * while the hide still stands for the order (security S5): not undone, the dish still off the
+ * menu, the order one the hide named, still holding the dish and waiting for payment. Otherwise,
+ * and for an order settled since, it answers `none` (or `paid`, when the payment won) and leaves
+ * it alone; one whose payment is still processing throws, so the step runs again.
  */
 export async function cancelUnpaidForHiddenDish(
-  data: { dishId: string; orderId: string; by: string },
+  data: { dishId: string; eventId: string; orderId: string; by: string },
   now = new Date(),
 ) {
+  const stands = await runAsSystem('menu unpaid cancel', (ctx) => repo.hideStillCancels(ctx, data));
+  if (!stands) return 'none';
   const result = await expireUnpaidOrder(data.orderId, now, 'dish-off-menu', {
     dishIds: [data.dishId],
     by: data.by,
@@ -1060,6 +1068,19 @@ export async function hideDish(
       at: now,
     });
     await noteAlert('menu-hides', actor.userId);
+  } else if (isRecord(out.changes) && out.changes.kitchenCanMake === false) {
+    // The first press may have stopped between its commit and its cancellations: queue them again
+    // (the retry ids match the first press's, and each step checks its order still waits).
+    const named = ordersOf(out.changes.cancelledOrders);
+    const eventId = str(out.eventId);
+    if (named.length > 0 && eventId) {
+      await requestUnpaidCancel({
+        dishId: dish.id,
+        eventId,
+        orderIds: named.map((order) => order.id),
+        by: actor.userId,
+      });
+    }
   }
   const outcome = {
     cancelled: settled.cancelled,

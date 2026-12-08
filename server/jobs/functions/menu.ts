@@ -7,10 +7,12 @@ import { menuUnpaidCancelRequested } from '../menu-events';
 export const cancelUnpaidForHiddenDishJob = inngest.createFunction(
   { id: 'cancel-unpaid-for-hidden-dish', triggers: [menuUnpaidCancelRequested], retries: 6 },
   async ({ event, step }) => {
-    const { dishId, orderIds, by } = event.data;
+    const { dishId, eventId, orderIds, by } = event.data;
     return Promise.all(
       orderIds.map((orderId) =>
-        step.run(`cancel ${orderId}`, () => cancelUnpaidForHiddenDish({ dishId, orderId, by })),
+        step.run(`cancel ${orderId}`, () =>
+          cancelUnpaidForHiddenDish({ dishId, eventId, orderId, by }),
+        ),
       ),
     );
   },

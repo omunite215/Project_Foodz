@@ -2,7 +2,7 @@ import 'server-only';
 import { channels } from '@/lib/realtime/channels';
 import type { MenuChangedEvent, RealtimeEventName, RealtimeEvents } from '@/lib/realtime/events';
 import { inngest } from '@/server/jobs/client';
-import { unpaidCancelEvent } from '@/server/jobs/menu-events';
+import { UNPAID_CANCEL_PAGE, unpaidCancelEvent } from '@/server/jobs/menu-events';
 import { logger } from '@/server/logger';
 import { expireCatalog } from '@/server/modules/menu/cache';
 import { countHourly } from '@/server/modules/partners/location-store';
@@ -82,15 +82,23 @@ export async function noteAlert(
   }
 }
 
-/** §4.5: unpaid orders the hide couldn't settle inline go to the background retry. */
+/** §4.5: unpaid orders the hide didn't settle inline go to the background retry, a page each. */
 export async function requestUnpaidCancel(data: {
   dishId: string;
   eventId: string;
   orderIds: string[];
   by: string;
 }): Promise<boolean> {
+  const pages = Array.from(
+    { length: Math.ceil(data.orderIds.length / UNPAID_CANCEL_PAGE) },
+    (_, index) => data.orderIds.slice(index * UNPAID_CANCEL_PAGE, (index + 1) * UNPAID_CANCEL_PAGE),
+  );
   try {
-    await inngest.send(unpaidCancelEvent(data));
+    await Promise.all(
+      pages.map((orderIds, index) =>
+        inngest.send(unpaidCancelEvent({ ...data, orderIds }, index + 1)),
+      ),
+    );
     return true;
   } catch (error) {
     logger.error(

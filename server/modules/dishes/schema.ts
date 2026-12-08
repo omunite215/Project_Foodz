@@ -60,6 +60,9 @@ export const DISH_LIMITS = {
   creditTitleMax: 100,
   linkMax: 2048,
   hideReasonMax: 200,
+  /** The unpaid orders one hide may name (security S6); 20 are settled inline, the rest queued. */
+  hideUnpaidMax: 200,
+  hideCancelsInline: 20,
   specialsMax: 6,
   onMenuMax: 100,
   dishesMax: 300,
@@ -313,7 +316,7 @@ export const hideDishInput = z
     /** CP2: true or false when card orders waiting for payment hold the dish; null otherwise. */
     kitchenCanMake: z.boolean().nullable(),
     /** The unpaid orders the dialog listed; another set answers IMPACT_CHANGED. */
-    expectedUnpaidOrderIds: z.array(z.uuid()).max(50),
+    expectedUnpaidOrderIds: z.array(z.uuid()).max(DISH_LIMITS.hideUnpaidMax),
     idempotencyKey: z.uuid(),
   })
   .strict();
