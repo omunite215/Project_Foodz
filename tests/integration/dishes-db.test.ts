@@ -202,7 +202,9 @@ afterAll(async () => {
   await migrator.orderItem.deleteMany({ where: { menuItemId: { in: made } } });
   await migrator.order.deleteMany({ where: { userId: { in: userIds } } });
   await migrator.favorite.deleteMany({ where: { menuItemId: { in: made } } });
-  await migrator.menuItem.deleteMany({ where: { id: { in: made } } });
+  await migrator.menuItem.deleteMany({
+    where: { OR: [{ id: { in: made } }, { createdById: { in: userIds } }] },
+  });
   await migrator.upload.deleteMany({ where: { ownerId: { in: userIds } } });
   await migrator.$disconnect();
 });
@@ -953,6 +955,91 @@ describe('the switch from the menu admin (§4.8)', () => {
     expect([board.source, board.undoUntil]).toEqual(['board', null]);
     expect((await undo(daniel, again.id)).outcome).toBe('changed');
     expect((await undo(alex, board.id)).outcome).toBe('not-allowed');
+  });
+});
+
+describe('Undo of a hide and a first put on (§4.9)', () => {
+  it('puts a hidden dish back only when it is ready, as put back does', async () => {
+    const dish = await created(taylor, { mode: 'put-on' });
+    const id = String(dish.dishId);
+    const hidden = await state(taylor, id, 'hide');
+    expect(hidden.outcome).toBe('done');
+    // A photo without a credit can be saved on a hidden dish; it can't go on the menu so.
+    const a = await upload(taylor);
+    const saved = await save(taylor, {
+      ...content(),
+      dishId: id,
+      newId: undefined,
+      mode: 'save',
+      expectedVersion: 1,
+      title: dish.title,
+      slug: dish.slug,
+      priceCents: null,
+      photos: [{ kind: 'new', id: a.id, url: a.url, alt: null, decorative: true, credit: null }],
+    });
+    expect(saved.outcome).toBe('done');
+    expect(await undo(taylor, String(hidden.eventId))).toEqual({
+      outcome: 'not-ready',
+      step: 'hidden',
+      missing: [{ field: 'photos.0.credit', why: 'credit', position: 1 }],
+    });
+    expect((await dishRow(id)).onMenu).toBe(false);
+  });
+
+  it('keeps at most 6 specials when a hide is undone', async () => {
+    const dish = await created(taylor, { mode: 'put-on' });
+    const id = String(dish.dishId);
+    await migrator.menuItem.update({ where: { id }, data: { isSpecial: true } });
+    const hidden = await state(taylor, id, 'hide');
+    expect(hidden.outcome).toBe('done');
+    // Another special takes the place the hide freed.
+    const specials = await migrator.menuItem.count({ where: { onMenu: true, isSpecial: true } });
+    for (let i = specials; i < 6; i += 1)
+      await created(taylor, { mode: 'put-on', isSpecial: true });
+    expect(await undo(taylor, String(hidden.eventId))).toEqual({
+      outcome: 'not-ready',
+      step: 'hidden',
+      missing: [{ field: 'isSpecial', why: 'specials' }],
+    });
+    expect((await dishRow(id)).onMenu).toBe(false);
+    await migrator.menuItem.updateMany({ where: { id: { in: made } }, data: { isSpecial: false } });
+  });
+
+  it('hides a first put on instead of making it a draft once a campaign features it', async () => {
+    const dish = await created(taylor);
+    const id = String(dish.dishId);
+    const on = await state(taylor, id, 'put-on');
+    const campaign = await migrator.campaign.create({
+      data: {
+        placement: 'HOME_CAROUSEL',
+        title: `Featured meanwhile ${TAG}`,
+        menuItems: { connect: [{ id }] },
+      },
+      select: { id: true },
+    });
+    try {
+      expect((await undo(taylor, String(on.eventId))).result).toBe('hidden');
+      const row = await dishRow(id);
+      expect([row.onMenu, row.publishedAt === null]).toEqual([false, false]);
+    } finally {
+      await migrator.campaign.delete({ where: { id: campaign.id } });
+    }
+  });
+
+  it("checks each step's own permission: the price and the kitchen's switch are the admin's", async () => {
+    const dish = await created(taylor, { mode: 'put-on' });
+    const id = String(dish.dishId);
+    const raised = await price(daniel, id, 1299, 1399, null);
+    expect(raised.outcome).toBe('done');
+    // The same person, a content editor by the time they press Undo.
+    const demoted = as(userOf(daniel), 'content_editor');
+    expect((await undo(demoted, String(raised.eventId))).outcome).toBe('price-not-allowed');
+    expect((await dishRow(id)).priceCents).toBe(1399);
+    await switchTo(daniel, id, false);
+    const soldOut = await lastEvent(id, 'sold-out');
+    expect((await undo(demoted, soldOut.id)).outcome).toBe('not-allowed');
+    expect((await dishRow(id)).isAvailable).toBe(false);
+    expect((await undo(daniel, soldOut.id)).outcome).toBe('done');
   });
 });
 

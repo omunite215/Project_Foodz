@@ -1243,6 +1243,38 @@ describe('the Undo window (§4.9)', () => {
       if (previous.MENU_UNDO_SECONDS === undefined) delete process.env.MENU_UNDO_SECONDS;
     }
   });
+
+  it("asks each step's own permission when it is undone", async () => {
+    const live = await dish('put-on');
+    switchBrowser(daniel.browser);
+    const raised = await actions.changeDishPriceAction({
+      dishId: live.dishId,
+      fromPriceCents: 1299,
+      priceCents: 1399,
+      ...key(),
+    });
+    expect(raised?.serverError).toBeUndefined();
+    // The same person, a content editor by the time they press Undo.
+    const demoted = {
+      kind: 'user',
+      userId: daniel.userId,
+      role: 'content_editor',
+      isDemo: false,
+    } as const;
+    await expect(
+      service.undoDish(demoted, { eventId: raised.data!.undo!.eventId }),
+    ).rejects.toMatchObject({ status: 403, code: 'PRICE_NOT_ALLOWED' });
+    const soldOut = await actions.setDishSoldOutAction({
+      dishId: live.dishId,
+      available: false,
+      ...key(),
+    });
+    await expect(
+      service.undoDish(demoted, { eventId: soldOut.data!.undo!.eventId }),
+    ).rejects.toMatchObject({ status: 403, code: 'FORBIDDEN' });
+    const row = await migrator.menuItem.findUniqueOrThrow({ where: { id: live.dishId } });
+    expect([row.priceCents, row.isAvailable]).toEqual([1399, false]);
+  });
 });
 
 // ------------------------------------------------------------------ rate limits (§12)

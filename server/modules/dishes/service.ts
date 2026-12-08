@@ -116,6 +116,16 @@ function requirePrice(actor: UserActor) {
   throw forbidden();
 }
 
+const AVAILABILITY = { menu: ['read', 'update-availability'] } as const;
+
+/** Each Undo step keeps its own permission (contract §0): the price, and the kitchen's switch. */
+function requireUndoStep(actor: UserActor, kind: string) {
+  if (kind === 'price-changed') requirePrice(actor);
+  if ((kind === 'sold-out' || kind === 'back-on') && !can(actor.role, AVAILABILITY)) {
+    throw forbidden();
+  }
+}
+
 const refusal = (
   code: AppErrorCode,
   words: string,
@@ -392,6 +402,25 @@ function saveOutcomeError(out: repo.Outcome, title: string, mode: string): AppEr
     default:
       return null;
   }
+}
+
+/** NOT_READY with what is missing, worded (§4.5): put on, put back and the Undo of a hide. */
+function notReadyRefusal(out: repo.Outcome, title: string): AppError {
+  const missing = list(out.missing).flatMap((entry) =>
+    isRecord(entry) && str(entry.field)
+      ? [
+          {
+            field: String(entry.field),
+            words: missingWords({
+              field: String(entry.field),
+              why: str(entry.why) ?? '',
+              position: int(entry.position) ?? undefined,
+            }),
+          },
+        ]
+      : [],
+  );
+  return refusal('NOT_READY', notReadyWords(title), 409, { missing });
 }
 
 export async function saveDish(
@@ -804,23 +833,8 @@ function stateOutcomeError(
     }
     case 'menu-full':
       return refusal('MENU_FULL', MENU_FULL_WORDS.menu, 409, { limit: 'menu' });
-    case 'not-ready': {
-      const missing = list(out.missing).flatMap((entry) =>
-        isRecord(entry) && str(entry.field)
-          ? [
-              {
-                field: String(entry.field),
-                words: missingWords({
-                  field: String(entry.field),
-                  why: str(entry.why) ?? '',
-                  position: int(entry.position) ?? undefined,
-                }),
-              },
-            ]
-          : [],
-      );
-      return refusal('NOT_READY', notReadyWords(title), 409, { missing });
-    }
+    case 'not-ready':
+      return notReadyRefusal(out, title);
     case 'invalid':
       return new AppError('INVALID_INPUT', DISH_FIELD_ERRORS.hideReasonLong, 422, {
         fieldErrors: { reason: [DISH_FIELD_ERRORS.hideReasonLong] },
@@ -1349,6 +1363,10 @@ function undoOutcomeError(
       return refusal('STALE_VERSION', undoRefusalWords(step, title, cuisine));
     case 'menu-full':
       return refusal('MENU_FULL', MENU_FULL_WORDS.menu, 409, { limit: 'menu' });
+    case 'not-ready':
+      return notReadyRefusal(out, title);
+    case 'price-not-allowed':
+      return refusal('PRICE_NOT_ALLOWED', REFUSALS.priceNotAllowed, 403);
     case 'invalid':
       return new AppError('INVALID_INPUT', DISH_FIELD_ERRORS.photosMax, 422, {
         fieldErrors: { photos: [DISH_FIELD_ERRORS.photosMax] },
@@ -1370,6 +1388,7 @@ export async function undoDish(
   const { event, dish, out } = await runAs(actor, async (ctx) => {
     const found = await repo.findEvent(ctx, input.eventId);
     if (!found) throw notFound('That change');
+    requireUndoStep(actor, found.kind);
     const target = await repo.findDish(ctx, found.menuItemId);
     const result = await repo.undoDish(ctx, found.id, menuUndoSeconds());
     if (result.outcome === 'done') {

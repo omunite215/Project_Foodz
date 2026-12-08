@@ -1419,6 +1419,7 @@ DECLARE
   batch integer;
   made uuid;
   c "Cuisine";
+  missing jsonb;
 BEGIN
   IF app_role() NOT IN ('admin', 'content_editor') THEN
     RETURN jsonb_build_object('outcome', 'not-allowed');
@@ -1435,7 +1436,16 @@ BEGIN
     RETURN jsonb_build_object('outcome', 'not-yours');
   END IF;
   step := CASE e.kind WHEN 'price-changed' THEN 'price' ELSE e.kind END;
+  -- Each step keeps its own permission: the price and the kitchen's switch from here are the admin's.
+  IF step = 'price' AND app_role() <> 'admin' THEN
+    RETURN jsonb_build_object('outcome', 'price-not-allowed', 'step', step);
+  END IF;
+  IF step IN ('sold-out', 'back-on') AND app_role() <> 'admin' THEN
+    RETURN jsonb_build_object('outcome', 'not-allowed', 'step', step);
+  END IF;
+  -- Undoing a hide puts the dish on the menu: put back's locks, in the same order.
   IF e.kind = 'hidden' THEN
+    PERFORM pg_advisory_xact_lock(hashtextextended('menu:specials', 0));
     PERFORM pg_advisory_xact_lock(hashtextextended('menu:size', 0));
   END IF;
   IF e.kind = 'moved' THEN
@@ -1461,13 +1471,15 @@ BEGIN
     IF st <> 'on' THEN
       RETURN jsonb_build_object('outcome', 'state', 'state', st, 'step', step, 'latest', app_dish_latest(d.id));
     END IF;
-    -- A first put on goes back to a draft, unless something came to depend on the dish meanwhile.
+    -- A first put on goes back to a draft, unless something came to depend on the dish meanwhile
+    -- (a campaign may feature a hidden dish, never a draft).
     IF e.kind = 'put-on' AND coalesce((e.changes ->> 'first')::boolean, false)
       AND d.is_available AND d.sold_out_at IS NULL
       AND NOT EXISTS (SELECT 1 FROM order_items WHERE menu_item_id = d.id)
       AND NOT EXISTS (SELECT 1 FROM favorites WHERE menu_item_id = d.id)
       AND NOT EXISTS (SELECT 1 FROM reviews WHERE menu_item_id = d.id)
-      AND NOT EXISTS (SELECT 1 FROM menu_item_old_slugs WHERE menu_item_id = d.id) THEN
+      AND NOT EXISTS (SELECT 1 FROM menu_item_old_slugs WHERE menu_item_id = d.id)
+      AND NOT EXISTS (SELECT 1 FROM "_CampaignToMenuItem" l WHERE l."B" = d.id) THEN
       UPDATE menu_items SET published_at = NULL, on_menu_since = NULL, updated_at = now_ WHERE id = d.id
       RETURNING * INTO d;
       result := 'draft';
@@ -1487,6 +1499,12 @@ BEGIN
     END IF;
     IF (SELECT count(*) FROM menu_items WHERE on_menu) >= 100 THEN
       RETURN jsonb_build_object('outcome', 'menu-full', 'limit', 'menu');
+    END IF;
+    -- A save while it was hidden may have left it unready (a photo without a credit), and another
+    -- special may have taken its place: the same rules as put back.
+    missing := app_dish_missing(d);
+    IF jsonb_array_length(missing) > 0 THEN
+      RETURN jsonb_build_object('outcome', 'not-ready', 'step', step, 'missing', missing);
     END IF;
     UPDATE menu_items SET hidden_at = NULL, hidden_by = NULL, hidden_reason = NULL, on_menu_since = now_,
       "position" = app_dish_end_position(d.cuisine, d.id), updated_at = now_
