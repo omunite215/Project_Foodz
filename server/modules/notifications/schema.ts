@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PARTNER_NOTICE_TYPES } from '@/lib/realtime/events';
 
 /** Links point inside the site only: a path, never another host. */
 const internalPath = z
@@ -19,6 +20,23 @@ export const notifyInput = z
     link: internalPath.optional(),
     /** Also send it by email (from a background job, with retries). */
     email: z.boolean().default(false),
+    /**
+     * An order notice (F5 S6.1): which order and step it is about, so the browser can keep it
+     * off that order's page and the orders list.
+     */
+    order: z
+      .object({
+        orderId: z.uuid(),
+        orderNumber: z.string().min(1).max(20),
+        status: z.enum(['accepted', 'ready', 'pickedUp', 'delivered', 'cancelled', 'rate', 'help']),
+      })
+      .strict()
+      .optional(),
+    /** Partner news (F6 design 11): the pending screen acts on `type` without reading text. */
+    partner: z
+      .object({ type: z.enum(PARTNER_NOTICE_TYPES) })
+      .strict()
+      .optional(),
   })
   .strict();
 

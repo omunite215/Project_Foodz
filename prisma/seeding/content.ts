@@ -11,7 +11,8 @@ export const siteSettings = {
   deliveryRadiusKm: 8,
   baseDeliveryFeeCents: 199,
   perKmFeeCents: 50,
-  taxRateBps: 625,
+  // Boston's meals tax: the 6.25 % state rate plus the 0.75 % local option (F3 U1).
+  taxRateBps: 700,
   openingHours: {
     mon: { open: '11:00', close: '22:00' },
     tue: { open: '11:00', close: '22:00' },
@@ -34,7 +35,14 @@ export const siteSettings = {
         { label: 'Blog', href: '/blog' },
       ],
     },
-    { title: 'Help', links: [{ label: 'Contact us', href: '/contact' }] },
+    {
+      title: 'Help',
+      links: [
+        { label: 'Contact us', href: '/contact' },
+        // F6 P1.1: the partner landing.
+        { label: 'Deliver with Foodz', href: '/deliver' },
+      ],
+    },
   ],
   seo: {
     title: 'Foodz: Korean, Thai and Vietnamese food, delivered',
@@ -42,6 +50,60 @@ export const siteSettings = {
       'Order Korean, Thai and Vietnamese dishes cooked to order and delivered hot, with live tracking.',
   },
 };
+
+// ------------------------------------------------------------------ copy (F3)
+
+// Codes work in the cart now, not only at checkout; WELCOME10 is once per customer, and nothing
+// checks "first order" (F3 B17).
+export const FAQ_COUPON_ANSWER =
+  "Enter it in your cart or at checkout. You'll see the discount before you pay.";
+export const WELCOME10_DESCRIPTION = '10% off one order, once per customer (up to $10)';
+export const FREE_DELIVERY_BAR = 'Use code FREEDELIVERY in your cart';
+
+// F4: cash on delivery has a limit (U5).
+export const FAQ_CASH_ANSWER =
+  'Yes. Choose cash at checkout and pay the courier when your order arrives. Cash is available for orders up to $100.';
+
+/**
+ * Seeded values earlier runs wrote and F3 changed. A database still holding the old value gets
+ * the new one; a value someone has edited since is left alone.
+ */
+/**
+ * Privacy, "Who sees it" (F4 security S14): what Stripe receives with each card payment, and that
+ * it keeps its records after the Foodz account is deleted.
+ */
+/** F4's wording, before F8 named Photon, OpenFreeMap and "after pickup". */
+const PRIVACY_WHO_SEES_IT_F4 =
+  'Couriers see your first name and drop-off address once they accept your order, and your phone number only while the delivery is under way. When you pay by card, your card details go straight to our payment processor, Stripe, and never reach our servers. With each card payment Stripe also receives the name and delivery address on the order and the order number, which it needs to process the payment and check it for fraud. Stripe keeps its own record of each payment under its privacy policy, including after you delete your Foodz account.';
+
+/** Privacy, "Who sees it" (F4 S14, F8 S3): Stripe, Photon (Komoot) and OpenFreeMap, and when couriers see what. */
+export const PRIVACY_WHO_SEES_IT =
+  'Couriers see your first name, drop-off address and phone number only after they pick up your order, until it is delivered. To suggest addresses as you type, the address you type goes to Photon, an address search run by Komoot; if we use it to name your area, your drop-off point goes there too, rounded to about 100 metres. Maps are drawn from OpenFreeMap (openfreemap.org), which receives the requests your browser makes for map tiles but no order details. When you pay by card, your card details go straight to our payment processor, Stripe, and never reach our servers. With each card payment Stripe also receives the name and delivery address on the order and the order number, which it needs to process the payment and check it for fraud. Stripe keeps its own record of each payment under its privacy policy, including after you delete your Foodz account.';
+
+export const SEED_CORRECTIONS = {
+  taxRateBps: { from: 625, to: 700 },
+  welcome10Description: {
+    from: '10% off your first order (up to $10)',
+    to: WELCOME10_DESCRIPTION,
+  },
+  freeDeliveryBar: { from: 'Use code FREEDELIVERY at checkout', to: FREE_DELIVERY_BAR },
+  faqCouponAnswer: {
+    from: 'Enter the code at checkout. The discount is shown before you pay.',
+    to: FAQ_COUPON_ANSWER,
+  },
+  faqCashAnswer: {
+    from: 'Yes. Choose cash at checkout and pay the courier when your order arrives.',
+    to: FAQ_CASH_ANSWER,
+  },
+  privacyTracking: {
+    from: PRIVACY_WHO_SEES_IT_F4,
+    to: PRIVACY_WHO_SEES_IT,
+  },
+  privacyWhoSeesIt: {
+    from: 'Couriers see your first name and drop-off address once they accept your order, and your phone number only while the delivery is under way. Card details go straight to our payment processor and never reach our servers.',
+    to: PRIVACY_WHO_SEES_IT,
+  },
+} as const;
 
 // ------------------------------------------------------------------ site pages
 
@@ -93,7 +155,7 @@ const pages: { slug: string; title: string; blocks: Block[] }[] = [
       },
       { h2: 'Who sees it' },
       {
-        p: 'Couriers see your first name and drop-off address once they accept your order, and your phone number only while the delivery is under way. Card details go straight to our payment processor and never reach our servers.',
+        p: PRIVACY_WHO_SEES_IT,
       },
       { h2: 'How long we keep it' },
       {
@@ -139,9 +201,9 @@ const pages: { slug: string; title: string; blocks: Block[] }[] = [
         p: 'Most orders arrive within 45 minutes. You can follow your courier on the map from the moment they pick up your food.',
       },
       { h3: 'Can I pay with cash?' },
-      { p: 'Yes. Choose cash at checkout and pay the courier when your order arrives.' },
+      { p: FAQ_CASH_ANSWER },
       { h3: 'How do I use a coupon?' },
-      { p: 'Enter the code at checkout. The discount is shown before you pay.' },
+      { p: FAQ_COUPON_ANSWER },
       { h3: 'Can I change my order after placing it?' },
       {
         p: 'You can cancel until the kitchen accepts the order. After that, contact support and we will do what we can.',
@@ -149,6 +211,32 @@ const pages: { slug: string; title: string; blocks: Block[] }[] = [
       { h3: 'Do you cater for allergies?' },
       {
         p: 'Each dish lists its main ingredients. Our kitchen handles nuts, gluten, soy and shellfish, so we cannot guarantee any dish is free of them.',
+      },
+    ],
+  },
+  {
+    // F6 U6: accepted with every partner application; version 1.
+    slug: 'partner-terms',
+    title: 'Foodz Partner Terms',
+    blocks: [
+      {
+        p: 'Foodz is a demonstration platform. Deliveries made through the partner app are practice runs, and no pay is offered here.',
+      },
+      { h2: 'Who can deliver' },
+      {
+        p: "You must be 18 or older. For a scooter, motorbike or car you need a valid driver's license and a plate. We check your documents before you can go online.",
+      },
+      { h2: 'Your location' },
+      {
+        p: 'We use your location only while you are online, to offer you orders near you and, during a delivery, to show the customer where their food is. When you go offline we stop and keep no record of where you were.',
+      },
+      { h2: 'Your ID' },
+      {
+        p: 'We keep your ID number encrypted and show only its last four characters, to you and to our staff. Your photos and ID details are deleted 30 days after a rejection, at once if you withdraw, and when you delete your account.',
+      },
+      { h2: 'Suspension' },
+      {
+        p: 'We may suspend a partner account for unsafe or abusive behaviour. We tell you why when we can, and you can contact us if you think it is a mistake.',
       },
     ],
   },
@@ -179,7 +267,7 @@ export function coupons(now: Date) {
   return [
     {
       code: 'WELCOME10',
-      description: '10% off your first order (up to $10)',
+      description: WELCOME10_DESCRIPTION,
       type: 'PERCENT' as const,
       value: 10,
       minSubtotalCents: 1500,
@@ -234,7 +322,7 @@ export function campaigns(now: Date) {
     {
       key: 'bar-free-delivery',
       title: 'Free delivery on orders over $30',
-      subtitle: 'Use code FREEDELIVERY at checkout',
+      subtitle: FREE_DELIVERY_BAR,
       ctaLabel: null,
       ctaHref: null,
       placement: 'ANNOUNCEMENT_BAR' as const,
@@ -371,4 +459,58 @@ export function blogPosts(now: Date) {
     body: richText(post.blocks),
     publishedAt: new Date(now.getTime() - post.daysAgo * day),
   }));
+}
+
+// ------------------------------------------------------------------ sample promotions (local and CI)
+
+/**
+ * Codes for the refusals nobody could reach otherwise (F3 Decision 16): seeded only with the
+ * sample customers, never on a shared deployment.
+ */
+export function sampleCoupons(now: Date, owners: { secondCustomer: string }) {
+  return [
+    {
+      code: 'NEXTWEEK',
+      description: '15% off, starting next week',
+      type: 'PERCENT' as const,
+      value: 15,
+      startsAt: new Date(now.getTime() + 7 * day),
+    },
+    {
+      code: 'FIRST100',
+      description: '$3 off for our first 100 orders',
+      type: 'FIXED' as const,
+      value: 300,
+      usageLimit: 100,
+      usedCount: 100,
+    },
+    {
+      code: 'PAUSED20',
+      description: '20% off (paused)',
+      type: 'PERCENT' as const,
+      value: 20,
+      isActive: false,
+    },
+    {
+      // F4 S8.4: one use left, so two customers pressing at once see one of them refused. Its
+      // use count goes back to 0 on every seed run.
+      code: 'LASTONE',
+      description: '$2 off, while it lasts',
+      type: 'FIXED' as const,
+      value: 200,
+      usageLimit: 1,
+      usedCount: 0,
+    },
+    {
+      // A store-credit code as F10 will issue them: long, random, for one customer only.
+      code: 'CREDIT-PRIYA-7Q2XK9',
+      description: 'Store credit',
+      type: 'FIXED' as const,
+      value: 800,
+      usageLimit: 1,
+      perUserLimit: 1,
+      ownerUserId: owners.secondCustomer,
+      isStoreCredit: true,
+    },
+  ];
 }

@@ -10,7 +10,7 @@ generator client {
 
 datasource db {
   provider   = "postgresql"
-  extensions = [postgis, pg_trgm]
+  extensions = [postgis, pg_trgm, unaccent]
 }
 
 // ------------------------------------------------------------------ auth (Better Auth)
@@ -29,10 +29,21 @@ model User {
   twoFactorEnabled     Boolean?  @default(false) @map("two_factor_enabled")
   termsAcceptedVersion Int?      @map("terms_accepted_version")
   stripeCustomerId     String?   @unique @map("stripe_customer_id")
+  /// A shared, read-only demo login. Set by the seed only (trigger users_guard_seed_flags).
   isDemo               Boolean   @default(false) @map("is_demo")
+  /// Sample data from the seed (local and demo deployments). Shown unmasked to demo logins like
+  /// demo accounts. Only the table owner (migrations, seed) can set or change it; the trigger
+  /// users_guard_seed_flags refuses every other role.
+  isSample             Boolean   @default(false) @map("is_sample")
+  /// Confirm-email links issued before this instant are refused (set when the email is changed).
+  emailLinksValidAfter DateTime? @map("email_links_valid_after")
   deletedAt            DateTime? @map("deleted_at")
   createdAt            DateTime  @default(now()) @map("created_at")
   updatedAt            DateTime  @updatedAt @map("updated_at")
+  /// F11: moves on every staff change to the account (bans, roles, sign-outs), for dialogs' races.
+  accountVersion       Int       @default(0) @map("account_version")
+  /// F11 (U22): written at most every 5 minutes per account.
+  lastSeenAt           DateTime? @map("last_seen_at")
 
   sessions        Session[]
   accounts        Account[]
@@ -44,29 +55,36 @@ model User {
   redemptions     CouponRedemption[]
   reviews         Review[]
   partnerRatings  PartnerRating[]
-  reportsFiled    PartnerReport[]    @relation("ReportReporter")
-  reportsResolved PartnerReport[]    @relation("ReportResolver")
-  refundRequests  RefundRequest[]    @relation("RefundRequester")
-  refundsDecided  RefundRequest[]    @relation("RefundDecider")
+  supportCases    SupportCase[]        @relation("CaseCustomer")
+  reportsFiled    PartnerReport[]      @relation("ReportReporter")
   notifications   Notification[]
   blogPosts       BlogPost[]
   uploads         Upload[]
   contentVersions ContentVersion[]
+  soldOutDishes   MenuItem[]           @relation("MenuItemSoldOutBy")
+  bans            UserBan[]
+  accountEvents   UserAccountEvent[]
+  cardPrints      PaymentFingerprint[]
 
+  @@index([phone])
+  @@index([createdAt])
+  @@index([lastSeenAt])
   @@map("users")
 }
 
 model Session {
-  id             String   @id @db.Uuid
-  expiresAt      DateTime @map("expires_at")
-  token          String   @unique
-  ipAddress      String?  @map("ip_address")
-  userAgent      String?  @map("user_agent")
-  impersonatedBy String?  @map("impersonated_by")
-  userId         String   @map("user_id") @db.Uuid
-  createdAt      DateTime @default(now()) @map("created_at")
-  updatedAt      DateTime @updatedAt @map("updated_at")
-  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id             String    @id @db.Uuid
+  expiresAt      DateTime  @map("expires_at")
+  token          String    @unique
+  ipAddress      String?   @map("ip_address")
+  userAgent      String?   @map("user_agent")
+  impersonatedBy String?   @map("impersonated_by")
+  /// The last step-up code this session passed (F5 A7.10); server-only, never sent to the browser.
+  stepUpAt       DateTime? @map("step_up_at")
+  userId         String    @map("user_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@map("sessions")
@@ -121,9 +139,18 @@ model TwoFactor {
 
 // ------------------------------------------------------------------ customers
 
+enum AddressKind {
+  HOME
+  WORK
+  OTHER
+}
+
+// One default per user and at most 10 per user are kept by the address service (under a
+// per-user lock). `location` is maintained by a trigger from lat/lng.
 model Address {
   id        String                                 @id @default(uuid(7)) @db.Uuid
   userId    String                                 @map("user_id") @db.Uuid
+  kind      AddressKind                            @default(OTHER)
   label     String
   line1     String
   line2     String?
@@ -161,30 +188,44 @@ enum Cuisine {
 }
 
 model MenuItem {
-  id          String   @id @default(uuid(7)) @db.Uuid
-  slug        String   @unique
-  title       String
-  description String
-  priceCents  Int      @map("price_cents")
-  cuisine     Cuisine
-  images      String[]
-  flavors     String[]
-  prepMinutes Int      @default(20) @map("prep_minutes")
-  isSpecial   Boolean  @default(false) @map("is_special")
-  isAvailable Boolean  @default(true) @map("is_available")
-  ratingAvg   Float    @default(0) @map("rating_avg")
-  ratingCount Int      @default(0) @map("rating_count")
-  soldCount   Int      @default(0) @map("sold_count")
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
+  id              String    @id @default(uuid(7)) @db.Uuid
+  slug            String    @unique
+  title           String
+  description     String
+  priceCents      Int       @map("price_cents")
+  cuisine         Cuisine
+  images          String[]
+  flavors         String[]
+  prepMinutes     Int       @default(20) @map("prep_minutes")
+  isSpecial       Boolean   @default(false) @map("is_special")
+  isAvailable     Boolean   @default(true) @map("is_available")
+  /// "86 it" (F5): when and by whom the dish was marked sold out; null while it is on the menu.
+  soldOutAt       DateTime? @map("sold_out_at")
+  soldOutById     String?   @map("sold_out_by") @db.Uuid
+  ratingAvg       Float     @default(0) @map("rating_avg")
+  ratingCount     Int       @default(0) @map("rating_count")
+  /// F9 (U17): the seeded figures real ratings add to; `rating_avg`/`rating_count` are
+  /// recalculated over them (app_recalc_dish_rating) and never set by the app.
+  ratingBaseAvg   Decimal   @default(0) @map("rating_base_avg") @db.Decimal(3, 2)
+  ratingBaseCount Int       @default(0) @map("rating_base_count")
+  soldCount       Int       @default(0) @map("sold_count")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
 
+  /// Search document (title, cuisine name, description), a column the database generates (F3
+  /// migration f3_menu_search). The default below is that generation expression exactly as
+  /// Postgres prints it, so `prisma migrate dev` sees no difference; Prisma never writes it.
+  /// The trigram index on the accent-free title is an expression index Prisma can't describe.
+  searchVector Unsupported("tsvector")? @default(dbgenerated("((setweight(to_tsvector('foodz_search'::regconfig, title), 'A'::\"char\") || setweight(to_tsvector('foodz_search'::regconfig,\nCASE cuisine\n    WHEN 'KOREAN'::\"Cuisine\" THEN 'Korean'::text\n    WHEN 'THAI'::\"Cuisine\" THEN 'Thai'::text\n    WHEN 'VIETNAMESE'::\"Cuisine\" THEN 'Vietnamese'::text\n    ELSE ''::text\nEND), 'B'::\"char\")) || setweight(to_tsvector('foodz_search'::regconfig, description), 'C'::\"char\"))")) @map("search_vector")
+
+  soldOutBy  User?       @relation("MenuItemSoldOutBy", fields: [soldOutById], references: [id], onDelete: SetNull)
   favorites  Favorite[]
   orderItems OrderItem[]
   reviews    Review[]
   campaigns  Campaign[]
 
   @@index([cuisine, isAvailable])
-  @@index([title(ops: raw("gin_trgm_ops"))], type: Gin)
+  @@index([searchVector], type: Gin)
   @@map("menu_items")
 }
 
@@ -214,9 +255,22 @@ enum PaymentStatus {
   REFUNDED
 }
 
+/// A card dispute (chargeback) opened by the customer's bank (F4 B3).
+enum DisputeStatus {
+  NONE
+  OPEN
+  WON
+  LOST
+}
+
+// Row-level security (F4): customers read their own orders; operations staff read every order,
+// except that demo staff read only demo and sample people's (others through order_directory,
+// masked). Only the platform (checkout, webhooks, jobs) and non-demo operations staff write.
+// `number` comes from the order_number_seq sequence (1001, 1002, ...); the seed's sample keeps S1001.
 model Order {
+  banChoices            UserBanOrder[]
   id                    String                                 @id @default(uuid(7)) @db.Uuid
-  number                String                                 @unique
+  number                String                                 @unique @default(dbgenerated("(nextval('order_number_seq'::regclass))::text"))
   userId                String                                 @map("user_id") @db.Uuid
   status                OrderStatus                            @default(PENDING_PAYMENT)
   paymentMethod         PaymentMethod                          @map("payment_method")
@@ -224,57 +278,127 @@ model Order {
   contactName           String                                 @map("contact_name")
   contactPhone          String                                 @map("contact_phone")
   addressText           String                                 @map("address_text")
+  /// The address as it was when ordering (S2.10): editing or deleting it later changes nothing.
+  addressLabel          String?                                @map("address_label")
+  addressLine1          String?                                @map("address_line1")
+  /// Apartment, floor.
+  addressLine2          String?                                @map("address_line2")
+  /// City and ZIP, e.g. "Boston, MA 02109".
+  addressCity           String?                                @map("address_city")
+  /// F8: the neighborhood from the address geocode, for "Priya · Downtown" (A46).
+  addressArea           String?                                @map("address_area")
+  courierInstructions   String?                                @map("courier_instructions")
   addressLat            Float                                  @map("address_lat")
   addressLng            Float                                  @map("address_lng")
   location              Unsupported("geography(Point, 4326)")?
   distanceKm            Float                                  @map("distance_km")
+  /// The kitchen note for the whole order.
   note                  String?
   subtotalCents         Int                                    @map("subtotal_cents")
+  /// Off the food (the promo); tax is worked out after it.
   discountCents         Int                                    @default(0) @map("discount_cents")
+  /// The real delivery fee, kept even with free delivery so courier pay is unchanged (F3 B4).
   deliveryFeeCents      Int                                    @map("delivery_fee_cents")
+  /// A free-delivery promo, stored apart from the fee.
+  deliveryDiscountCents Int                                    @default(0) @map("delivery_discount_cents")
   taxCents              Int                                    @map("tax_cents")
+  taxRateBps            Int?                                   @map("tax_rate_bps")
   tipCents              Int                                    @default(0) @map("tip_cents")
+  /// none | 10 | 15 | 20 | amount: what the customer picked (kept for "remember my tip").
+  tipChoice             String                                 @default("none") @map("tip_choice")
   totalCents            Int                                    @map("total_cents")
   refundedCents         Int                                    @default(0) @map("refunded_cents")
+  /// F10 (M2): store credit issued against this order, net of removals.
+  creditedCents         Int                                    @default(0) @map("credited_cents")
   couponId              String?                                @map("coupon_id") @db.Uuid
+  /// The code as applied, kept if the coupon is later deleted.
+  promoCode             String?                                @map("promo_code")
   stripePaymentIntentId String?                                @unique @map("stripe_payment_intent_id")
+  stripePaymentMethodId String?                                @map("stripe_payment_method_id")
+  /// For receipts: "Visa •••• 4242". Card details never reach Foodz beyond these two.
+  cardBrand             String?                                @map("card_brand")
+  cardLast4             String?                                @map("card_last4")
+  disputeStatus         DisputeStatus                          @default(NONE) @map("dispute_status")
+  disputeOpenedAt       DateTime?                              @map("dispute_opened_at")
+  disputeClosedAt       DateTime?                              @map("dispute_closed_at")
+  /// The checkout press that made this order (S7.2); one live order per key and customer.
+  attemptKey            String?                                @map("attempt_key")
+  /// Hash of the dishes and the address, for the two-minute duplicate check (S7.5).
+  cartFingerprint       String?                                @map("cart_fingerprint")
+  /// Arrival window in minutes after placing (S3.1): "35–45 min".
+  arrivalFromMinutes    Int?                                   @map("arrival_from_minutes")
+  arrivalToMinutes      Int?                                   @map("arrival_to_minutes")
+  /// Why Foodz itself refunded the card: customer-cancel | late-payment | mismatch | staff-cancel.
+  autoRefundReason      String?                                @map("auto_refund_reason")
   expiresAt             DateTime?                              @map("expires_at")
   placedAt              DateTime?                              @map("placed_at")
+  /// The kitchen's steps (F5); cleared again when a step is undone or moved back.
+  acceptedAt            DateTime?                              @map("accepted_at")
+  preparingAt           DateTime?                              @map("preparing_at")
+  readyAt               DateTime?                              @map("ready_at")
+  pickedUpAt            DateTime?                              @map("picked_up_at")
   deliveredAt           DateTime?                              @map("delivered_at")
   cancelledAt           DateTime?                              @map("cancelled_at")
+  /// customer | payment-expired | account-deleted | staff | kitchen-refused
   cancelReason          String?                                @map("cancel_reason")
+  /// Why staff cancelled (one of the board's seven reasons); never shown to the customer.
+  cancelCode            String?                                @map("cancel_code")
+  /// The lines a "dish is unavailable" cancellation ticked.
+  cancelLineIds         String[]                               @default([]) @map("cancel_line_ids") @db.Uuid
+  /// The longest prep of the dishes as ordered, for ready-by (set by a trigger on order_items).
+  prepMinutes           Int?                                   @map("prep_minutes")
+  /// Customer notices already sent (accepted, ready, picked-up, delivered, cancelled): each once.
+  notifiedSteps         String[]                               @default([]) @map("notified_steps")
+  /// F9 (S3): the customer pressed "Skip" on the rating card; the reminder is off.
+  ratingSkippedAt       DateTime?                              @map("rating_skipped_at")
+  /// F9 (S4): the one rating reminder went out.
+  ratingRemindedAt      DateTime?                              @map("rating_reminded_at")
   version               Int                                    @default(0)
+  /// The version at which the status last changed (trigger orders_track_status).
+  statusChangedVersion  Int                                    @default(0) @map("status_changed_version")
   createdAt             DateTime                               @default(now()) @map("created_at")
   updatedAt             DateTime                               @updatedAt @map("updated_at")
 
-  user           User              @relation(fields: [userId], references: [id], onDelete: Restrict)
-  coupon         Coupon?           @relation(fields: [couponId], references: [id], onDelete: SetNull)
-  items          OrderItem[]
-  events         OrderEvent[]
-  delivery       Delivery?
-  redemption     CouponRedemption?
-  reviews        Review[]
-  partnerRating  PartnerRating?
-  reports        PartnerReport[]
-  refundRequests RefundRequest[]
+  user              User               @relation(fields: [userId], references: [id], onDelete: Restrict)
+  coupon            Coupon?            @relation(fields: [couponId], references: [id], onDelete: SetNull)
+  items             OrderItem[]
+  events            OrderEvent[]
+  delivery          Delivery?
+  redemption        CouponRedemption?
+  reviews           Review[]
+  partnerRating     PartnerRating?
+  supportCases      SupportCase[]
+  refundRequests    RefundRequest[]
+  orderHelpRequests OrderHelpRequest[]
+  partnerReports    PartnerReport[]
+  partnerIncidents  PartnerIncident[]
+  refundPayments    RefundPayment[]
+  creditsIssued     Coupon[]           @relation("CreditSourceOrder")
+  leftoverCredit    Coupon?            @relation("CreditLeftoverOrder")
 
-  @@index([userId, createdAt(sort: Desc)])
+  @@unique([userId, attemptKey])
+  @@index([userId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([userId, cartFingerprint])
   @@index([status, createdAt])
+  @@index([status, expiresAt])
   @@index([location], type: Gist)
   @@map("orders")
 }
 
 model OrderItem {
-  id             String   @id @default(uuid(7)) @db.Uuid
-  orderId        String   @map("order_id") @db.Uuid
-  menuItemId     String   @map("menu_item_id") @db.Uuid
+  id             String              @id @default(uuid(7)) @db.Uuid
+  orderId        String              @map("order_id") @db.Uuid
+  menuItemId     String              @map("menu_item_id") @db.Uuid
   title          String
-  unitPriceCents Int      @map("unit_price_cents")
+  unitPriceCents Int                 @map("unit_price_cents")
   quantity       Int
   flavors        String[]
   note           String?
-  order          Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  menuItem       MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Restrict)
+  /// F10 (M1.1): the code applied to this line when the order was placed (store credit: every line).
+  promoEligible  Boolean             @default(true) @map("promo_eligible")
+  order          Order               @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItem       MenuItem            @relation(fields: [menuItemId], references: [id], onDelete: Restrict)
+  requestLines   RefundRequestLine[]
 
   @@index([orderId])
   @@map("order_items")
@@ -311,34 +435,121 @@ enum VehicleType {
   CAR
 }
 
+enum IdDocumentType {
+  DRIVER_LICENSE
+  STATE_ID
+  PASSPORT
+}
+
+/// One row per account (F6). Row-level security and the delivery_partners_guard_write trigger
+/// decide who may change what; staff read it through partner_directory.
 model DeliveryPartner {
-  id               String                                 @id @default(uuid(7)) @db.Uuid
-  userId           String                                 @unique @map("user_id") @db.Uuid
-  status           PartnerStatus                          @default(APPLIED)
-  vehicleType      VehicleType                            @map("vehicle_type")
-  vehiclePlate     String?                                @map("vehicle_plate")
-  licenseNumberEnc String?                                @map("license_number_enc")
-  idDocumentKey    String?                                @map("id_document_key")
-  photoKey         String?                                @map("photo_key")
-  isOnline         Boolean                                @default(false) @map("is_online")
-  lastLocation     Unsupported("geography(Point, 4326)")? @map("last_location")
-  lastSeenAt       DateTime?                              @map("last_seen_at")
-  ratingAvg        Float                                  @default(0) @map("rating_avg")
-  ratingCount      Int                                    @default(0) @map("rating_count")
-  reviewNote       String?                                @map("review_note")
-  approvedAt       DateTime?                              @map("approved_at")
-  createdAt        DateTime                               @default(now()) @map("created_at")
-  updatedAt        DateTime                               @updatedAt @map("updated_at")
-  user             User                                   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  deliveries       Delivery[]
-  offers           DeliveryOffer[]
-  earnings         PartnerEarning[]
-  ratings          PartnerRating[]
-  reports          PartnerReport[]
+  id                     String                                 @id @default(uuid(7)) @db.Uuid
+  userId                 String                                 @unique @map("user_id") @db.Uuid
+  status                 PartnerStatus                          @default(APPLIED)
+  vehicleType            VehicleType                            @map("vehicle_type")
+  vehiclePlate           String?                                @map("vehicle_plate")
+  /// AES-256-GCM, bound to `delivery_partners.license_number:<id>`; never decrypted by the app.
+  licenseNumberEnc       String?                                @map("license_number_enc")
+  photoUploadId          String?                                @map("photo_upload_id") @db.Uuid
+  idDocumentUploadId     String?                                @map("id_document_upload_id") @db.Uuid
+  idDocumentType         IdDocumentType?                        @map("id_document_type")
+  idDocumentExpiresOn    DateTime?                              @map("id_document_expires_on") @db.Date
+  idNumberLast4          String?                                @map("id_number_last4")
+  /// HMAC-SHA256 with ID_NUMBER_HASH_KEY, for the "same ID number" flag only.
+  idNumberHash           String?                                @map("id_number_hash")
+  isOnline               Boolean                                @default(false) @map("is_online")
+  lastLocation           Unsupported("geography(Point, 4326)")? @map("last_location")
+  lastSeenAt             DateTime?                              @map("last_seen_at")
+  ratingAvg              Float                                  @default(0) @map("rating_avg")
+  ratingCount            Int                                    @default(0) @map("rating_count")
+  /// F9 (U17): seeded figures the counted courier ratings add to.
+  ratingBaseAvg          Decimal                                @default(0) @map("rating_base_avg") @db.Decimal(3, 2)
+  ratingBaseCount        Int                                    @default(0) @map("rating_base_count")
+  /// F9 (P53): the partner's own daily goal in cents (whole dollars); set through app_set_daily_goal.
+  dailyGoalCents         Int?                                   @map("daily_goal_cents")
+  reviewNote             String?                                @map("review_note")
+  approvedAt             DateTime?                              @map("approved_at")
+  submittedAt            DateTime?                              @map("submitted_at")
+  editedAt               DateTime?                              @map("edited_at")
+  fixedAt                DateTime?                              @map("fixed_at")
+  decidedAt              DateTime?                              @map("decided_at")
+  decidedBy              String?                                @map("decided_by") @db.Uuid
+  decisionReason         String?                                @map("decision_reason")
+  changesRequestedAt     DateTime?                              @map("changes_requested_at")
+  changesRequestedNote   String?                                @map("changes_requested_note")
+  changesRequestedBy     String?                                @map("changes_requested_by") @db.Uuid
+  reapplyAfter           DateTime?                              @map("reapply_after") @db.Date
+  filesDeletedAt         DateTime?                              @map("files_deleted_at")
+  suspendedAt            DateTime?                              @map("suspended_at")
+  suspensionReason       String?                                @map("suspension_reason")
+  onlineSince            DateTime?                              @map("online_since")
+  onlineSessionId        String?                                @map("online_session_id") @db.Uuid
+  offlineReason          String?                                @map("offline_reason")
+  offlineAt              DateTime?                              @map("offline_at")
+  partnerTermsVersion    Int?                                   @map("partner_terms_version")
+  partnerTermsAcceptedAt DateTime?                              @map("partner_terms_accepted_at")
+  adultConfirmedAt       DateTime?                              @map("adult_confirmed_at")
+  welcomedAt             DateTime?                              @map("welcomed_at")
+  /// F8: the demo courier the platform drives (U14); never set by anyone else.
+  isBot                  Boolean                                @default(false) @map("is_bot")
+  /// F7: the dispatch line (W3) and its counters (P25, W7.4), kept by the database.
+  waitingSince           DateTime?                              @map("waiting_since")
+  lastPointAt            DateTime?                              @map("last_point_at")
+  /// When `last_location` last changed; the same fix again keeps `last_point_at` fresh for 2 minutes after it.
+  lastMovedAt            DateTime?                              @map("last_moved_at")
+  missedInRow            Int                                    @default(0) @map("missed_in_row")
+  unseenInRow            Int                                    @default(0) @map("unseen_in_row")
+  /// P31: the last order taken from this partner by someone else, for a notice he missed.
+  releasedKind           String?                                @map("released_kind")
+  releasedOrderNumber    String?                                @map("released_order_number")
+  releasedAt             DateTime?                              @map("released_at")
+  version                Int                                    @default(0)
+  plateKey               String?                                @default(dbgenerated("upper(regexp_replace(vehicle_plate, '[[:space:]-]'::text, ''::text, 'g'::text))")) @map("plate_key")
+  createdAt              DateTime                               @default(now()) @map("created_at")
+  updatedAt              DateTime                               @updatedAt @map("updated_at")
+  user                   User                                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  photoUpload            Upload?                                @relation("PartnerPhoto", fields: [photoUploadId], references: [id])
+  idDocumentUpload       Upload?                                @relation("PartnerDocument", fields: [idDocumentUploadId], references: [id])
+  deliveries             Delivery[]
+  offers                 DeliveryOffer[]
+  earnings               PartnerEarning[]
+  ledger                 PartnerLedger?
+  ledgerDays             PartnerLedgerDay[]
+  onlineSessions         PartnerOnlineSession[]
+  ratingSnapshot         PartnerRatingSnapshot?
+  endedDeliveries        Delivery[]                             @relation("DeliveryEndedPartner")
+  ratings                PartnerRating[]
+  supportCases           SupportCase[]
+  partnerReports         PartnerReport[]
+  incidents              PartnerIncident[]
+  warnings               PartnerWarning[]
+  history                PartnerApplicationEvent[]
 
   @@index([status, isOnline])
   @@index([lastLocation], type: Gist)
+  @@index([status, submittedAt])
   @@map("delivery_partners")
+}
+
+/// The application's history (F6 A31.1): append-only for the app.
+model PartnerApplicationEvent {
+  id            String          @id @db.Uuid
+  partnerId     String          @map("partner_id") @db.Uuid
+  type          String
+  actorKind     String          @map("actor_kind")
+  actorId       String?         @map("actor_id") @db.Uuid
+  actorName     String?         @map("actor_name")
+  actorRole     String?         @map("actor_role")
+  at            DateTime        @default(now())
+  applicantText String?         @map("applicant_text")
+  staffNote     String?         @map("staff_note")
+  changedParts  String[]        @default([]) @map("changed_parts")
+  versionAfter  Int?            @map("version_after")
+  partner       DeliveryPartner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+
+  @@index([partnerId, at])
+  @@map("partner_application_events")
 }
 
 enum DeliveryStatus {
@@ -351,28 +562,63 @@ enum DeliveryStatus {
 }
 
 model Delivery {
-  id               String             @id @default(uuid(7)) @db.Uuid
-  orderId          String             @unique @map("order_id") @db.Uuid
-  partnerId        String?            @map("partner_id") @db.Uuid
-  status           DeliveryStatus     @default(SEARCHING)
-  otpHash          String             @map("otp_hash")
-  otpAttempts      Int                @default(0) @map("otp_attempts")
-  routeGeoJson     Json?              @map("route_geojson")
-  routeDistanceM   Int?               @map("route_distance_m")
-  routeDurationSec Int?               @map("route_duration_sec")
-  etaAt            DateTime?          @map("eta_at")
-  partnerFeeCents  Int                @default(0) @map("partner_fee_cents")
-  assignedAt       DateTime?          @map("assigned_at")
-  pickedUpAt       DateTime?          @map("picked_up_at")
-  deliveredAt      DateTime?          @map("delivered_at")
-  version          Int                @default(0)
-  createdAt        DateTime           @default(now()) @map("created_at")
-  updatedAt        DateTime           @updatedAt @map("updated_at")
-  order            Order              @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  partner          DeliveryPartner?   @relation(fields: [partnerId], references: [id], onDelete: SetNull)
-  offers           DeliveryOffer[]
-  locations        DeliveryLocation[]
-  earnings         PartnerEarning[]
+  id                      String             @id @default(uuid(7)) @db.Uuid
+  orderId                 String             @unique @map("order_id") @db.Uuid
+  partnerId               String?            @map("partner_id") @db.Uuid
+  status                  DeliveryStatus     @default(SEARCHING)
+  routeGeoJson            Json?              @map("route_geojson")
+  routeDistanceM          Int?               @map("route_distance_m")
+  routeDurationSec        Int?               @map("route_duration_sec")
+  etaAt                   DateTime?          @map("eta_at")
+  partnerFeeCents         Int                @default(0) @map("partner_fee_cents")
+  assignedAt              DateTime?          @map("assigned_at")
+  pickedUpAt              DateTime?          @map("picked_up_at")
+  deliveredAt             DateTime?          @map("delivered_at")
+  /// F7 (B2): the search for a courier. Partial unique indexes and the guard trigger live in
+  /// the migration.
+  readyAt                 DateTime?          @map("ready_at")
+  readyEventId            String?            @map("ready_event_id") @db.Uuid
+  searchStartedAt         DateTime?          @map("search_started_at")
+  searchRestartedAt       DateTime?          @map("search_restarted_at")
+  escalatedAt             DateTime?          @map("escalated_at")
+  searchStoppedAt         DateTime?          @map("search_stopped_at")
+  searchStopReason        String?            @map("search_stop_reason")
+  pool                    String             @default("REAL")
+  tipCents                Int                @default(0) @map("tip_cents")
+  excludedPartnerIds      String[]           @default([]) @map("excluded_partner_ids") @db.Uuid
+  partnerWaitingSince     DateTime?          @map("partner_waiting_since")
+  readyToAssignedSeconds  Int?               @map("ready_to_assigned_seconds")
+  courierChanged          Boolean            @default(false) @map("courier_changed")
+  /// F8: the courier's own steps, the code's lock and the door (contract §5).
+  atRestaurantAt          DateTime?          @map("at_restaurant_at")
+  endedAt                 DateTime?          @map("ended_at")
+  otpWrongTries           Int                @default(0) @map("otp_wrong_tries")
+  otpLockedAt             DateTime?          @map("otp_locked_at")
+  almostNotifiedAt        DateTime?          @map("almost_notified_at")
+  noAnswerSince           DateTime?          @map("no_answer_since")
+  noAnswerReportedAt      DateTime?          @map("no_answer_reported_at")
+  noAnswerWaitRestartedAt DateTime?          @map("no_answer_wait_restarted_at")
+  problemKind             String?            @map("problem_kind")
+  problemAt               DateTime?          @map("problem_at")
+  etaEstimated            Boolean            @default(false) @map("eta_estimated")
+  routeUpdatedAt          DateTime?          @map("route_updated_at")
+  handoverHow             String?            @map("handover_how")
+  /// F9: who held the delivery when it ended (F5's cancellation clears `partner_id`).
+  endedPartnerId          String?            @map("ended_partner_id") @db.Uuid
+  endedPartner            DeliveryPartner?   @relation("DeliveryEndedPartner", fields: [endedPartnerId], references: [id], onDelete: SetNull)
+  code                    DeliveryCode?
+  version                 Int                @default(0)
+  createdAt               DateTime           @default(now()) @map("created_at")
+  updatedAt               DateTime           @updatedAt @map("updated_at")
+  /// F11 (A91.5): the courier was signed out by a ban while carrying the order.
+  courierSignedOutAt      DateTime?          @map("courier_signed_out_at")
+  pendingBans             UserBan[]
+  order                   Order              @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  partner                 DeliveryPartner?   @relation(fields: [partnerId], references: [id], onDelete: SetNull)
+  offers                  DeliveryOffer[]
+  locations               DeliveryLocation[]
+  earnings                PartnerEarning[]
+  incidents               PartnerIncident[]
 
   @@index([partnerId, status])
   @@map("deliveries")
@@ -383,6 +629,7 @@ enum OfferStatus {
   ACCEPTED
   DECLINED
   EXPIRED
+  WITHDRAWN
 }
 
 model DeliveryOffer {
@@ -392,12 +639,23 @@ model DeliveryOffer {
   status      OfferStatus     @default(PENDING)
   expiresAt   DateTime        @map("expires_at")
   respondedAt DateTime?       @map("responded_at")
+  /// F7: auto (the run) or staff (`offeredBy`); pay frozen when made (U12).
+  kind        String          @default("auto")
+  offeredBy   String?         @map("offered_by") @db.Uuid
+  round       Int             @default(1)
+  reachKm     Int?            @map("reach_km")
+  pickupM     Int             @default(0) @map("pickup_m")
+  payCents    Int             @default(0) @map("pay_cents")
+  tipCents    Int             @default(0) @map("tip_cents")
+  seenAt      DateTime?       @map("seen_at")
+  pressedAt   DateTime?       @map("pressed_at")
+  endedReason String?         @map("ended_reason")
   createdAt   DateTime        @default(now()) @map("created_at")
   delivery    Delivery        @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
   partner     DeliveryPartner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
 
-  @@unique([deliveryId, partnerId])
   @@index([partnerId, status])
+  @@index([deliveryId, createdAt])
   @@map("delivery_offers")
 }
 
@@ -422,21 +680,121 @@ enum EarningType {
   TIP
   BONUS
   ADJUSTMENT
+  CASH_COLLECTED
+  CASH_HANDED_IN
+  PAYOUT
 }
 
+/// F9: the append-only ledger in cents (E1). Written only by the definer functions in the F9
+/// migration: delivery entries from a trigger on the delivery's status, staff entries through
+/// app_record_staff_entry. The partial unique (delivery_id, type) for the automatic kinds and the
+/// CHECKs live in SQL.
 model PartnerEarning {
-  id          String          @id @default(uuid(7)) @db.Uuid
-  partnerId   String          @map("partner_id") @db.Uuid
-  deliveryId  String?         @map("delivery_id") @db.Uuid
-  type        EarningType
-  amountCents Int             @map("amount_cents")
-  note        String?
-  createdAt   DateTime        @default(now()) @map("created_at")
-  partner     DeliveryPartner @relation(fields: [partnerId], references: [id], onDelete: Restrict)
-  delivery    Delivery?       @relation(fields: [deliveryId], references: [id], onDelete: SetNull)
+  id                String               @id @default(uuid(7)) @db.Uuid
+  partnerId         String               @map("partner_id") @db.Uuid
+  deliveryId        String?              @map("delivery_id") @db.Uuid
+  type              EarningType
+  amountCents       Int                  @map("amount_cents")
+  occurredAt        DateTime             @default(dbgenerated("app_now()")) @map("occurred_at")
+  createdAt         DateTime             @default(now()) @map("created_at")
+  /// system | staff: the only "who" a partner may read.
+  recordedKind      String               @default("system") @map("recorded_kind")
+  reason            String?
+  partnerMessage    String?              @map("partner_message")
+  method            String?
+  reference         String?
+  paidOn            DateTime?            @map("paid_on") @db.Date
+  pool              String               @default("REAL")
+  idempotencyKey    String               @unique @map("idempotency_key")
+  versionAfter      Int                  @map("version_after")
+  balanceAfterCents BigInt               @map("balance_after_cents")
+  holdingAfterCents BigInt               @map("holding_after_cents")
+  partner           DeliveryPartner      @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+  delivery          Delivery?            @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
+  staff             PartnerEarningStaff?
 
-  @@index([partnerId, createdAt])
+  @@index([partnerId, occurredAt, versionAfter])
+  @@index([deliveryId])
   @@map("partner_earnings")
+}
+
+/// F9 (P60.3): who recorded a staff entry and the staff note; staff read it, partners never.
+model PartnerEarningStaff {
+  earningId    String         @id @map("earning_id") @db.Uuid
+  recordedBy   String         @map("recorded_by") @db.Uuid
+  recordedName String         @map("recorded_name")
+  recordedRole String         @map("recorded_role")
+  staffNote    String?        @map("staff_note")
+  createdAt    DateTime       @default(dbgenerated("app_now()")) @map("created_at")
+  earning      PartnerEarning @relation(fields: [earningId], references: [id], onDelete: Cascade)
+
+  @@map("partner_earning_staff")
+}
+
+/// F9 (E1.3): one row per partner, kept by every append under its row lock.
+model PartnerLedger {
+  partnerId         String          @id @map("partner_id") @db.Uuid
+  pool              String          @default("REAL")
+  version           Int             @default(0)
+  balanceCents      BigInt          @default(0) @map("balance_cents")
+  holdingCents      BigInt          @default(0) @map("holding_cents")
+  owedSince         DateTime?       @map("owed_since")
+  firstEntryAt      DateTime?       @map("first_entry_at")
+  lastEntryAt       DateTime?       @map("last_entry_at")
+  lastPayoutEntryId String?         @map("last_payout_entry_id") @db.Uuid
+  updatedAt         DateTime        @default(dbgenerated("app_now()")) @map("updated_at")
+  partner           DeliveryPartner @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+
+  @@map("partner_ledgers")
+}
+
+/// F9 (A63.6): store-day totals per partner, written with each entry.
+model PartnerLedgerDay {
+  partnerId          String          @map("partner_id") @db.Uuid
+  day                DateTime        @db.Date
+  pool               String          @default("REAL")
+  deliveries         Int             @default(0)
+  deliveryPayCents   BigInt          @default(0) @map("delivery_pay_cents")
+  tipsCents          BigInt          @default(0) @map("tips_cents")
+  adjustmentsCents   BigInt          @default(0) @map("adjustments_cents")
+  cashCollectedCents BigInt          @default(0) @map("cash_collected_cents")
+  cashHandedInCents  BigInt          @default(0) @map("cash_handed_in_cents")
+  paidOutCents       BigInt          @default(0) @map("paid_out_cents")
+  netCents           BigInt          @default(0) @map("net_cents")
+  partner            DeliveryPartner @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+
+  @@id([partnerId, day])
+  @@index([pool, day])
+  @@map("partner_ledger_days")
+}
+
+/// F9 (security gate S1): the rating figures a partner sees, published only after 5 new counted
+/// ratings. Read and written only by app_my_rating_summary.
+model PartnerRatingSnapshot {
+  partnerId        String          @id @map("partner_id") @db.Uuid
+  publishedThrough DateTime?       @map("published_through")
+  publishedAt      DateTime        @default(dbgenerated("app_now()")) @map("published_at")
+  ratingCount      Int             @default(0) @map("rating_count")
+  ratingAvg        Float?          @map("rating_avg")
+  tagsShown        Boolean         @default(false) @map("tags_shown")
+  tags             Json            @default("[]")
+  partner          DeliveryPartner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+
+  @@map("partner_rating_snapshots")
+}
+
+/// F9 (E6): one row per stretch online, opened and closed by a trigger on `is_online`.
+model PartnerOnlineSession {
+  id        String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  partnerId String          @map("partner_id") @db.Uuid
+  startedAt DateTime        @map("started_at")
+  endedAt   DateTime?       @map("ended_at")
+  endReason String?         @map("end_reason")
+  pool      String          @default("REAL")
+  partner   DeliveryPartner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+
+  @@index([partnerId, startedAt])
+  @@map("partner_online_sessions")
 }
 
 // ------------------------------------------------------------------ promotions
@@ -447,6 +805,8 @@ enum CouponType {
   FREE_DELIVERY
 }
 
+// Row-level security (F3): a personal or store-credit code (owner_user_id set) is visible only to
+// its owner and to non-demo support and admin; public codes are visible to everyone.
 model Coupon {
   id               String     @id @default(uuid(7)) @db.Uuid
   code             String     @unique
@@ -467,10 +827,23 @@ model Coupon {
   createdAt        DateTime   @default(now()) @map("created_at")
   updatedAt        DateTime   @updatedAt @map("updated_at")
 
-  orders         Order[]
-  redemptions    CouponRedemption[]
-  campaigns      Campaign[]
-  refundRequests RefundRequest[]
+  orders            Order[]
+  redemptions       CouponRedemption[]
+  campaigns         Campaign[]
+  /// F10 (M5): store credit links to the case and order it came from, and a leftover to its parent.
+  refundCaseId      String?            @unique @map("refund_case_id") @db.Uuid
+  sourceOrderId     String?            @map("source_order_id") @db.Uuid
+  parentCouponId    String?            @map("parent_coupon_id") @db.Uuid
+  leftoverOfOrderId String?            @unique @map("leftover_of_order_id") @db.Uuid
+  removedAt         DateTime?          @map("removed_at")
+  removedReason     String?            @map("removed_reason")
+  removedMessage    String?            @map("removed_message")
+  pool              String             @default("REAL")
+  refundCase        SupportCase?       @relation(fields: [refundCaseId], references: [id], onDelete: Restrict)
+  sourceOrder       Order?             @relation("CreditSourceOrder", fields: [sourceOrderId], references: [id], onDelete: SetNull)
+  parentCoupon      Coupon?            @relation("CreditLeftover", fields: [parentCouponId], references: [id], onDelete: SetNull)
+  leftovers         Coupon[]           @relation("CreditLeftover")
+  leftoverOfOrder   Order?             @relation("CreditLeftoverOrder", fields: [leftoverOfOrderId], references: [id], onDelete: SetNull)
 
   @@map("coupons")
 }
@@ -533,36 +906,62 @@ enum ReviewStatus {
   HIDDEN
 }
 
+/// A dish rating (F9). `status` PUBLISHED counts toward the dish, HIDDEN is excluded by staff;
+/// no comment is public before F14. Row-level security and the column guard live in SQL.
 model Review {
-  id         String       @id @default(uuid(7)) @db.Uuid
-  userId     String       @map("user_id") @db.Uuid
-  menuItemId String       @map("menu_item_id") @db.Uuid
-  orderId    String       @map("order_id") @db.Uuid
-  rating     Int
-  comment    String?
-  status     ReviewStatus @default(PUBLISHED)
-  createdAt  DateTime     @default(now()) @map("created_at")
-  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  menuItem   MenuItem     @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
-  order      Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  id             String       @id @default(uuid(7)) @db.Uuid
+  /// Null once the customer deleted her account (V9.2): the stars stay, unlinked.
+  userId         String?      @map("user_id") @db.Uuid
+  menuItemId     String       @map("menu_item_id") @db.Uuid
+  orderId        String       @map("order_id") @db.Uuid
+  rating         Int
+  tags           String[]     @default([])
+  comment        String?
+  status         ReviewStatus @default(PUBLISHED)
+  pool           String       @default("REAL")
+  editedAt       DateTime?    @map("edited_at")
+  excludedReason String?      @map("excluded_reason")
+  excludedNote   String?      @map("excluded_note")
+  moderatedBy    String?      @map("moderated_by") @db.Uuid
+  moderatedAt    DateTime?    @map("moderated_at")
+  /// F11 (X4): the author is banned; not counted, apart from moderation.
+  authorBanned   Boolean      @default(false) @map("author_banned")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  user           User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  menuItem       MenuItem     @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  order          Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, menuItemId, orderId])
+  @@unique([orderId, menuItemId])
   @@index([menuItemId, status, createdAt])
+  @@index([userId])
   @@map("reviews")
 }
 
+/// A courier rating (F9): one per order; partners read only aggregates about themselves.
 model PartnerRating {
-  id        String          @id @default(uuid(7)) @db.Uuid
-  userId    String          @map("user_id") @db.Uuid
-  partnerId String          @map("partner_id") @db.Uuid
-  orderId   String          @unique @map("order_id") @db.Uuid
-  rating    Int
-  comment   String?
-  createdAt DateTime        @default(now()) @map("created_at")
-  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  partner   DeliveryPartner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
-  order     Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  id             String          @id @default(uuid(7)) @db.Uuid
+  userId         String?         @map("user_id") @db.Uuid
+  partnerId      String          @map("partner_id") @db.Uuid
+  orderId        String          @unique @map("order_id") @db.Uuid
+  rating         Int
+  tags           String[]        @default([])
+  comment        String?
+  status         ReviewStatus    @default(PUBLISHED)
+  pool           String          @default("REAL")
+  editedAt       DateTime?       @map("edited_at")
+  excludedReason String?         @map("excluded_reason")
+  excludedNote   String?         @map("excluded_note")
+  moderatedBy    String?         @map("moderated_by") @db.Uuid
+  moderatedAt    DateTime?       @map("moderated_at")
+  /// F11 (X4): the author is banned; not counted, apart from moderation.
+  authorBanned   Boolean         @default(false) @map("author_banned")
+  createdAt      DateTime        @default(now()) @map("created_at")
+  user           User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+  partner        DeliveryPartner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  order          Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
+  @@index([partnerId, status, createdAt])
+  @@index([userId])
   @@map("partner_ratings")
 }
 
@@ -577,86 +976,335 @@ enum ReportCategory {
   OTHER
 }
 
-enum ReportStatus {
-  OPEN
-  UPHELD
-  DISMISSED
+// F10: support (contract §1). Every write goes through the database functions in migration
+// 20261128120100_f10_support; the app reads these tables only.
+
+model SupportCase {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  number          BigInt    @unique @default(dbgenerated("nextval('support_case_number_seq'::regclass)"))
+  kind            String
+  status          String    @default("SENT")
+  outcome         String?
+  orderId         String    @map("order_id") @db.Uuid
+  customerId      String?   @map("customer_id") @db.Uuid
+  partnerId       String?   @map("partner_id") @db.Uuid
+  filedBy         String    @map("filed_by")
+  reasons         String[]  @default([])
+  askedCents      Int?      @map("asked_cents")
+  paidWith        String    @map("paid_with")
+  photoCount      Int       @default(0) @map("photo_count")
+  urgent          Boolean   @default(false)
+  dueMinutes      Int       @map("due_minutes")
+  amberMinutes    Int       @map("amber_minutes")
+  clockStartedAt  DateTime  @map("clock_started_at")
+  dueAt           DateTime? @map("due_at")
+  pausedReason    String?   @map("paused_reason")
+  reviewedAt      DateTime? @map("reviewed_at")
+  moneyState      String?   @map("money_state")
+  sentAt          DateTime  @map("sent_at")
+  decidedAt       DateTime? @map("decided_at")
+  closedAt        DateTime? @map("closed_at")
+  photosDeletedAt DateTime? @map("photos_deleted_at")
+  version         Int       @default(0)
+  pool            String    @default("REAL")
+  idempotencyKey  String    @unique @map("idempotency_key") @db.Uuid
+  updatedAt       DateTime  @map("updated_at")
+
+  order          Order               @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  customer       User?               @relation("CaseCustomer", fields: [customerId], references: [id], onDelete: SetNull)
+  partner        DeliveryPartner?    @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+  staff          SupportCaseStaff?
+  events         CaseEvent[]
+  messages       CaseMessage[]
+  notes          CaseNote[]
+  photos         CasePhoto[]
+  refundRequest  RefundRequest?
+  requestLines   RefundRequestLine[]
+  orderHelp      OrderHelpRequest?
+  report         PartnerReport?
+  incident       PartnerIncident?
+  warning        PartnerWarning?
+  decision       SupportDecision?
+  refundPayments RefundPayment[]
+  credit         Coupon?
+  bans           UserBan[]
+
+  @@index([pool, status, dueAt])
+  @@index([orderId])
+  @@index([customerId, sentAt])
+  @@index([partnerId, kind, sentAt])
+  @@map("support_cases")
 }
 
-enum ReportAction {
-  NONE
-  WARNED
-  SUSPENDED
-  BANNED
+/// Staff only: who holds a case.
+model SupportCaseStaff {
+  caseId            String      @id @map("case_id") @db.Uuid
+  holderId          String?     @map("holder_id") @db.Uuid
+  holderName        String?     @map("holder_name")
+  heldSince         DateTime?   @map("held_since")
+  holderActiveAt    DateTime?   @map("holder_active_at")
+  needsAdmin        Boolean     @default(false) @map("needs_admin")
+  needsAdminAt      DateTime?   @map("needs_admin_at")
+  customerRepliedAt DateTime?   @map("customer_replied_at")
+  filedByStaffId    String?     @map("filed_by_staff_id") @db.Uuid
+  filedByStaffName  String?     @map("filed_by_staff_name")
+  supportCase       SupportCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@map("support_case_staff")
 }
 
-model PartnerReport {
-  id           String          @id @default(uuid(7)) @db.Uuid
-  reporterId   String          @map("reporter_id") @db.Uuid
-  partnerId    String          @map("partner_id") @db.Uuid
-  orderId      String          @map("order_id") @db.Uuid
-  category     ReportCategory
-  description  String
-  photoKeys    String[]        @map("photo_keys")
-  status       ReportStatus    @default(OPEN)
-  adminAction  ReportAction    @default(NONE) @map("admin_action")
-  adminNote    String?         @map("admin_note")
-  resolvedById String?         @map("resolved_by_id") @db.Uuid
-  resolvedAt   DateTime?       @map("resolved_at")
-  createdAt    DateTime        @default(now()) @map("created_at")
-  reporter     User            @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
-  resolvedBy   User?           @relation("ReportResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
-  partner      DeliveryPartner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
-  order        Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+model CaseEvent {
+  id          String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  caseId      String      @map("case_id") @db.Uuid
+  type        String
+  actorKind   String      @map("actor_kind")
+  actorId     String?     @map("actor_id") @db.Uuid
+  actorName   String?     @map("actor_name")
+  data        Json        @default("{}")
+  createdAt   DateTime    @map("created_at")
+  supportCase SupportCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
 
-  @@unique([reporterId, orderId])
-  @@index([partnerId, status, createdAt])
-  @@map("partner_reports")
+  @@index([caseId, createdAt])
+  @@map("case_events")
 }
 
-enum RefundReason {
-  MISSING_ITEM
-  WRONG_ITEM
-  DAMAGED
-  COLD
-  LATE
-  OTHER
+model CaseMessage {
+  id             String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  caseId         String            @map("case_id") @db.Uuid
+  author         String
+  body           String?
+  isQuestion     Boolean           @default(false) @map("is_question")
+  askedForPhoto  Boolean           @default(false) @map("asked_for_photo")
+  idempotencyKey String?           @unique @map("idempotency_key") @db.Uuid
+  createdAt      DateTime          @map("created_at")
+  supportCase    SupportCase       @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  staff          CaseMessageStaff?
+  photos         CasePhoto[]
+
+  @@index([caseId, createdAt])
+  @@map("case_messages")
 }
 
-enum RefundStatus {
-  REQUESTED
-  APPROVED
-  PARTIAL
-  REJECTED
-  REFUNDED
+/// Staff only: who wrote a staff message.
+model CaseMessageStaff {
+  messageId String      @id @map("message_id") @db.Uuid
+  staffId   String      @map("staff_id") @db.Uuid
+  staffName String      @map("staff_name")
+  staffRole String      @map("staff_role")
+  message   CaseMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@map("case_message_staff")
+}
+
+model CaseNote {
+  id          String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  caseId      String      @map("case_id") @db.Uuid
+  staffId     String      @map("staff_id") @db.Uuid
+  staffName   String      @map("staff_name")
+  staffRole   String      @map("staff_role")
+  body        String
+  createdAt   DateTime    @map("created_at")
+  supportCase SupportCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@index([caseId, createdAt])
+  @@map("case_notes")
+}
+
+model CasePhoto {
+  id            String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  caseId        String       @map("case_id") @db.Uuid
+  messageId     String?      @map("message_id") @db.Uuid
+  uploadId      String?      @unique @map("upload_id") @db.Uuid
+  ownerKind     String       @map("owner_kind")
+  addedAt       DateTime     @map("added_at")
+  deletedAt     DateTime?    @map("deleted_at")
+  deletedReason String?      @map("deleted_reason")
+  supportCase   SupportCase  @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  message       CaseMessage? @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  upload        Upload?      @relation(fields: [uploadId], references: [id], onDelete: SetNull)
+
+  @@index([caseId])
+  @@map("case_photos")
 }
 
 model RefundRequest {
-  id             String       @id @default(uuid(7)) @db.Uuid
-  orderId        String       @map("order_id") @db.Uuid
-  userId         String       @map("user_id") @db.Uuid
-  reason         RefundReason
-  description    String?
-  items          Json?
-  requestedCents Int          @map("requested_cents")
-  approvedCents  Int?         @map("approved_cents")
-  photoKeys      String[]     @map("photo_keys")
-  status         RefundStatus @default(REQUESTED)
-  decisionReason String?      @map("decision_reason")
-  decidedById    String?      @map("decided_by_id") @db.Uuid
-  decidedAt      DateTime?    @map("decided_at")
-  stripeRefundId String?      @unique @map("stripe_refund_id")
-  creditCouponId String?      @map("credit_coupon_id") @db.Uuid
-  createdAt      DateTime     @default(now()) @map("created_at")
-  updatedAt      DateTime     @updatedAt @map("updated_at")
-  order          Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  user           User         @relation("RefundRequester", fields: [userId], references: [id], onDelete: Cascade)
-  decidedBy      User?        @relation("RefundDecider", fields: [decidedById], references: [id], onDelete: SetNull)
-  creditCoupon   Coupon?      @relation(fields: [creditCouponId], references: [id], onDelete: SetNull)
+  caseId      String      @id @map("case_id") @db.Uuid
+  orderId     String      @map("order_id") @db.Uuid
+  requestKind String      @map("request_kind")
+  note        String?
+  paidCourier Boolean?    @map("paid_courier")
+  route       String
+  createdAt   DateTime    @map("created_at")
+  supportCase SupportCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  order       Order       @relation(fields: [orderId], references: [id], onDelete: Restrict)
 
-  @@index([status, createdAt])
-  @@index([orderId])
   @@map("refund_requests")
+}
+
+model RefundRequestLine {
+  id          String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  caseId      String      @map("case_id") @db.Uuid
+  lineNo      Int         @map("line_no")
+  kind        String
+  orderItemId String?     @map("order_item_id") @db.Uuid
+  count       Int         @default(1)
+  problem     String
+  gotInstead  String?     @map("got_instead")
+  figureCents Int         @map("figure_cents")
+  supportCase SupportCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  orderItem   OrderItem?  @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+
+  @@unique([caseId, orderItemId])
+  @@unique([caseId, lineNo])
+  @@map("refund_request_lines")
+}
+
+model OrderHelpRequest {
+  caseId      String      @id @map("case_id") @db.Uuid
+  orderId     String      @map("order_id") @db.Uuid
+  kind        String
+  reason      String?
+  note        String?
+  supportCase SupportCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  order       Order       @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@unique([orderId, kind])
+  @@map("order_help_requests")
+}
+
+model PartnerReport {
+  caseId      String          @id @map("case_id") @db.Uuid
+  reporterId  String?         @map("reporter_id") @db.Uuid
+  partnerId   String          @map("partner_id") @db.Uuid
+  orderId     String          @unique @map("order_id") @db.Uuid
+  category    ReportCategory
+  description String?
+  reviewedAt  DateTime?       @map("reviewed_at")
+  createdAt   DateTime        @map("created_at")
+  pool        String          @default("REAL")
+  supportCase SupportCase     @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  reporter    User?           @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: SetNull)
+  partner     DeliveryPartner @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+  order       Order           @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@index([partnerId, createdAt])
+  @@map("partner_reports")
+}
+
+model PartnerIncident {
+  caseId      String          @id @map("case_id") @db.Uuid
+  partnerId   String          @map("partner_id") @db.Uuid
+  deliveryId  String          @map("delivery_id") @db.Uuid
+  orderId     String          @map("order_id") @db.Uuid
+  kind        String
+  stage       String
+  urgent      Boolean         @default(false)
+  note        String?
+  detailsAt   DateTime?       @map("details_at")
+  payEntryId  String?         @map("pay_entry_id") @db.Uuid
+  createdAt   DateTime        @map("created_at")
+  pool        String          @default("REAL")
+  supportCase SupportCase     @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  partner     DeliveryPartner @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+  delivery    Delivery        @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
+  order       Order           @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@unique([deliveryId, kind, partnerId], map: "partner_incidents_delivery_kind_partner_key")
+  @@index([partnerId, createdAt])
+  @@map("partner_incidents")
+}
+
+model PartnerWarning {
+  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  caseId      String          @unique @map("case_id") @db.Uuid
+  partnerId   String          @map("partner_id") @db.Uuid
+  category    ReportCategory
+  message     String
+  weekOf      DateTime        @map("week_of") @db.Date
+  visibleAt   DateTime        @map("visible_at")
+  notifiedAt  DateTime?       @map("notified_at")
+  createdAt   DateTime        @map("created_at")
+  pool        String          @default("REAL")
+  supportCase SupportCase     @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  partner     DeliveryPartner @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+
+  @@index([partnerId, visibleAt])
+  @@map("partner_warnings")
+}
+
+model SupportDecision {
+  id             String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  caseId         String                @unique @map("case_id") @db.Uuid
+  kind           String
+  outcome        String
+  totalCents     Int                   @default(0) @map("total_cents")
+  route          String                @default("none")
+  reasonCode     String?               @map("reason_code")
+  message        String?
+  reportAction   String?               @map("report_action")
+  byKind         String                @default("staff") @map("by_kind")
+  decidedAt      DateTime              @map("decided_at")
+  idempotencyKey String                @unique @map("idempotency_key") @db.Uuid
+  pool           String                @default("REAL")
+  supportCase    SupportCase           @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  staff          SupportDecisionStaff?
+  lines          SupportDecisionLine[]
+  refundPayments RefundPayment[]
+
+  @@map("support_decisions")
+}
+
+/// Staff only: who decided, their note and whether a code was checked.
+model SupportDecisionStaff {
+  decisionId String          @id @map("decision_id") @db.Uuid
+  staffId    String          @map("staff_id") @db.Uuid
+  staffName  String          @map("staff_name")
+  staffRole  String          @map("staff_role")
+  staffNote  String?         @map("staff_note")
+  stepUp     Boolean         @default(false) @map("step_up")
+  decision   SupportDecision @relation(fields: [decisionId], references: [id], onDelete: Cascade)
+
+  @@map("support_decision_staff")
+}
+
+model SupportDecisionLine {
+  id            String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  decisionId    String          @map("decision_id") @db.Uuid
+  requestLineId String?         @map("request_line_id") @db.Uuid
+  kind          String
+  orderItemId   String?         @map("order_item_id") @db.Uuid
+  choice        String?
+  figureCents   Int             @map("figure_cents")
+  approvedCents Int             @map("approved_cents")
+  addedReason   String?         @map("added_reason")
+  decision      SupportDecision @relation(fields: [decisionId], references: [id], onDelete: Cascade)
+
+  @@index([decisionId])
+  @@map("support_decision_lines")
+}
+
+model RefundPayment {
+  id             String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  caseId         String?          @map("case_id") @db.Uuid
+  orderId        String           @map("order_id") @db.Uuid
+  decisionId     String?          @map("decision_id") @db.Uuid
+  kind           String
+  attempt        Int              @default(1)
+  amountCents    Int              @map("amount_cents")
+  idempotencyKey String           @unique @map("idempotency_key")
+  stripeRefundId String?          @unique @map("stripe_refund_id")
+  status         String           @default("PENDING")
+  failureCode    String?          @map("failure_code")
+  createdAt      DateTime         @map("created_at")
+  submittedAt    DateTime?        @map("submitted_at")
+  settledAt      DateTime?        @map("settled_at")
+  pool           String           @default("REAL")
+  supportCase    SupportCase?     @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  order          Order            @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  decision       SupportDecision? @relation(fields: [decisionId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@map("refund_payments")
 }
 
 // ------------------------------------------------------------------ content
@@ -728,7 +1376,7 @@ model SiteSettings {
   deliveryRadiusKm     Float                                  @default(8) @map("delivery_radius_km")
   baseDeliveryFeeCents Int                                    @default(199) @map("base_delivery_fee_cents")
   perKmFeeCents        Int                                    @default(50) @map("per_km_fee_cents")
-  taxRateBps           Int                                    @default(625) @map("tax_rate_bps")
+  taxRateBps           Int                                    @default(700) @map("tax_rate_bps")
   openingHours         Json                                   @map("opening_hours")
   contactEmail         String                                 @map("contact_email")
   contactPhone         String                                 @map("contact_phone")
@@ -783,6 +1431,8 @@ enum UploadStatus {
   PENDING
   READY
   REJECTED
+  /// F10 (G4.1): a support photo deleted after its retention; the row stays for the count.
+  DELETED
 }
 
 enum UploadPurpose {
@@ -797,20 +1447,25 @@ enum UploadPurpose {
 }
 
 model Upload {
-  id             String        @id @default(uuid(7)) @db.Uuid
-  key            String        @unique
-  bucket         UploadBucket
-  purpose        UploadPurpose
-  status         UploadStatus  @default(PENDING)
-  ownerId        String        @map("owner_id") @db.Uuid
-  contentType    String        @map("content_type")
-  sizeBytes      Int           @map("size_bytes")
-  width          Int?
-  height         Int?
-  rejectedReason String?       @map("rejected_reason")
-  processedAt    DateTime?     @map("processed_at")
-  createdAt      DateTime      @default(now()) @map("created_at")
-  owner          User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  id               String            @id @default(uuid(7)) @db.Uuid
+  key              String            @unique
+  bucket           UploadBucket
+  purpose          UploadPurpose
+  status           UploadStatus      @default(PENDING)
+  ownerId          String            @map("owner_id") @db.Uuid
+  contentType      String            @map("content_type")
+  sizeBytes        Int               @map("size_bytes")
+  width            Int?
+  height           Int?
+  rejectedReason   String?           @map("rejected_reason")
+  /// TOO_LARGE, BAD_TYPE, UNREADABLE or NOT_RECEIVED (F6 design 4.4).
+  rejectCode       String?           @map("reject_code")
+  processedAt      DateTime?         @map("processed_at")
+  createdAt        DateTime          @default(now()) @map("created_at")
+  owner            User              @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  partnerPhotos    DeliveryPartner[] @relation("PartnerPhoto")
+  partnerDocuments DeliveryPartner[] @relation("PartnerDocument")
+  casePhoto        CasePhoto?
 
   @@index([ownerId, purpose])
   @@map("uploads")
@@ -858,4 +1513,159 @@ model WebhookEvent {
   processedAt DateTime @default(now()) @map("processed_at")
 
   @@map("webhook_events")
+}
+
+/// One row, made by the F4 migration: a random tag for this database. Every PaymentIntent carries
+/// it, so the webhook ignores events from other machines that share the Stripe test account (B6).
+model AppInstance {
+  id        Int      @id @default(1)
+  tag       String   @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("app_instance")
+}
+
+/// F8 (U4): the delivery code, encrypted for the customer's page and hashed for the check. Read
+/// only by the order's customer and the platform; written by the definer functions.
+model DeliveryCode {
+  deliveryId    String    @id @map("delivery_id") @db.Uuid
+  codeEnc       String    @map("code_enc")
+  codeHash      String    @map("code_hash")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  /// Gate S8: the last wrong try, so a re-send of it within seconds isn't counted again.
+  lastWrongHash String?   @map("last_wrong_hash")
+  lastWrongAt   DateTime? @map("last_wrong_at")
+  delivery      Delivery  @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+
+  @@map("delivery_codes")
+}
+
+/// F8 (L10): the demo admin's pretend deliveries, one at a time.
+model DemoRun {
+  id          String   @id @db.Uuid
+  orderId     String?  @map("order_id") @db.Uuid
+  startedAt   DateTime @default(now()) @map("started_at")
+  endsAt      DateTime @map("ends_at")
+  status      String   @default("running")
+  requestedBy String?  @map("requested_by") @db.Uuid
+
+  @@index([startedAt])
+  @@map("demo_runs")
+}
+
+// ------------------------------------------------------------------ F11: users and bans
+
+/// F11 (K1): one record per ban, never deleted. Written only by the users module's database
+/// functions; the auth library's `banned` and `ban_reason` follow it (`ban_expires` stays empty).
+model UserBan {
+  id                    String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId                String             @map("user_id") @db.Uuid
+  state                 String
+  bannedBy              String?            @map("banned_by") @db.Uuid
+  bannedByName          String             @map("banned_by_name")
+  bannedByRole          String             @map("banned_by_role")
+  reason                String?
+  staffNote             String?            @map("staff_note")
+  source                String
+  sourceCaseId          String?            @map("source_case_id") @db.Uuid
+  startsAt              DateTime?          @map("starts_at")
+  endsAt                DateTime?          @map("ends_at")
+  startsAfterDeliveryId String?            @map("starts_after_delivery_id") @db.Uuid
+  pendingCapAt          DateTime?          @map("pending_cap_at")
+  startedHow            String?            @map("started_how")
+  endedAt               DateTime?          @map("ended_at")
+  endedBy               String?            @map("ended_by") @db.Uuid
+  endedByName           String?            @map("ended_by_name")
+  endedByRole           String?            @map("ended_by_role")
+  howEnded              String?            @map("how_ended")
+  endNote               String?            @map("end_note")
+  idempotencyKey        String             @unique @map("idempotency_key") @db.Uuid
+  version               Int                @default(0)
+  backfilled            Boolean            @default(false)
+  createdAt             DateTime           @map("created_at")
+  user                  User               @relation(fields: [userId], references: [id], onDelete: Restrict)
+  sourceCase            SupportCase?       @relation(fields: [sourceCaseId], references: [id], onDelete: Restrict)
+  startsAfterDelivery   Delivery?          @relation(fields: [startsAfterDeliveryId], references: [id], onDelete: Restrict)
+  orders                UserBanOrder[]
+  effects               UserBanEffect[]
+  events                UserAccountEvent[]
+
+  @@index([userId, createdAt])
+  @@index([bannedBy, createdAt])
+  @@map("user_bans")
+}
+
+/// F11 (K2.1): what staff chose for each order open at the ban.
+model UserBanOrder {
+  banId       String   @map("ban_id") @db.Uuid
+  orderId     String   @map("order_id") @db.Uuid
+  choice      String
+  finishNote  String?  @map("finish_note")
+  statusAtBan String   @map("status_at_ban")
+  paidWith    String   @map("paid_with")
+  createdAt   DateTime @map("created_at")
+  ban         UserBan  @relation(fields: [banId], references: [id], onDelete: Cascade)
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@id([banId, orderId])
+  @@index([orderId])
+  @@map("user_ban_orders")
+}
+
+/// F11 (A89): what a ban did, one row per planned effect, exactly once.
+model UserBanEffect {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  banId       String    @map("ban_id") @db.Uuid
+  phase       String
+  kind        String
+  targetKey   String    @default("") @map("target_key")
+  state       String    @default("pending")
+  detail      Json      @default("{}")
+  attempts    Int       @default(0)
+  failureCode String?   @map("failure_code")
+  plannedAt   DateTime  @map("planned_at")
+  settledAt   DateTime? @map("settled_at")
+  ban         UserBan   @relation(fields: [banId], references: [id], onDelete: Cascade)
+
+  @@unique([banId, phase, kind, targetKey], map: "user_ban_effects_once")
+  @@map("user_ban_effects")
+}
+
+/// F11 (K1.1, A87.6): the account's staff history, append-only.
+model UserAccountEvent {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  banId     String?   @map("ban_id") @db.Uuid
+  kind      String
+  actorKind String    @map("actor_kind")
+  actorId   String?   @map("actor_id") @db.Uuid
+  actorName String    @map("actor_name")
+  actorRole String    @map("actor_role")
+  oldEndsAt DateTime? @map("old_ends_at")
+  newEndsAt DateTime? @map("new_ends_at")
+  oldText   String?   @map("old_text")
+  newText   String?   @map("new_text")
+  note      String?
+  data      Json      @default("{}")
+  at        DateTime
+  user      User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  ban       UserBan?  @relation(fields: [banId], references: [id], onDelete: Cascade)
+
+  @@index([userId, at])
+  @@map("user_account_events")
+}
+
+/// F11 (A98.2): a keyed hash of a card's Stripe fingerprint; read only by the platform.
+model PaymentFingerprint {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId          String   @map("user_id") @db.Uuid
+  fingerprintHash String   @map("fingerprint_hash")
+  source          String
+  firstSeenAt     DateTime @map("first_seen_at")
+  lastSeenAt      DateTime @map("last_seen_at")
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, fingerprintHash])
+  @@index([fingerprintHash])
+  @@map("payment_fingerprints")
 }

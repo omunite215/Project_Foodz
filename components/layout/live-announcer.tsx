@@ -1,29 +1,37 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { subscribeToAnnouncements } from '@/lib/announce';
+import { createAnnouncementQueue, subscribeToAnnouncements } from '@/lib/announce';
 
-/** The site's one polite live region. Use `announce()` from lib/announce to speak through it. */
+/**
+ * The site's two live regions: one polite, and an assertive twin used only where the design
+ * asks for it. Use `announce()` from lib/announce to speak through them.
+ */
 export function LiveAnnouncer() {
-  const [message, setMessage] = useState('');
+  const [polite, setPolite] = useState('');
+  const [assertive, setAssertive] = useState('');
 
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const unsubscribe = subscribeToAnnouncements((next) => {
-      // Clearing first makes a repeated message ("Code copied" twice) read again.
-      setMessage('');
-      clearTimeout(timer);
-      timer = setTimeout(() => setMessage(next), 50);
+    const politeQueue = createAnnouncementQueue(setPolite);
+    const assertiveQueue = createAnnouncementQueue(setAssertive);
+    const unsubscribe = subscribeToAnnouncements((message, options) => {
+      (options.assertive ? assertiveQueue : politeQueue).push(message);
     });
     return () => {
-      clearTimeout(timer);
+      politeQueue.stop();
+      assertiveQueue.stop();
       unsubscribe();
     };
   }, []);
 
   return (
-    <output aria-live="polite" aria-atomic="true" className="sr-only">
-      {message}
-    </output>
+    <>
+      <output aria-live="polite" aria-atomic="true" className="sr-only">
+        {polite}
+      </output>
+      <output aria-live="assertive" aria-atomic="true" className="sr-only">
+        {assertive}
+      </output>
+    </>
   );
 }

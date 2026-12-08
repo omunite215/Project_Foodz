@@ -11,18 +11,32 @@ export interface CspOptions {
   isHttps?: boolean;
   /** Public bucket URL for uploaded images (R2 in production, RustFS locally). */
   imageOrigins?: string[];
+  /**
+   * Where the browser talks to object storage directly: signed uploads (fetch PUT) and signed
+   * downloads (images). See `storageOrigins`.
+   */
+  storageOrigins?: string[];
   /** Realtime (Pusher/Soketi) socket origins. */
   socketOrigins?: string[];
   reportUri?: string;
 }
 
-const STRIPE = ['https://js.stripe.com', 'https://hooks.stripe.com'];
+// Stripe.js and its card and bank-check frames (F4 B19). Stripe serves parts of Stripe.js from
+// subdomains of js.stripe.com. Browsers that honour 'strict-dynamic' ignore host sources in
+// script-src; older ones fall back to them.
+const STRIPE_SCRIPTS = ['https://js.stripe.com', 'https://*.js.stripe.com'];
+const STRIPE_FRAMES = [
+  'https://js.stripe.com',
+  'https://*.js.stripe.com',
+  'https://hooks.stripe.com',
+];
 const TURNSTILE = 'https://challenges.cloudflare.com';
 const MAP_TILES = 'https://tiles.openfreemap.org';
 const SENTRY = 'https://*.ingest.sentry.io';
 
 export function buildCsp(options: CspOptions): string {
   const { nonce, isDev, imageOrigins = [], socketOrigins = [] } = options;
+  const storage = options.storageOrigins ?? [];
 
   const directives: Record<string, string[]> = {
     'default-src': ["'self'"],
@@ -30,11 +44,12 @@ export function buildCsp(options: CspOptions): string {
       "'self'",
       `'nonce-${nonce}'`,
       "'strict-dynamic'",
+      ...STRIPE_SCRIPTS,
       ...(isDev ? ["'unsafe-eval'"] : []),
     ],
     // Components set inline style attributes (positioning, animation); scripts stay nonce-only.
     'style-src': ["'self'", "'unsafe-inline'"],
-    'img-src': ["'self'", 'data:', 'blob:', MAP_TILES, ...imageOrigins],
+    'img-src': ["'self'", 'data:', 'blob:', MAP_TILES, ...imageOrigins, ...storage],
     'font-src': ["'self'"],
     'connect-src': [
       "'self'",
@@ -42,10 +57,11 @@ export function buildCsp(options: CspOptions): string {
       MAP_TILES,
       TURNSTILE,
       SENTRY,
+      ...storage,
       ...socketOrigins,
       ...(isDev ? ['ws:'] : []),
     ],
-    'frame-src': [...STRIPE, TURNSTILE],
+    'frame-src': [...STRIPE_FRAMES, TURNSTILE],
     'worker-src': ["'self'", 'blob:'],
     'manifest-src': ["'self'"],
     'media-src': ["'self'"],
@@ -81,4 +97,19 @@ export function originOf(url: string | undefined): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The origins the browser uses for signed uploads and downloads. With `S3_ENDPOINT` set (RustFS
+ * locally, any S3-compatible store) that is the endpoint's origin; on AWS there is no endpoint
+ * and signed links point at each bucket's regional virtual-hosted address.
+ */
+export function storageOrigins(env: Record<string, string | undefined>): string[] {
+  const endpoint = originOf(env.S3_ENDPOINT);
+  if (endpoint) return [endpoint];
+  const region = env.S3_REGION;
+  if (!region || region === 'auto') return [];
+  return [env.S3_PRIVATE_BUCKET, env.S3_PUBLIC_BUCKET]
+    .filter((bucket): bucket is string => Boolean(bucket))
+    .map((bucket) => `https://${bucket}.s3.${region}.amazonaws.com`);
 }

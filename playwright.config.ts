@@ -2,6 +2,8 @@ import { defineConfig, devices } from '@playwright/test';
 
 const port = Number(process.env.E2E_PORT ?? 3456);
 const baseURL = process.env.E2E_BASE_URL ?? `http://localhost:${port}`;
+// The recorded stand-in for the public Photon geocoder (tests/e2e/photon-stub.mjs).
+const photonPort = Number(process.env.PHOTON_STUB_PORT ?? 3480);
 
 export default defineConfig({
   testDir: 'tests/e2e',
@@ -12,6 +14,9 @@ export default defineConfig({
   // Docker stack runs out of memory. E2E_WORKERS overrides it.
   workers: process.env.CI ? undefined : Number(process.env.E2E_WORKERS ?? 4),
   reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : 'list',
+  // Prices, quotes and address checks come from the server; under a loaded machine or a shared
+  // CI runner they can take longer than the 5 s default to settle.
+  expect: { timeout: 10_000 },
   use: {
     baseURL,
     trace: 'retain-on-failure',
@@ -40,22 +45,247 @@ export default defineConfig({
       testMatch: /storefront\/.*\.spec\.ts/,
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
     },
+    // Sign-in and account pages (F2). They create accounts and wait for emails, so each test
+    // gets more time than a storefront page needs.
+    {
+      name: 'account-375',
+      testMatch: /account\/.*\.spec\.ts/,
+      timeout: 90_000,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 375, height: 812 },
+        isMobile: true,
+        hasTouch: true,
+      },
+    },
+    {
+      name: 'account-1440',
+      testMatch: /account\/.*\.spec\.ts/,
+      timeout: 90_000,
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    // The partner app (F6) at the design's phone widths and desktop. They need the partner
+    // fixtures (`npm run seed:partners` first), so they run only with E2E_PARTNER=1.
+    ...(process.env.E2E_PARTNER === '1'
+      ? [
+          ...[
+            { width: 360, height: 760, name: 'partner-360' },
+            { width: 375, height: 812, name: 'partner-375' },
+          ].map(({ width, height, name }) => ({
+            name,
+            testMatch: /e2e\/partner\/.*\.spec\.ts/,
+            timeout: 90_000,
+            use: {
+              ...devices['Desktop Chrome'],
+              viewport: { width, height },
+              isMobile: true,
+              hasTouch: true,
+            },
+          })),
+          {
+            name: 'partner-1440',
+            testMatch: /e2e\/partner\/.*\.spec\.ts/,
+            timeout: 90_000,
+            use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+          },
+          // F8: one delivery from the offer to the door, after the projects above (it reuses
+          // their couriers and orders), checking 360, 375 and 1440 px on the way.
+          {
+            name: 'partner-flows-375',
+            testMatch: /e2e\/partner-flows\/.*\.spec\.ts/,
+            dependencies: ['partner-360', 'partner-375', 'partner-1440'],
+            timeout: 420_000,
+            use: {
+              ...devices['Desktop Chrome'],
+              viewport: { width: 375, height: 812 },
+              isMobile: true,
+              hasTouch: true,
+            },
+          },
+        ]
+      : []),
+    // The staff tools and the live order (F5). They need the seeded staff and the board's
+    // fixtures (`npm run seed:board` first), so they run only with E2E_ADMIN=1.
+    ...(process.env.E2E_ADMIN === '1'
+      ? [
+          {
+            name: 'admin-375',
+            testMatch: /admin\/.*\.spec\.ts/,
+            timeout: 90_000,
+            use: {
+              ...devices['Desktop Chrome'],
+              viewport: { width: 375, height: 812 },
+              isMobile: true,
+              hasTouch: true,
+            },
+          },
+          {
+            name: 'admin-1024',
+            testMatch: /admin\/.*\.spec\.ts/,
+            timeout: 90_000,
+            use: { ...devices['Desktop Chrome'], viewport: { width: 1024, height: 768 } },
+          },
+          {
+            name: 'admin-1440',
+            testMatch: /admin\/.*\.spec\.ts/,
+            timeout: 90_000,
+            use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+          },
+          // Flows that change the fixtures for good (a refusal, then "Order again"): after the
+          // projects above, one viewport at a time; each resets the fixtures first.
+          {
+            name: 'admin-flows-1440',
+            testMatch: /admin-flows\/.*\.spec\.ts/,
+            dependencies: ['admin-375', 'admin-1024', 'admin-1440'],
+            timeout: 120_000,
+            use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+          },
+          {
+            name: 'admin-flows-375',
+            testMatch: /admin-flows\/.*\.spec\.ts/,
+            dependencies: ['admin-flows-1440'],
+            timeout: 120_000,
+            use: {
+              ...devices['Desktop Chrome'],
+              viewport: { width: 375, height: 812 },
+              isMobile: true,
+              hasTouch: true,
+            },
+          },
+          // Timers on the board (repeat chime, undo window, hidden-tab count) and "86 it" on the
+          // menu: they change fixtures and dishes, so they run last, on their own.
+          {
+            name: 'admin-timing-1440',
+            testMatch: /admin-timing\/.*\.spec\.ts/,
+            dependencies: ['admin-flows-375'],
+            timeout: 180_000,
+            use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+          },
+          // F9: rating a delivered order. It resets the board's fixtures and delivers two of them
+          // by hand, so it runs after everything else, at 1440 and at the design's 375 × 667.
+          {
+            name: 'rating-flows-1440',
+            testMatch: /rating-flows\/.*\.spec\.ts/,
+            dependencies: ['admin-timing-1440'],
+            timeout: 120_000,
+            use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+          },
+          {
+            name: 'rating-flows-375',
+            testMatch: /rating-flows\/.*\.spec\.ts/,
+            dependencies: ['rating-flows-1440'],
+            timeout: 120_000,
+            use: {
+              ...devices['Desktop Chrome'],
+              viewport: { width: 375, height: 667 },
+              isMobile: true,
+              hasTouch: true,
+            },
+          },
+        ]
+      : []),
+    // F10: help requests, store credit, reports and the support queue. `support-setup` puts the
+    // support fixtures back once (`npm run seed:support`); each spec file then keeps to its own
+    // orders and cases, and a test that changes them runs at one width only (the staff decisions in
+    // their own project, last). They need the
+    // seeded staff, partners and board, so they run only with E2E_ADMIN=1.
+    ...(process.env.E2E_ADMIN === '1'
+      ? [
+          {
+            name: 'support-setup',
+            testMatch: /e2e\/support\/setup\.ts/,
+            timeout: 180_000,
+          },
+          ...[
+            { width: 375, height: 812, name: 'support-375', phone: true },
+            { width: 1024, height: 768, name: 'support-1024', phone: false },
+            { width: 1440, height: 900, name: 'support-1440', phone: false },
+          ].map(({ width, height, name, phone }) => ({
+            name,
+            testMatch: /e2e\/support\/.*\.spec\.ts/,
+            testIgnore: /e2e\/support\/decisions\.spec\.ts/,
+            dependencies: ['support-setup'],
+            timeout: 120_000,
+            use: {
+              ...devices['Desktop Chrome'],
+              viewport: { width, height },
+              ...(phone ? { isMobile: true, hasTouch: true } : {}),
+            },
+          })),
+          // Staff decisions change cases 501, 503, 505 and 506 for good: after the read-only
+          // projects above, at 1440 only.
+          {
+            name: 'support-decisions',
+            testMatch: /e2e\/support\/decisions\.spec\.ts/,
+            dependencies: ['support-375', 'support-1024', 'support-1440'],
+            timeout: 120_000,
+            use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+          },
+        ]
+      : []),
+    // F11: the user list, account pages, the ban screen and two-factor setup. `users-setup` puts the
+    // users fixtures back once (`npm run seed:users`); the read-only specs run at the design's
+    // three widths, then the flows that change Priya's account (and put it back) at 1440 only.
+    ...(process.env.E2E_ADMIN === '1'
+      ? [
+          { name: 'users-setup', testMatch: /e2e\/users\/setup\.ts/, timeout: 180_000 },
+          ...[
+            { width: 375, height: 812, name: 'users-375', phone: true },
+            { width: 1024, height: 768, name: 'users-1024', phone: false },
+            { width: 1440, height: 900, name: 'users-1440', phone: false },
+          ].map(({ width, height, name, phone }) => ({
+            name,
+            testMatch: /e2e\/users\/.*\.spec\.ts/,
+            dependencies: ['users-setup'],
+            timeout: 120_000,
+            use: {
+              ...devices['Desktop Chrome'],
+              viewport: { width, height },
+              ...(phone ? { isMobile: true, hasTouch: true } : {}),
+            },
+          })),
+          {
+            name: 'users-flows',
+            testMatch: /e2e\/users-flows\/.*\.spec\.ts/,
+            dependencies: ['users-375', 'users-1024', 'users-1440'],
+            timeout: 180_000,
+            use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+          },
+        ]
+      : []),
   ],
   // Tests run against a production build, the same thing users get.
   webServer: process.env.E2E_BASE_URL
     ? undefined
-    : {
-        command: `npx next start --port ${port}`,
-        url: baseURL,
-        // Always start a fresh production server: reusing whatever already listens on the port
-        // (a forgotten `next dev`, say) would test different code from what is being pushed.
-        // To test a server that is already running, set E2E_BASE_URL instead.
-        reuseExistingServer: false,
-        timeout: 120_000,
-        env: {
-          BETTER_AUTH_URL: baseURL,
-          NEXT_PUBLIC_SITE_URL: baseURL,
-          NEXT_TELEMETRY_DISABLED: '1',
+    : [
+        {
+          // Address searches get recorded answers instead of waiting on photon.komoot.io.
+          command: 'node tests/e2e/photon-stub.mjs',
+          url: `http://127.0.0.1:${photonPort}/api/?q=`,
+          reuseExistingServer: false,
+          timeout: 20_000,
+          env: { PHOTON_STUB_PORT: String(photonPort) },
         },
-      },
+        {
+          command: `npx next start --port ${port}`,
+          url: baseURL,
+          // Always start a fresh production server: reusing whatever already listens on the port
+          // (a forgotten `next dev`, say) would test different code from what is being pushed.
+          // To test a server that is already running, set E2E_BASE_URL instead.
+          reuseExistingServer: false,
+          timeout: 120_000,
+          env: {
+            BETTER_AUTH_URL: baseURL,
+            NEXT_PUBLIC_SITE_URL: baseURL,
+            NEXT_TELEMETRY_DISABLED: '1',
+            // Test-only: each test sends its own X-Forwarded-For, so per-network limits stay apart
+            // (tests/e2e/account/support.ts). A server given through E2E_BASE_URL needs it too.
+            CLIENT_IP_FROM_HEADER: '1',
+            // Test-only: lets DISPATCH_* shorten the dispatch timings for the courier tests.
+            FOODZ_TEST_TIMING: '1',
+            // Test-only: address search goes to the stand-in above (server/photon-test-url.ts).
+            PHOTON_TEST_URL: `http://127.0.0.1:${photonPort}/api/`,
+          },
+        },
+      ],
 });

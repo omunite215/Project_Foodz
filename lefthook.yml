@@ -4,12 +4,14 @@ pre-commit:
   parallel: true
   jobs:
     - name: format
-      glob: '*.{ts,tsx,mts,mjs,cjs,js,json,css,md,yml,yaml}'
-      run: npx prettier --write {staged_files}
+      glob: '*.{ts,tsx,mts,mjs,cjs,js,json,css,md,yml,yaml,toml}'
+      # The flag keeps a commit whose matched files are all ignored (package-lock.json, say) passing.
+      run: npx oxfmt --write --no-error-on-unmatched-pattern {staged_files}
       stage_fixed: true
     - name: lint
       glob: '*.{ts,tsx,mts,mjs,cjs,js}'
-      run: npx oxlint --type-aware {staged_files}
+      # Same flag as format: a commit whose scripts are all lint-ignored (infra/, say) passes.
+      run: npx oxlint --type-aware --no-error-on-unmatched-pattern {staged_files}
     - name: related-tests
       glob: '*.{ts,tsx}'
       run: npx vitest related --run --project unit --passWithNoTests {staged_files}

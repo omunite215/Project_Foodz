@@ -1,5 +1,9 @@
 import { createEnv } from '@t3-oss/env-nextjs';
 import { z } from 'zod';
+import { clientIpOptInRefused, clientIpWarning } from './client-ip';
+import { hashKeyDistinct } from './security/key-checks';
+import { dispatchOverridesRefused, dispatchTimingWarning } from './modules/delivery/rules';
+import { photonTestUrlProblem, photonTestUrlWarning } from './photon-test-url';
 
 const bool = z
   .enum(['true', 'false', '1', '0'])
@@ -11,12 +15,17 @@ export const env = createEnv({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
 
     DATABASE_URL: z.url(),
-    REDIS_URL: z.url(),
+    // Connections each server process may hold. Size it so tasks × this stays under the database's
+    // max_connections (RDS sets that from the instance size).
+    DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
+    // redis:// locally, rediss:// (TLS) for ElastiCache.
+    REDIS_URL: z.url({ protocol: /^rediss?$/ }),
 
-    S3_ENDPOINT: z.url(),
+    // Local RustFS sets the endpoint and keys; on AWS leave all three unset (task role, AWS endpoint).
+    S3_ENDPOINT: z.url().optional(),
     S3_REGION: z.string().default('auto'),
-    S3_ACCESS_KEY_ID: z.string().min(1),
-    S3_SECRET_ACCESS_KEY: z.string().min(1),
+    S3_ACCESS_KEY_ID: z.string().min(1).optional(),
+    S3_SECRET_ACCESS_KEY: z.string().min(1).optional(),
     S3_PUBLIC_BUCKET: z.string().min(1),
     S3_PRIVATE_BUCKET: z.string().min(1),
     S3_PUBLIC_URL: z.url(),
@@ -35,6 +44,9 @@ export const env = createEnv({
 
     BETTER_AUTH_SECRET: z.string().min(32),
     BETTER_AUTH_URL: z.url(),
+    TRUSTED_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
+    // Test-only: take the client address from X-Forwarded-For without a proxy (server/client-ip.ts).
+    CLIENT_IP_FROM_HEADER: bool,
     GOOGLE_CLIENT_ID: z.string().optional(),
     GOOGLE_CLIENT_SECRET: z.string().optional(),
 
@@ -42,8 +54,15 @@ export const env = createEnv({
 
     STRIPE_SECRET_KEY: z.string().startsWith('sk_').optional(),
     STRIPE_WEBHOOK_SECRET: z.string().startsWith('whsec_').optional(),
+    // How long a card order waits for its payment (F4 B8). Local and CI may lower it to watch
+    // an expiry happen.
+    ORDER_PAYMENT_TTL_MINUTES: z.coerce.number().int().min(1).max(60).default(15),
 
     FIELD_ENCRYPTION_KEY: z
+      .string()
+      .refine((v) => Buffer.from(v, 'base64').length === 32, 'must be 32 bytes, base64-encoded'),
+    // F6 B4: flags the same partner ID number on two applications.
+    ID_NUMBER_HASH_KEY: z
       .string()
       .refine((v) => Buffer.from(v, 'base64').length === 32, 'must be 32 bytes, base64-encoded'),
 
@@ -76,3 +95,22 @@ export const env = createEnv({
   skipValidation: process.env.SKIP_ENV_VALIDATION === '1',
   emptyStringAsUndefined: true,
 });
+
+// Checked when the server starts (instrumentation.ts imports this file).
+if (!hashKeyDistinct(process.env)) {
+  throw new Error('ID_NUMBER_HASH_KEY must differ from FIELD_ENCRYPTION_KEY.');
+}
+if (clientIpOptInRefused(process.env)) {
+  throw new Error('CLIENT_IP_FROM_HEADER is for tests only and is refused in production.');
+}
+if (dispatchOverridesRefused(process.env)) {
+  throw new Error('FOODZ_TEST_TIMING is for tests only and is refused on production deployments.');
+}
+const photonProblem = photonTestUrlProblem(process.env);
+if (photonProblem) throw new Error(photonProblem);
+const timingWarning = dispatchTimingWarning(process.env);
+if (timingWarning) console.warn(timingWarning);
+const ipWarning = clientIpWarning(process.env);
+if (ipWarning) console.warn(ipWarning);
+const photonWarning = photonTestUrlWarning(process.env);
+if (photonWarning) console.warn(photonWarning);

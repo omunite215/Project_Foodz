@@ -1,30 +1,64 @@
 import 'server-only';
 import { channels } from '@/lib/realtime/channels';
 import type { UserActor } from '@/server/auth/session';
-import { runAs, runAsSystem } from '@/server/db/context';
+import { type DbContext, runAs, runAsSystem } from '@/server/db/context';
 import { inngest, notificationEmailRequested } from '@/server/jobs/client';
 import { logger } from '@/server/logger';
 import { actionEmail, sendEmail } from '@/server/notifications/email';
 import { publish } from '@/server/realtime/pusher';
-import { emailDetails, insertNotification, listForCurrentUser, markRead } from './repo';
+import {
+  emailDetails,
+  insertNotification,
+  listForCurrentUser,
+  markRead,
+  recipientBanned,
+} from './repo';
 import { listNotificationsInput, markReadInput, type NotifyInput, notifyInput } from './schema';
 
 /**
  * Tells a user something happened: saved to their notification list, pushed live to any open
  * tab, and optionally emailed. Call it after the change it reports has been saved.
  */
-export async function notify(input: NotifyInput): Promise<{ id: string }> {
-  const data = notifyInput.parse(input);
-
+export async function notify(input: NotifyInput): Promise<{ id: string | null }> {
   // Saved by the platform: a staff member's action often notifies someone else.
-  const saved = await runAsSystem('notification', (ctx) => insertNotification(ctx, data));
+  const saved = await runAsSystem('notification', (ctx) => notifyIn(ctx, input));
+  await announceNotification(saved);
+  return { id: saved.skipped ? null : saved.saved.id };
+}
 
-  await publish(channels.user(saved.userId), 'notification.created', {
-    id: saved.id,
-    title: saved.title,
-    body: saved.body,
-    link: saved.link,
-  });
+export type SavedNotification =
+  | {
+      skipped: false;
+      saved: Awaited<ReturnType<typeof insertNotification>>;
+      data: ReturnType<typeof notifyInput.parse>;
+    }
+  | { skipped: true };
+
+/**
+ * Saves a notification in the caller's transaction (F10 Q3.2: a decision and its notice commit
+ * together). Announce it with `announceNotification` once the transaction has committed. Nothing
+ * is saved for a suspended account (F11 X7.2).
+ */
+export async function notifyIn(ctx: DbContext, input: NotifyInput): Promise<SavedNotification> {
+  const data = notifyInput.parse(input);
+  if (await recipientBanned(ctx, data.userId)) return { skipped: true };
+  return { skipped: false, saved: await insertNotification(ctx, data), data };
+}
+
+/** Pushes a saved notification to open tabs and queues its email, after the commit. */
+export async function announceNotification(notice: SavedNotification): Promise<void> {
+  if (notice.skipped) return;
+  const { saved, data } = notice;
+  const base = { id: saved.id, title: saved.title, body: saved.body, link: saved.link };
+  await publish(
+    channels.user(saved.userId),
+    'notification.created',
+    data.order
+      ? { ...base, kind: 'order', ...data.order }
+      : data.partner
+        ? { ...base, kind: 'partner', type: data.partner.type }
+        : { ...base, kind: 'general' },
+  );
 
   if (data.email) {
     try {
@@ -40,7 +74,6 @@ export async function notify(input: NotifyInput): Promise<{ id: string }> {
       logger.error({ err: error, notificationId: saved.id }, 'could not queue notification email');
     }
   }
-  return { id: saved.id };
 }
 
 export async function listNotifications(actor: UserActor, input: unknown = {}) {

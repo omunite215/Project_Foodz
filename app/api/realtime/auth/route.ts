@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { periodAllowed, splitPeriod } from '@/lib/realtime/channels';
 import { getActor, getSession } from '@/server/auth/session';
 import { AppError, forbidden, invalidInput, unauthenticated } from '@/server/errors';
 import { canSubscribe } from '@/server/modules/realtime/service';
@@ -29,7 +30,11 @@ export async function POST(request: Request) {
       Object.fromEntries(new URLSearchParams(await request.text())),
     );
     if (!parsed.success) throw invalidInput('Invalid subscription request.');
-    const { socket_id: socketId, channel_name: channel } = parsed.data;
+    const { socket_id: socketId, channel_name: name } = parsed.data;
+    // F11 Y3.2: only the last, current or next period's name of a channel is authorised.
+    const period = splitPeriod(name);
+    if (!period || !periodAllowed(period.period, Date.now())) throw forbidden();
+    const channel = period.channel;
 
     const session = await getSession();
     const allowed = await canSubscribe(
@@ -43,7 +48,7 @@ export async function POST(request: Request) {
     );
     if (!allowed) throw forbidden();
 
-    return Response.json(signSubscription(socketId, channel));
+    return Response.json(signSubscription(socketId, name));
   } catch (error) {
     if (error instanceof AppError) return errorResponse(error);
     throw error;

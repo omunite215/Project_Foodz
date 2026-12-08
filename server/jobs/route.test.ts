@@ -36,6 +36,8 @@ function run(signature?: string, payload = body) {
 
 let route: typeof import('@/app/api/inngest/route');
 
+// The route imports every job function (the order and partner jobs among them); on a busy machine, such as a
+// pre-commit hook running beside the linter, that takes longer than the default hook timeout.
 beforeAll(async () => {
   vi.stubEnv('INNGEST_DEV', '');
   vi.stubEnv('INNGEST_SIGNING_KEY', SIGNING_KEY);
@@ -43,7 +45,7 @@ beforeAll(async () => {
   vi.stubEnv('LOG_LEVEL', 'silent');
   vi.resetModules();
   route = await import('@/app/api/inngest/route');
-});
+}, 60_000);
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -107,6 +109,10 @@ describe('dev mode', () => {
   it('is used only when INNGEST_DEV=1 and never on Vercel', () => {
     expect(isInngestDevMode({ INNGEST_DEV: '1' })).toBe(true);
     expect(isInngestDevMode({ INNGEST_DEV: '1', VERCEL: '1' })).toBe(false);
+    expect(isInngestDevMode({ INNGEST_DEV: '1', FOODZ_DEPLOYMENT: 'production' })).toBe(false);
+    expect(isInngestDevMode({ INNGEST_DEV: '1', ECS_CONTAINER_METADATA_URI_V4: 'http://x' })).toBe(
+      false,
+    );
     expect(isInngestDevMode({ INNGEST_DEV: 'true' })).toBe(false);
     expect(isInngestDevMode({})).toBe(false);
   });

@@ -73,6 +73,7 @@ describe('notify', () => {
       title: 'Your order is ready',
       body: 'Riley is picking it up now.',
       link: '/orders/1',
+      kind: 'general',
     });
     expect(mocks.send).not.toHaveBeenCalled();
   });
@@ -149,7 +150,7 @@ describe('the email job', () => {
       link: '/orders/42',
     });
 
-    expect(await sendNotificationEmail(id)).toBe('sent');
+    expect(await sendNotificationEmail(id!)).toBe('sent');
     expect(mocks.sendEmail).toHaveBeenCalledWith(
       expect.objectContaining({
         to: `alice-${alice}@test.dev`,
@@ -160,9 +161,35 @@ describe('the email job', () => {
   });
 
   it('skips suspended accounts and notifications that no longer exist', async () => {
+    // F11 X7.2: nothing is saved for a suspended account, so there is nothing to email.
     const { id } = await notify({ userId: banned, type: 'promo', title: 'Hi', body: 'There' });
-    expect(await sendNotificationEmail(id)).toBe('skipped');
+    expect(id).toBeNull();
+    expect(mocks.publish).not.toHaveBeenCalled();
     expect(await sendNotificationEmail(uuid())).toBe('skipped');
     expect(mocks.sendEmail).not.toHaveBeenCalled();
+  });
+});
+
+describe('order notices (F5 S6.1)', () => {
+  it('say which order and step they are about, for the visible tab', async () => {
+    const orderId = '0196a1b2-0000-7000-8000-0000000000f5';
+    const { id } = await notify({
+      userId: alice,
+      type: 'order.accepted',
+      title: 'Order 1042 accepted',
+      body: 'The kitchen has your order and will start cooking soon.',
+      link: `/orders/${orderId}`,
+      order: { orderId, orderNumber: '1042', status: 'accepted' },
+    });
+    expect(mocks.publish).toHaveBeenCalledWith(`private-user-${alice}`, 'notification.created', {
+      id,
+      title: 'Order 1042 accepted',
+      body: 'The kitchen has your order and will start cooking soon.',
+      link: `/orders/${orderId}`,
+      kind: 'order',
+      orderId,
+      orderNumber: '1042',
+      status: 'accepted',
+    });
   });
 });

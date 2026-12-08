@@ -56,11 +56,12 @@ beforeAll(async () => {
     partnerId = partner.id;
   });
 
-  orderOfA = await runAs(asCustomer(customerA), async (ctx) => {
+  // Checkout writes orders as the platform (F4); customers only read their own.
+  orderOfA = await runAsSystem('test checkout', async (ctx) => {
     const order = await db(ctx).order.create({ data: orderData(customerA, `A-${Date.now()}`) });
     return order.id;
   });
-  orderOfB = await runAs(asCustomer(customerB), async (ctx) => {
+  orderOfB = await runAsSystem('test checkout', async (ctx) => {
     const order = await db(ctx).order.create({ data: orderData(customerB, `B-${Date.now()}`) });
     return order.id;
   });
@@ -95,30 +96,40 @@ describe('row-level security on orders', () => {
     ).rejects.toThrow(/row-level security/i);
   });
 
+  it('lets no customer create or change an order directly, not even their own (F4)', async () => {
+    await expect(
+      runAs(asCustomer(customerA), (ctx) =>
+        db(ctx).order.create({ data: orderData(customerA, `S-${Date.now()}`) }),
+      ),
+    ).rejects.toThrow(/row-level security/i);
+    const changed = await runAs(asCustomer(customerA), (ctx) =>
+      db(ctx).order.updateMany({ where: { id: orderOfA }, data: { totalCents: 1 } }),
+    );
+    expect(changed.count).toBe(0);
+  });
+
   it('returns nothing to anonymous requests', async () => {
     const count = await runAs({ kind: 'anonymous' }, (ctx) => db(ctx).order.count());
     expect(count).toBe(0);
   });
 
   it('lets kitchen staff see orders but not customer addresses', async () => {
-    const { orders, addresses } = await runAs(asRole('kitchen'), async (ctx) => {
-      await runAsSystem('seed address', (sys) =>
-        db(sys).address.create({
-          data: {
-            userId: customerA,
-            label: 'Home',
-            line1: '1 Test St',
-            city: 'Boston',
-            lat: 1,
-            lng: 1,
-          },
-        }),
-      );
-      return {
-        orders: await db(ctx).order.count(),
-        addresses: await db(ctx).address.count(),
-      };
-    });
+    await runAsSystem('seed address', (sys) =>
+      db(sys).address.create({
+        data: {
+          userId: customerA,
+          label: 'Home',
+          line1: '1 Test St',
+          city: 'Boston',
+          lat: 1,
+          lng: 1,
+        },
+      }),
+    );
+    const { orders, addresses } = await runAs(asRole('kitchen'), async (ctx) => ({
+      orders: await db(ctx).order.count(),
+      addresses: await db(ctx).address.count(),
+    }));
     expect(orders).toBeGreaterThanOrEqual(2);
     expect(addresses).toBe(0);
   });
@@ -130,7 +141,7 @@ describe('row-level security on orders', () => {
 
     await runAsSystem('assign delivery', (ctx) =>
       db(ctx).delivery.create({
-        data: { orderId: orderOfA, partnerId, otpHash: 'x', status: 'ASSIGNED' },
+        data: { orderId: orderOfA, partnerId, status: 'ASSIGNED' },
       }),
     );
 

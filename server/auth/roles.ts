@@ -21,54 +21,129 @@ export function isStaff(role: Role) {
   return STAFF_ROLES.includes(role);
 }
 
+/**
+ * Where a role's sign-in lands when no address was asked for: staff on their tools (F5 A1.1),
+ * partners on the partner app (F6 P7.3). Customers and applicants: null, so they go back.
+ */
+export function roleHome(role: Role): '/admin' | '/partner' | null {
+  if (isStaff(role)) return '/admin';
+  return role === 'partner' ? '/partner' : null;
+}
+
 /** Everything a signed-in actor can be allowed to do. Deny unless listed. */
 export const statements = {
   ...defaultStatements,
-  order: ['create', 'read-own', 'read-any', 'update-status', 'cancel', 'refund'],
-  menu: ['create', 'update', 'delete'],
+  // F11: the library's own user verbs stay for its plugin (its HTTP endpoints are closed, Y1.4);
+  // the rest are the user list, bans, lifting, changing a ban and staff's sign-out everywhere.
+  user: [
+    ...defaultStatements.user,
+    'read-member',
+    'read-staff',
+    'ban-staff',
+    'lift-ban',
+    'change-ban',
+    'sign-out',
+  ],
+  // F5: `refuse` turns down a New order (the kitchen has no `cancel`, U2); `move-back` and
+  // `hand-over` are ADMIN's overrides (A8.3, A9).
+  order: [
+    'create',
+    'read-own',
+    'read-any',
+    'update-status',
+    'refuse',
+    'move-back',
+    'hand-over',
+    'cancel',
+    'refund',
+  ],
+  // `update-availability` is "86 it" from the board: sold out or back on, nothing else.
+  menu: ['create', 'update', 'delete', 'update-availability'],
   coupon: ['create', 'update', 'delete'],
   campaign: ['create', 'update', 'delete'],
   blog: ['create', 'update', 'publish', 'delete'],
   content: ['update', 'publish'],
   settings: ['update'],
-  partner: ['apply', 'deliver', 'review-application', 'suspend'],
-  delivery: ['dispatch', 'track-any'],
-  support: ['decide-refund', 'resolve-report', 'ban-member'],
+  // F6: `reinstate` gives a suspended partner access back and reopens a rejection (U27, B24).
+  partner: ['apply', 'deliver', 'review-application', 'suspend', 'reinstate'],
+  // F7: `assign` sends a staff offer, takes an order off a courier and restarts a search.
+  delivery: ['dispatch', 'track-any', 'assign', 'confirm-handover'],
+  // F10: `read-case` opens the queue and cases; `assign` and `remove-credit` are ADMIN's.
+  support: [
+    'read-case',
+    'decide-refund',
+    'resolve-report',
+    'assign',
+    'remove-credit',
+    'ban-member',
+  ],
   contact: ['read', 'update'],
   review: ['create', 'moderate'],
+  // F9: a partner reads his own ledger; SUPPORT reads ledgers and records cash; ADMIN adjusts,
+  // records payouts (both with step-up) and runs the report and its CSVs.
+  earnings: ['read-own', 'read', 'record-cash', 'adjust', 'payout', 'report'],
   analytics: ['read'],
   audit: ['read'],
   staff: ['assign-role'],
+  // Self-service on one's own account and address book.
+  account: ['update-own', 'export-own', 'delete-own'],
+  address: ['manage-own'],
+  // Hearted dishes (F3). The shared demo customer may use them: they hold no personal data.
+  favorite: ['manage-own'],
 } as const;
 
 export const ac = createAccessControl(statements);
 
+/**
+ * Everyone manages their own profile, addresses and favorites. Staff accounts are removed by an
+ * admin.
+ */
+const selfService = {
+  account: ['update-own', 'export-own'],
+  address: ['manage-own'],
+  favorite: ['manage-own'],
+} as const;
+const selfServiceWithDelete = {
+  account: ['update-own', 'export-own', 'delete-own'],
+  address: ['manage-own'],
+  favorite: ['manage-own'],
+} as const;
+
 const customer = ac.newRole({
+  ...selfServiceWithDelete,
   order: ['create', 'read-own', 'cancel'],
   partner: ['apply'],
   review: ['create'],
 });
 
 const partner = ac.newRole({
+  ...selfServiceWithDelete,
   order: ['create', 'read-own', 'cancel'],
   partner: ['apply', 'deliver'],
   review: ['create'],
+  earnings: ['read-own'],
 });
 
 const kitchen = ac.newRole({
-  order: ['read-any', 'update-status'],
+  ...selfService,
+  order: ['read-any', 'update-status', 'refuse'],
+  menu: ['update-availability'],
 });
 
 const support = ac.newRole({
+  ...selfService,
   order: ['read-any', 'cancel', 'refund'],
   partner: ['review-application', 'suspend'],
-  delivery: ['track-any'],
-  support: ['decide-refund', 'resolve-report', 'ban-member'],
+  delivery: ['track-any', 'assign', 'confirm-handover'],
+  support: ['read-case', 'decide-refund', 'resolve-report', 'ban-member'],
+  user: ['read-member', 'sign-out'],
   contact: ['read', 'update'],
   review: ['moderate'],
+  earnings: ['read', 'record-cash'],
 });
 
 const contentEditor = ac.newRole({
+  ...selfService,
   menu: ['create', 'update'],
   campaign: ['create', 'update', 'delete'],
   blog: ['create', 'update', 'publish', 'delete'],
@@ -77,20 +152,45 @@ const contentEditor = ac.newRole({
 
 // Admins get Better Auth's user management, except impersonation.
 const admin = ac.newRole({
-  user: ['create', 'list', 'set-role', 'ban', 'delete', 'set-password', 'get', 'update'],
+  ...selfService,
+  user: [
+    'create',
+    'list',
+    'set-role',
+    'ban',
+    'delete',
+    'set-password',
+    'get',
+    'update',
+    'read-member',
+    'read-staff',
+    'ban-staff',
+    'lift-ban',
+    'change-ban',
+    'sign-out',
+  ],
   session: ['list', 'revoke', 'delete'],
-  order: ['read-any', 'update-status', 'cancel', 'refund'],
-  menu: ['create', 'update', 'delete'],
+  // No `refuse`: ADMIN cancels New orders as a staff cancellation (design D14).
+  order: ['read-any', 'update-status', 'move-back', 'hand-over', 'cancel', 'refund'],
+  menu: ['create', 'update', 'delete', 'update-availability'],
   coupon: ['create', 'update', 'delete'],
   campaign: ['create', 'update', 'delete'],
   blog: ['create', 'update', 'publish', 'delete'],
   content: ['update', 'publish'],
   settings: ['update'],
-  partner: ['review-application', 'suspend'],
-  delivery: ['dispatch', 'track-any'],
-  support: ['decide-refund', 'resolve-report', 'ban-member'],
+  partner: ['review-application', 'suspend', 'reinstate'],
+  delivery: ['dispatch', 'track-any', 'assign', 'confirm-handover'],
+  support: [
+    'read-case',
+    'decide-refund',
+    'resolve-report',
+    'assign',
+    'remove-credit',
+    'ban-member',
+  ],
   contact: ['read', 'update'],
   review: ['moderate'],
+  earnings: ['read', 'record-cash', 'adjust', 'payout', 'report'],
   analytics: ['read'],
   audit: ['read'],
   staff: ['assign-role'],

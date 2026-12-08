@@ -24,6 +24,13 @@ const lockedDownHeaders = [
   { key: 'Permissions-Policy', value: 'geolocation=(), camera=(), microphone=()' },
 ];
 
+// Staff tools (F5 A1.9): never indexed, never kept by the browser, so Back after signing out
+// shows the sign-in page rather than the board.
+const adminHeaders = [
+  { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+  { key: 'Cache-Control', value: 'no-store' },
+];
+
 const nextConfig: NextConfig = {
   reactCompiler: true,
   poweredByHeader: false,
@@ -44,6 +51,14 @@ const nextConfig: NextConfig = {
         '/sitemap.xml',
         '/.well-known/:path*',
       ].map((source) => ({ source, headers: lockedDownHeaders })),
+      { source: '/admin/:path*', headers: adminHeaders },
+      // F11 S1.4: the ban screen is a state of this page; it is never kept by the browser.
+      { source: '/sign-in', headers: [{ key: 'Cache-Control', value: 'no-store' }] },
+      // The partner app and its API (F6 B15): never indexed, never cached by the browser.
+      { source: '/partner/:path*', headers: adminHeaders },
+      { source: '/api/v1/partner/:path*', headers: adminHeaders },
+      // The worker lives under /partner/ but controls /partner itself, the start page (B14).
+      { source: '/partner/sw.js', headers: [{ key: 'Service-Worker-Allowed', value: '/partner' }] },
     ];
   },
   async redirects() {

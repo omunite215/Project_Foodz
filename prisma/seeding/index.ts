@@ -1,11 +1,29 @@
+import { createHmac } from 'node:crypto';
 import { createOTP } from '@better-auth/utils/otp';
 import { betterAuth } from 'better-auth';
 import { prismaAdapter } from 'better-auth/adapters/prisma';
 import { generateRandomString, symmetricEncrypt } from 'better-auth/crypto';
 import { v5 as uuidv5, v7 as uuidv7 } from 'uuid';
-import type { PrismaClient } from '../../server/db/generated/client';
-import { blogPosts, campaigns, contentPages, coupons, siteSettings, tags } from './content';
+import type { Prisma, PrismaClient } from '../../server/db/generated/client';
+import {
+  blogPosts,
+  campaigns,
+  contentPages,
+  coupons,
+  SEED_CORRECTIONS,
+  sampleCoupons,
+  siteSettings,
+  tags,
+} from './content';
+import { resetBoardFixtures } from './board';
+import {
+  fixtureAccounts,
+  PARTNER_ACCOUNTS,
+  type PartnerSeedKeys,
+  resetPartnerFixtures,
+} from './partners';
 import { menuItems } from './menu';
+import { escapeHtml } from './rich-text';
 
 /*
  * Seeds an empty database with everything a fresh install needs: the menu, store settings,
@@ -21,12 +39,35 @@ export interface SeedConfig {
   adminEmail: string;
   adminPassword: string;
   demoPassword: string;
+  /**
+   * Adds the sample customers below with this password: an unconfirmed one, a suspended one and
+   * a second customer with an address. Local and CI databases only (see `sampleAccountsRefusal`);
+   * never the shared demo password, since they are ordinary, writable accounts.
+   */
+  samplePassword?: string;
+  /**
+   * F6: the keys that encrypt and hash the sample partners' ID numbers (FIELD_ENCRYPTION_KEY,
+   * ID_NUMBER_HASH_KEY). Without them the partner fixtures are skipped.
+   */
+  partnerKeys?: PartnerSeedKeys;
   now?: Date;
 }
 
 export interface SeedResult {
   /** Present only when the admin was created by this run: shown once, never stored in clear. */
   adminTwoFactor?: { totpUri: string; backupCodes: string[] };
+  /**
+   * The sample staff accounts' two-factor setup (F5, local and CI only), every run: the
+   * authenticator secret is derived from BETTER_AUTH_SECRET and the email, so it stays the same
+   * from run to run; the backup codes are new each run.
+   */
+  staffTwoFactor?: {
+    email: string;
+    name: string;
+    role: string;
+    totpUri: string;
+    backupCodes: string[];
+  }[];
   created: Record<string, number>;
 }
 
@@ -42,7 +83,97 @@ export const DEMO_ACCOUNTS = [
   { email: 'demo.admin@foodz.example', name: 'Demo Admin', role: 'admin' },
 ] as const;
 
+/**
+ * Sample customers for trying the sign-in and address rules (Decision 15). They are ordinary
+ * accounts, not demo logins, so they behave like real customers; `isSample` shows them in full
+ * to the demo admin. Their password is random per seed run and printed by the seed.
+ */
+export const SAMPLE_ACCOUNTS = [
+  {
+    email: 'unconfirmed.customer@foodz.example',
+    name: 'Jordan Lee',
+    emailVerified: false,
+    banned: false,
+    banReason: null,
+    phone: null,
+  },
+  {
+    email: 'suspended.customer@foodz.example',
+    name: 'Sam Rivera',
+    emailVerified: true,
+    banned: true,
+    banReason: 'Repeated coupon abuse (test account)',
+    phone: null,
+  },
+  {
+    // The main ordering account for F4 QA: her phone fills in at checkout (B23).
+    email: 'second.customer@foodz.example',
+    name: 'Priya Shah',
+    emailVerified: true,
+    banned: false,
+    banReason: null,
+    phone: '+16175550123',
+  },
+] as const;
+
+/**
+ * Sample staff for the order board (F5): local and CI only, like the sample customers, with the
+ * per-run sample password. Casey has no two-factor, for the screen that asks for it (A1.4).
+ */
+export const SAMPLE_STAFF = [
+  { email: 'kitchen@foodz.example', name: 'Alex Kim', role: 'kitchen', twoFactor: true },
+  { email: 'support@foodz.example', name: 'Morgan Diaz', role: 'support', twoFactor: true },
+  { email: 'support2@foodz.example', name: 'Noor Rahman', role: 'support', twoFactor: true },
+  { email: 'editor@foodz.example', name: 'Taylor Brooks', role: 'content_editor', twoFactor: true },
+  {
+    email: 'kitchen.nofactor@foodz.example',
+    name: 'Casey Park',
+    role: 'kitchen',
+    twoFactor: false,
+  },
+] as const;
+
+/** A sample staff member's authenticator secret: the same on every run for the same secret. */
+export const staffTotpSecret = (authSecret: string, email: string) =>
+  createHmac('sha256', authSecret).update(`foodz-staff-totp:${email}`).digest('hex').slice(0, 32);
+
 const TERMS_VERSION = 1;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * 1 Faneuil Hall Square where the address search (Photon) puts it, 1.4 km from the kitchen. The
+ * second customer's Work address and her past order use it, so saving the address and checking
+ * it as a guest give the same distance and fee.
+ */
+export const FANEUIL_HALL = { lat: 42.3600335, lng: -71.0562341 } as const;
+
+/** The demo customer's favorites in local and CI databases (F3): one of them sold out. */
+const DEMO_FAVORITE_SLUGS = ['bulgogi', 'naengmyeon'] as const;
+
+/** Database hosts of a developer machine, the compose network and CI. */
+const LOCAL_DATABASE_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', 'db']);
+
+/**
+ * Why the sample customers may not be seeded into this database, or null when they may. They
+ * are writable accounts with a password printed in the seed output, so a shared deployment such
+ * as the public demo must never have them: only a local or CI database qualifies.
+ */
+export function sampleAccountsRefusal(
+  databaseUrl: string,
+  env: Record<string, string | undefined>,
+): string | null {
+  if (env.VERCEL_ENV) return 'sample accounts are never seeded on a Vercel deployment';
+  if (env.CI) return null;
+  let host: string;
+  try {
+    host = new URL(databaseUrl).hostname;
+  } catch {
+    return 'the database URL could not be read';
+  }
+  return LOCAL_DATABASE_HOSTS.has(host)
+    ? null
+    : `the database at ${host} is not a local or CI database`;
+}
 
 export async function seedDatabase(prisma: PrismaClient, config: SeedConfig): Promise<SeedResult> {
   const now = config.now ?? new Date();
@@ -55,9 +186,10 @@ export async function seedDatabase(prisma: PrismaClient, config: SeedConfig): Pr
     emailAndPassword: { enabled: true },
   });
   const authContext = await auth.$context;
-  const [adminHash, demoHash] = await Promise.all([
+  const [adminHash, demoHash, sampleHash] = await Promise.all([
     authContext.password.hash(config.adminPassword),
     authContext.password.hash(config.demoPassword),
+    config.samplePassword ? authContext.password.hash(config.samplePassword) : null,
   ]);
   const encrypt = (data: string) => symmetricEncrypt({ key: authContext.secretConfig, data });
 
@@ -137,13 +269,21 @@ export async function seedDatabase(prisma: PrismaClient, config: SeedConfig): Pr
             vehiclePlate: 'FDZ 204',
             ratingAvg: 4.8,
             ratingCount: 126,
+            ratingBaseAvg: 4.8,
+            ratingBaseCount: 126,
             approvedAt: now,
+            submittedAt: now,
+            welcomedAt: now,
           },
         });
-        // Parked near the kitchen, so the courier simulator starts somewhere sensible.
-        await tx.$executeRaw`UPDATE delivery_partners SET last_location = ST_SetSRID(ST_MakePoint(${siteSettings.lng + 0.002}, ${siteSettings.lat + 0.001}), 4326)::geography WHERE id = ${partnerId}::uuid`;
         count('partners', true);
       }
+      // F6 U20, B12: the demo partner keeps no parked position (it gets a pretend one when
+      // online) and never sees the first-time welcome.
+      await tx.deliveryPartner.updateMany({
+        where: { userId: demo.partner, welcomedAt: null },
+        data: { welcomedAt: now },
+      });
 
       const addressId = seedId('demo-customer-home');
       const address = await tx.address.findUnique({
@@ -156,6 +296,7 @@ export async function seedDatabase(prisma: PrismaClient, config: SeedConfig): Pr
           data: {
             id: addressId,
             userId: demo.customer!,
+            kind: 'HOME',
             label: 'Home',
             line1: '12 Peterborough Street',
             line2: 'Apt 3',
@@ -167,6 +308,187 @@ export async function seedDatabase(prisma: PrismaClient, config: SeedConfig): Pr
         });
         await tx.$executeRaw`UPDATE addresses SET location = ST_SetSRID(ST_MakePoint(${home.lng}, ${home.lat}), 4326)::geography WHERE id = ${addressId}::uuid`;
         count('addresses', true);
+      }
+
+      // -------------------------------------------------------------- sample customers
+      let staffTwoFactor: SeedResult['staffTwoFactor'];
+      if (sampleHash) {
+        const sample: Record<string, string> = {};
+        for (const account of SAMPLE_ACCOUNTS) {
+          const user = await upsertUser(tx, {
+            email: account.email,
+            name: account.name,
+            role: 'customer',
+            isDemo: false,
+            passwordHash: sampleHash,
+            resetPassword: true,
+            // Each run puts them back in the state the stories test. Flagged as sample data, so
+            // demo logins see them in full like the demo accounts (U4).
+            state: {
+              emailVerified: account.emailVerified,
+              banned: account.banned,
+              banReason: account.banReason,
+              isSample: true,
+              phone: account.phone,
+            },
+          });
+          sample[account.email] = user.id;
+          count('users', user.created);
+        }
+
+        const workId = seedId('second-customer-work');
+        const work = await tx.address.findUnique({
+          where: { id: workId },
+          select: { lat: true, lng: true },
+        });
+        if (!work) {
+          await tx.address.create({
+            data: {
+              id: workId,
+              userId: sample['second.customer@foodz.example']!,
+              kind: 'WORK',
+              label: 'Work',
+              line1: '1 Faneuil Hall Square',
+              city: 'Boston, MA 02109',
+              notes: 'Front desk takes deliveries',
+              isDefault: true,
+              ...FANEUIL_HALL,
+            },
+          });
+          count('addresses', true);
+        } else if (work.lat !== FANEUIL_HALL.lat || work.lng !== FANEUIL_HALL.lng) {
+          // Put back where the address search finds it, so the saved address and a guest's
+          // check of the same address give the same distance and fee.
+          await tx.address.update({ where: { id: workId }, data: FANEUIL_HALL });
+        }
+
+        // F3 fixtures: codes for the refusals nobody could reach otherwise, the second
+        // customer's store credit and past WELCOME10 order, and the demo customer's favorites.
+        const secondCustomer = sample['second.customer@foodz.example']!;
+        for (const coupon of sampleCoupons(now, { secondCustomer })) {
+          const existing = await tx.coupon.findUnique({
+            where: { code: coupon.code },
+            select: { id: true },
+          });
+          if (existing) continue;
+          await tx.coupon.create({ data: coupon });
+          count('coupons', true);
+        }
+        // LASTONE has its one use back on every run (S8.4).
+        await tx.coupon.updateMany({ where: { code: 'LASTONE' }, data: { usedCount: 0 } });
+        count('orders', await seedPastWelcomeOrder(tx, secondCustomer, now));
+        await completePastOrderSnapshot(tx);
+
+        // F5: sample staff with two-factor, and the board's fixtures in every state.
+        const staff: Record<string, string> = {};
+        staffTwoFactor = [];
+        for (const member of SAMPLE_STAFF) {
+          const user = await upsertUser(tx, {
+            email: member.email,
+            name: member.name,
+            role: member.role,
+            isDemo: false,
+            passwordHash: sampleHash,
+            resetPassword: true,
+            state: {
+              emailVerified: true,
+              banned: false,
+              banReason: null,
+              isSample: true,
+              phone: null,
+            },
+          });
+          staff[member.email] = user.id;
+          count('users', user.created);
+          await tx.twoFactor.deleteMany({ where: { userId: user.id } });
+          if (!member.twoFactor) {
+            await tx.user.update({ where: { id: user.id }, data: { twoFactorEnabled: false } });
+            continue;
+          }
+          const secret = staffTotpSecret(config.authSecret, member.email);
+          const backupCodes = Array.from({ length: 10 }, () => {
+            const code = generateRandomString(10, 'a-z', '0-9', 'A-Z');
+            return `${code.slice(0, 5)}-${code.slice(5)}`;
+          });
+          await tx.twoFactor.create({
+            data: {
+              id: uuidv7(),
+              userId: user.id,
+              secret: await encrypt(secret),
+              backupCodes: await encrypt(JSON.stringify(backupCodes)),
+              verified: true,
+            },
+          });
+          await tx.user.update({ where: { id: user.id }, data: { twoFactorEnabled: true } });
+          staffTwoFactor.push({
+            email: member.email,
+            name: member.name,
+            role: member.role,
+            totpUri: createOTP(secret, { digits: 6 }).url('Foodz', member.email),
+            backupCodes,
+          });
+        }
+        const fixtures = await resetBoardFixtures(
+          tx,
+          {
+            priya: secondCustomer,
+            dana: demo.customer!,
+            alex: staff['kitchen@foodz.example']!,
+            morgan: staff['support@foodz.example']!,
+          },
+          now,
+        );
+        created.boardFixtures = (created.boardFixtures ?? 0) + fixtures;
+
+        // F6: sample applicants and partners in every state (local and CI only).
+        const partnerAccounts: Record<string, string> = {};
+        for (const account of PARTNER_ACCOUNTS) {
+          const user = await upsertUser(tx, {
+            email: account.email,
+            name: account.name,
+            role: account.role,
+            isDemo: false,
+            passwordHash: sampleHash,
+            resetPassword: true,
+            state: {
+              emailVerified: true,
+              banned: account.banned,
+              banReason: account.banReason,
+              isSample: true,
+              phone: account.phone,
+            },
+          });
+          partnerAccounts[account.key] = user.id;
+          count('users', user.created);
+        }
+        if (config.partnerKeys) {
+          const written = await resetPartnerFixtures(
+            tx,
+            {
+              accounts: fixtureAccounts(partnerAccounts),
+              morgan: { id: staff['support@foodz.example']!, name: 'Morgan Diaz' },
+              admin: { id: admin.id, name: 'Foodz Admin' },
+            },
+            config.partnerKeys,
+            now,
+          );
+          created.partnerFixtures = (created.partnerFixtures ?? 0) + written;
+        }
+
+        const favoriteDishes = await tx.menuItem.findMany({
+          where: { slug: { in: [...DEMO_FAVORITE_SLUGS] } },
+          select: { id: true, slug: true },
+        });
+        const favorites = await tx.favorite.createMany({
+          data: favoriteDishes.map((dish) => ({
+            userId: demo.customer!,
+            menuItemId: dish.id,
+            // Bulgogi was saved last, so it leads the list.
+            createdAt: new Date(now.getTime() - (dish.slug === 'bulgogi' ? 1 : 2) * DAY_MS),
+          })),
+          skipDuplicates: true,
+        });
+        created.favorites = (created.favorites ?? 0) + favorites.count;
       }
 
       // -------------------------------------------------------------- site pages
@@ -197,6 +519,23 @@ export async function seedDatabase(prisma: PrismaClient, config: SeedConfig): Pr
         });
         count('contentPages', true);
       }
+
+      count(
+        'contentVersions',
+        await correctParagraph(tx, 'faq', admin.id, now, SEED_CORRECTIONS.faqCouponAnswer),
+      );
+      count(
+        'contentVersions',
+        await correctParagraph(tx, 'faq', admin.id, now, SEED_CORRECTIONS.faqCashAnswer),
+      );
+      count(
+        'contentVersions',
+        await correctParagraph(tx, 'privacy', admin.id, now, SEED_CORRECTIONS.privacyWhoSeesIt),
+      );
+      count(
+        'contentVersions',
+        await correctParagraph(tx, 'privacy', admin.id, now, SEED_CORRECTIONS.privacyTracking),
+      );
 
       // -------------------------------------------------------------- blog
       for (const tag of tags) {
@@ -233,7 +572,7 @@ export async function seedDatabase(prisma: PrismaClient, config: SeedConfig): Pr
         count('blogPosts', true);
       }
 
-      return { adminTwoFactor, created };
+      return { adminTwoFactor, ...(staffTwoFactor && { staffTwoFactor }), created };
     },
     { timeout: 60_000 },
   );
@@ -283,12 +622,218 @@ export async function seedCatalog(tx: Tx, options: { now: Date; updatedById?: st
     campaignsCreated += 1;
   }
 
+  // Values earlier runs seeded and F3 changed; edited values are left alone.
+  const { taxRateBps, welcome10Description, freeDeliveryBar } = SEED_CORRECTIONS;
+  const corrected = [
+    await tx.siteSettings.updateMany({
+      where: { id: 1, taxRateBps: taxRateBps.from },
+      data: { taxRateBps: taxRateBps.to },
+    }),
+    await tx.coupon.updateMany({
+      where: { code: 'WELCOME10', description: welcome10Description.from },
+      data: { description: welcome10Description.to },
+    }),
+    await tx.campaign.updateMany({
+      where: { id: seedId('campaign:bar-free-delivery'), subtitle: freeDeliveryBar.from },
+      data: { subtitle: freeDeliveryBar.to },
+    }),
+  ];
+
   return {
     siteSettings: siteSettingsCreated,
     menuItems: menu.count,
     coupons: couponsCreated,
     campaigns: campaignsCreated,
+    corrections: corrected.reduce((sum, result) => sum + result.count, 0),
   };
+}
+
+/**
+ * The second customer's delivered order that used WELCOME10, so "already used by me" (R6) can
+ * be tried before checkout exists (F3). Amounts as quote() gives them at 7 %: 2 × Gimbap
+ * $25.98, WELCOME10 −$2.60, delivery 1.3 km $2.64, tax on $23.38 = $1.64, total $27.66.
+ */
+async function seedPastWelcomeOrder(tx: Tx, userId: string, now: Date): Promise<boolean> {
+  const id = seedId('second-customer-past-order');
+  if (await tx.order.findUnique({ where: { id }, select: { id: true } })) return false;
+  const welcome = await tx.coupon.findUniqueOrThrow({
+    where: { code: 'WELCOME10' },
+    select: { id: true },
+  });
+  const gimbap = await tx.menuItem.findUniqueOrThrow({
+    where: { slug: 'gimbap' },
+    select: { id: true, title: true },
+  });
+  const placedAt = new Date(now.getTime() - 3 * DAY_MS);
+  await tx.order.create({
+    data: {
+      id,
+      number: 'S1001',
+      userId,
+      status: 'DELIVERED',
+      paymentMethod: 'CASH',
+      paymentStatus: 'PAID',
+      contactName: 'Priya Shah',
+      contactPhone: '+16175550123',
+      addressText: '1 Faneuil Hall Square, Boston, MA 02109',
+      ...PAST_ORDER_SNAPSHOT,
+      addressLat: FANEUIL_HALL.lat,
+      addressLng: FANEUIL_HALL.lng,
+      distanceKm: 1.4,
+      subtotalCents: 2598,
+      discountCents: 260,
+      deliveryFeeCents: 269,
+      taxCents: 164,
+      tipCents: 0,
+      totalCents: 2771,
+      couponId: welcome.id,
+      placedAt,
+      deliveredAt: new Date(placedAt.getTime() + 38 * 60 * 1000),
+      createdAt: placedAt,
+      items: {
+        create: [
+          {
+            menuItemId: gimbap.id,
+            title: gimbap.title,
+            unitPriceCents: 1299,
+            quantity: 2,
+            flavors: [],
+          },
+        ],
+      },
+    },
+  });
+  await tx.couponRedemption.create({
+    data: {
+      couponId: welcome.id,
+      userId,
+      orderId: id,
+      status: 'REDEEMED',
+      discountCents: 260,
+      createdAt: placedAt,
+    },
+  });
+  await tx.coupon.update({ where: { id: welcome.id }, data: { usedCount: { increment: 1 } } });
+  return true;
+}
+
+/**
+ * What the order page needs of S1001 (F4): the address, instructions and arrival window as
+ * an order keeps them. Gimbap takes 20 minutes at most, the address is 1.3 km away: 20 + 10 + 4
+ * = 34, so 35–45 minutes.
+ */
+const PAST_ORDER_SNAPSHOT = {
+  addressLabel: 'Work',
+  addressLine1: '1 Faneuil Hall Square',
+  addressLine2: null,
+  addressCity: 'Boston, MA 02109',
+  courierInstructions: 'Front desk takes deliveries',
+  taxRateBps: 700,
+  promoCode: 'WELCOME10',
+  tipChoice: 'none',
+  arrivalFromMinutes: 35,
+  arrivalToMinutes: 45,
+} as const;
+
+/** S1001 seeded before F4 gets its snapshot, and the timeline its placed and delivered steps. */
+async function completePastOrderSnapshot(tx: Tx) {
+  const id = seedId('second-customer-past-order');
+  const order = await tx.order.findUnique({
+    where: { id },
+    select: { addressLabel: true, placedAt: true, deliveredAt: true },
+  });
+  if (!order) return;
+  if (order.addressLabel === null) {
+    await tx.order.update({ where: { id }, data: PAST_ORDER_SNAPSHOT, select: { id: true } });
+  }
+  const events = await tx.orderEvent.count({ where: { orderId: id } });
+  if (events === 0 && order.placedAt) {
+    await tx.orderEvent.createMany({
+      data: [
+        {
+          orderId: id,
+          type: 'placed',
+          toStatus: 'PLACED',
+          data: { actor: 'customer', method: 'cash' },
+          createdAt: order.placedAt,
+        },
+        ...(order.deliveredAt
+          ? [
+              {
+                orderId: id,
+                type: 'delivered',
+                fromStatus: 'PICKED_UP' as const,
+                toStatus: 'DELIVERED' as const,
+                createdAt: order.deliveredAt,
+              },
+            ]
+          : []),
+      ],
+    });
+  }
+}
+
+/**
+ * Paragraphs earlier seeds published that a feature changed (FAQ answers for coupons in F3 and
+ * cash in F4, the Privacy Policy's "Who sees it" for Stripe in F4). When the published version
+ * still has the old paragraph, a new version with the new one is published, the way the CMS
+ * would; a page someone edited since is left alone.
+ */
+async function correctParagraph(
+  tx: Tx,
+  slug: string,
+  publishedById: string,
+  now: Date,
+  { from, to }: { from: string; to: string },
+) {
+  const page = await tx.contentPage.findUnique({
+    where: { slug },
+    select: {
+      id: true,
+      publishedVersion: { select: { title: true, content: true, contentHtml: true } },
+    },
+  });
+  const current = page?.publishedVersion;
+  // Whole paragraphs only: a new answer may begin with the old one (F4's cash sentence does).
+  const oldParagraph = `>${escapeHtml(from)}<`;
+  if (!page || !current?.contentHtml.includes(oldParagraph)) return false;
+  const content = replaceText(current.content, from, to);
+  if (content === null) return false;
+
+  const latest = await tx.contentVersion.findFirst({
+    where: { pageId: page.id },
+    orderBy: { version: 'desc' },
+    select: { version: true },
+  });
+  const versionId = uuidv7();
+  await tx.contentVersion.create({
+    data: {
+      id: versionId,
+      pageId: page.id,
+      version: (latest?.version ?? 0) + 1,
+      title: current.title,
+      content,
+      contentHtml: current.contentHtml.replaceAll(oldParagraph, `>${escapeHtml(to)}<`),
+      publishedById,
+      publishedAt: now,
+    },
+  });
+  await tx.contentPage.update({ where: { id: page.id }, data: { publishedVersionId: versionId } });
+  return true;
+}
+
+/** The same document with every text node that reads `from` reading `to`. */
+function replaceText(node: Prisma.JsonValue, from: string, to: string): Prisma.JsonValue {
+  if (Array.isArray(node)) return node.map((child) => replaceText(child, from, to));
+  if (node !== null && typeof node === 'object') {
+    return Object.fromEntries(
+      Object.entries(node).map(([key, value]) => [
+        key,
+        key === 'text' && value === from ? to : replaceText(value ?? null, from, to),
+      ]),
+    );
+  }
+  return node;
 }
 
 async function upsertUser(
@@ -301,17 +846,34 @@ async function upsertUser(
     passwordHash: string;
     /** Demo passwords follow the environment; a real admin's password is never reset. */
     resetPassword: boolean;
+    /** Sample accounts: the confirmation and suspension state to restore on every run. */
+    state?: {
+      emailVerified: boolean;
+      banned: boolean;
+      banReason: string | null;
+      isSample: boolean;
+      /** The profile phone the stories use (E.164), or null. */
+      phone?: string | null;
+    };
   },
 ) {
   const existing = await tx.user.findUnique({ where: { email: user.email }, select: { id: true } });
   const id = existing?.id ?? uuidv7();
 
+  const state = user.state ?? {
+    emailVerified: true,
+    banned: false,
+    banReason: null,
+    isSample: false,
+  };
   if (existing) {
     await tx.user.update({
       where: { id },
       data: user.isDemo
         ? { role: user.role, isDemo: true, banned: false, emailVerified: true }
-        : { emailVerified: true },
+        : user.state
+          ? { ...user.state, role: user.role }
+          : { emailVerified: true },
     });
   } else {
     await tx.user.create({
@@ -321,7 +883,11 @@ async function upsertUser(
         name: user.name,
         role: user.role,
         isDemo: user.isDemo,
-        emailVerified: true,
+        emailVerified: state.emailVerified,
+        banned: state.banned,
+        banReason: state.banReason,
+        isSample: state.isSample,
+        phone: state.phone ?? null,
         termsAcceptedVersion: TERMS_VERSION,
       },
     });

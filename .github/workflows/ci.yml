@@ -48,14 +48,22 @@ jobs:
       - name: Storybook build
         run: node scripts/verify.mjs storybook
       - run: npx playwright install --with-deps chromium
-      # The storefront pages read the menu, so the browser tests need a seeded database.
-      # The seed prints the admin's one-time setup secret; it stays out of the log.
-      - name: Start the database and seed it
+      # The storefront pages read the menu, so the browser tests need a seeded database. The
+      # account tests also need the sample accounts (SEED_SAMPLE_ACCOUNTS=true in .env.example),
+      # the email path (the Inngest dev server hands jobs to the app, which sends to Mailpit),
+      # and two values the seed prints: the seeded admin's authenticator secret and the sample
+      # accounts' password. The output goes to a file in the runner's temp folder, never the log.
+      # Signed-in pages listen for live order notices, so the realtime server runs too.
+      - name: Start the stack and seed it
         run: |
-          docker compose up -d --wait db redis
+          docker compose up -d --wait db redis mail jobs realtime
           npx prisma migrate deploy
-          npx tsx prisma/seed.ts > /dev/null
+          npx tsx prisma/seed.ts > "$RUNNER_TEMP/seed-output.txt"
       - name: Browser tests
+        env:
+          E2E_SEED_OUTPUT: ${{ runner.temp }}/seed-output.txt
+          # Test-only: the app takes each test's own X-Forwarded-For as its address.
+          CLIENT_IP_FROM_HEADER: '1'
         run: node scripts/verify.mjs e2e
 
       - if: failure()
@@ -89,6 +97,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: node scripts/setup-env.mjs
       - name: Start the full stack
+        env:
+          # The scan needs no sample accounts, and their password would land in the job's logs.
+          SEED_SAMPLE_ACCOUNTS: 'false'
         run: |
           docker compose --profile app up -d --build
           for i in $(seq 1 60); do
@@ -107,3 +118,26 @@ jobs:
           rules_file_name: .zap/rules.tsv
       - if: always()
         run: docker compose --profile app logs app --tail 200
+
+  infra:
+    name: Infrastructure (CDK synth and cdk-nag)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: infra/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npx tsc --noEmit
+      - run: npx vitest run
+      # No AWS credentials and no account lookups. cdk-nag (AwsSolutions) runs during synth, and
+      # a finding that is not acknowledged with a written reason fails the step.
+      - name: Synthesize with cdk-nag
+        run: npx cdk synth --quiet -c pusherKey=ci -c turnstileSiteKey=ci
+      - run: npm audit --omit=dev --audit-level=high
