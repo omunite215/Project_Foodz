@@ -536,6 +536,16 @@ export function wentLiveWords(title: string, at: Date, zone: string, now: Date):
   return `${title} went live ${when}. Saving now changes the site at once.`;
 }
 
+/**
+ * The banner when someone else saves while the builder is open (A117.2, design 2.x): who, when
+ * and what from the fresh read's "Taylor Brooks saved changes at 5:42 pm (Subtitle, Dishes).",
+ * or "Someone saved changes to this campaign." while that read hasn't come.
+ */
+export function othersSavedWords(lastChangeWords: string | null): string {
+  const who = lastChangeWords?.trim() || 'Someone saved changes to this campaign.';
+  return `${who} Your save will ask you to review them.`;
+}
+
 /** "Thai Friday flash is now 1st of 2." */
 export function movedWords(title: string, position: number, of: number) {
   const tens = position % 100;

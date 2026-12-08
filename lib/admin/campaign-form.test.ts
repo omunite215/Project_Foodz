@@ -10,6 +10,7 @@ import {
   movedWords,
   NEW_ID,
   notesInputOf,
+  othersSavedWords,
   primaryOf,
   repeatedTimes,
   sameValues,
@@ -208,6 +209,16 @@ describe('the builder words', () => {
         new Date('2027-11-07T06:31:00Z'),
       ),
     ).toBe(`${flash} went live at 1:30 am EST. ${tail}`);
+  });
+
+  it('names who saved, when and what while the builder is open (staff acceptance S7)', () => {
+    expect(othersSavedWords('Taylor Brooks saved changes at 5:42 pm (Subtitle, Dishes).')).toBe(
+      'Taylor Brooks saved changes at 5:42 pm (Subtitle, Dishes). Your save will ask you to review them.',
+    );
+    // Before the read comes (or when it fails), the save still asks.
+    expect(othersSavedWords(null)).toBe(
+      'Someone saved changes to this campaign. Your save will ask you to review them.',
+    );
   });
 
   it("drops what the new placement doesn't use, and says so", () => {

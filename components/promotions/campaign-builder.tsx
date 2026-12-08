@@ -76,6 +76,7 @@ import {
   movedWords,
   NEW_ID,
   notesInputOf,
+  othersSavedWords,
   PLACEMENT_FIELDS,
   primaryOf,
   problemsOf,
@@ -475,12 +476,20 @@ function Builder({
       if (event.id !== campaignId) return;
       // Her own change was drawn from its answer and is being read already (staff acceptance M1).
       if (isOwnEcho(event)) return;
-      void refetch?.();
+      const read = refetch?.();
       if (ownSave.current) return;
       if (event.kind === 'saved' && version !== null && event.version > version) {
-        setOthersSaved(
-          'Someone saved changes to this campaign. Your save will ask you to review them.',
-        );
+        // Who saved, when and what, from the read it starts (design 2.x, staff acceptance S7).
+        void Promise.resolve(read)
+          .then((fresh) => fresh?.data)
+          .catch(() => undefined)
+          .then((fresh) =>
+            setOthersSaved(
+              othersSavedWords(
+                fresh && fresh.version >= event.version ? fresh.lastChangeWords : null,
+              ),
+            ),
+          );
       }
     },
   );

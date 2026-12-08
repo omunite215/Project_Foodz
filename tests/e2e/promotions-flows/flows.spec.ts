@@ -688,6 +688,44 @@ test('Taylor restores an earlier version of Lunar New Year feast from History (A
   );
 });
 
+test('Daniel’s open builder names who saved Lunar New Year feast, when and what (S7)', async ({
+  page,
+  browser,
+}, testInfo) => {
+  const secret = skipWithoutAdmin();
+  const lunar = '/admin/campaigns?tab=drafts&q=Lunar';
+  await signInAdmin(page, secret, lunar);
+  await itemFor(page, testInfo, 'Lunar New Year feast')
+    .getByRole('link', { name: 'Lunar New Year feast', exact: true })
+    .click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Lunar New Year feast' })).toBeVisible();
+
+  const other = await browser.newContext({ viewport: page.viewportSize() ?? undefined });
+  const taylor = await other.newPage();
+  try {
+    await signInStaff(taylor, STAFF.editor, lunar);
+    await itemFor(taylor, testInfo, 'Lunar New Year feast')
+      .getByRole('link', { name: 'Lunar New Year feast', exact: true })
+      .click();
+    await taylor.getByLabel('Subtitle (optional)').fill('Dumplings and lion dances all weekend.');
+    await taylor.getByRole('button', { name: 'Save draft' }).click();
+    await expect(
+      taylor.locator('p').filter({ hasText: /^All changes saved · v\d+/ }),
+    ).toBeVisible();
+
+    // Who, when and what (design 2.x), as soon as the save is heard.
+    await expect(
+      page
+        .locator('#main')
+        .getByText(
+          /^Taylor Brooks saved changes at \d{1,2}:\d{2} [ap]m \(Subtitle\)\. Your save will ask you to review them\.$/,
+        ),
+    ).toBeVisible({ timeout: 5_000 });
+  } finally {
+    await other.close();
+  }
+});
+
 test('Taylor picks which 1:30 am an end in the clock change means, once (A106.5)', async ({
   page,
 }) => {
