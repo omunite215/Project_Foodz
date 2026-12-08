@@ -111,6 +111,20 @@ const uncovered = (control: Locator) =>
 const heardSoFar = (page: Page) =>
   page.evaluate(() => ((window as { foodzHeard?: string[] }).foodzHeard ?? []).join(' | '));
 
+/**
+ * Focus is on the list's current tab (design 3.5): its link from `md`, the status menu's button
+ * below it.
+ */
+async function expectCurrentTabFocused(page: Page, label: string, tab: string) {
+  const focused = page.locator(':focus');
+  if (await page.locator('nav[aria-label="' + label + '"]').isVisible()) {
+    await expect(focused).toHaveAttribute('aria-current', 'page');
+    await expect(focused).toHaveAccessibleName(new RegExp(`^${tab}, `));
+  } else {
+    await expect(focused).toHaveAccessibleName(new RegExp(`^${label}: ${tab}, `));
+  }
+}
+
 test('Taylor pauses First 100 orders from the list and undoes it', async ({ page }, testInfo) => {
   await signInStaff(page, STAFF.editor, '/admin/campaigns?q=First');
   const row = itemFor(page, testInfo, 'First 100 orders');
@@ -768,7 +782,9 @@ test('Taylor picks which 1:30 am an end in the clock change means, once (A106.5)
   await expect(skipped).toHaveCount(0);
 });
 
-test('Taylor saves a new Home draft, then deletes it', async ({ page }) => {
+test('Taylor saves a new Home draft, then deletes it, and focus lands on Drafts (design 3.5)', async ({
+  page,
+}) => {
   const title = `Spring picnic ${Date.now() % 100000}`;
   await signInStaff(page, STAFF.editor, '/admin/campaigns/new');
   await page.getByText('Home carousel', { exact: true }).click();
@@ -787,6 +803,7 @@ test('Taylor saves a new Home draft, then deletes it', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Delete draft' }).click();
   await expect(page).toHaveURL(/\/admin\/campaigns\?tab=drafts$/);
   await expect(liveRegion(page)).toContainText(`${title} is deleted.`);
+  await expectCurrentTabFocused(page, 'Campaign status', 'Drafts');
 });
 
 /** Every picture's alt text in `scope`, as the browser holds it. */
@@ -1008,4 +1025,5 @@ test('Daniel creates a coupon through the review, then deletes it', async ({ pag
   await remove.getByRole('button', { name: 'Delete coupon' }).click();
   await expect(page).toHaveURL(/\/admin\/coupons$/);
   await expect(liveRegion(page)).toContainText(`${code} is deleted.`);
+  await expectCurrentTabFocused(page, 'Coupon status', 'On');
 });

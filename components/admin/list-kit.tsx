@@ -4,7 +4,7 @@ import { useDebouncer } from '@tanstack/react-pacer';
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Search, X } from 'lucide-react';
 import type { Route } from 'next';
 import Link from 'next/link';
-import { type ComponentProps, type ReactNode, useId, useRef, useState } from 'react';
+import { type ComponentProps, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { BLOCKED_BUTTON_CLASS } from '@/components/forms/submit-button';
 import { Button } from '@/components/ui/button';
 import {
@@ -79,6 +79,17 @@ export interface ListTab {
   menuText: string;
 }
 
+/*
+ * A page whose item is gone (a draft or a coupon deleted on its own page, design 3.5) leaves for
+ * its list, and focus goes to the list's current tab when the list comes, not to the page body.
+ */
+let tabFocusUntil = 0;
+
+/** Called just before leaving for a list: its tabs take focus once they mount, within 10 s. */
+export function focusListTabOnArrival(now = Date.now()) {
+  tabFocusUntil = now + 10_000;
+}
+
 /** md and up: a row of link tabs with counts; below md: one menu of the same links. */
 export function ListTabs({
   label,
@@ -91,9 +102,23 @@ export function ListTabs({
   current: string;
 }) {
   const active = tabs.find((tab) => tab.key === current) ?? tabs[0];
+  const navRef = useRef<HTMLElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (Date.now() > tabFocusUntil) return;
+    tabFocusUntil = 0;
+    // The one on screen: the current link from md, the menu's button below it.
+    const link = navRef.current?.querySelector<HTMLElement>('[aria-current="page"]');
+    const target =
+      link && link.getClientRects().length > 0
+        ? link
+        : menuRef.current?.querySelector<HTMLElement>('button');
+    target?.focus();
+  }, []);
   return (
     <>
       <nav
+        ref={navRef}
         aria-label={label}
         className="hidden gap-1 overflow-x-auto border-b border-neutral-6 md:flex"
       >
@@ -118,7 +143,7 @@ export function ListTabs({
         })}
       </nav>
       {active ? (
-        <div className="md:hidden">
+        <div ref={menuRef} className="md:hidden">
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
               <Button

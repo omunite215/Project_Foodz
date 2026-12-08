@@ -15,6 +15,7 @@ import {
   noticeHasFocus,
   showBoardNotice,
 } from '@/components/admin/board-notices';
+import { focusListTabOnArrival } from '@/components/admin/list-kit';
 import { ActionDialog, focusIfShown } from '@/components/board/dialogs/action-dialog';
 import { OutcomeBox } from '@/components/board/dialogs/dialog-fields';
 import { type StepUpMethod, StepUpField } from '@/components/board/dialogs/step-up-field';
@@ -238,6 +239,8 @@ export function useCouponActions({
       }
       close();
       void queryClient.invalidateQueries({ queryKey: promotionKeys.coupons });
+      // Its own page is gone: the list's tab takes focus when the list comes (design 3.5).
+      if (window.location.pathname !== COUPONS_PATH) focusListTabOnArrival();
       router.push(COUPONS_PATH);
       showBoardNotice(outcome.data.noticeWords);
       return;

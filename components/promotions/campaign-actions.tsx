@@ -21,6 +21,7 @@ import {
   noticeHasFocus,
   showBoardNotice,
 } from '@/components/admin/board-notices';
+import { focusListTabOnArrival } from '@/components/admin/list-kit';
 import { useStaffShell } from '@/components/admin/staff-shell-context';
 import { ActionDialog, focusIfShown } from '@/components/board/dialogs/action-dialog';
 import { OutcomeBox } from '@/components/board/dialogs/dialog-fields';
@@ -316,6 +317,8 @@ export function useCampaignQuickActions({
     }
     setDialog(null);
     void queryClient.invalidateQueries({ queryKey: promotionKeys.campaigns });
+    // Its own page is gone: the Drafts tab takes focus when the list comes (design 3.5).
+    if (window.location.pathname !== CAMPAIGNS_PATH) focusListTabOnArrival();
     router.push(`${CAMPAIGNS_PATH}?tab=drafts` as Route);
     showBoardNotice(outcome.data.noticeWords);
   };
