@@ -8,6 +8,7 @@ import {
   endOfTab,
   hasBeenOnMenu,
   menuHasRoom,
+  missingOf,
   needsDescription,
   normalizeTags,
   photoDiff,
@@ -425,5 +426,58 @@ describe('changedFields', () => {
     expect(changedFields({ title: 'Japchae', tags: [] }, { title: 'Japchae', tags: [] })).toEqual(
       [],
     );
+  });
+});
+
+const photoFacts = (position: number, overrides = {}) => ({
+  position,
+  decorative: false,
+  alt: 'Japchae from above',
+  madeAs: 'cutout' as const,
+  credited: true,
+  ...overrides,
+});
+
+describe('missingOf', () => {
+  const dish = {
+    title: 'Japchae',
+    priceCents: 1499,
+    description: 'Sweet potato noodles with vegetables and sesame.',
+    isSpecial: false,
+  };
+  it('is empty for a dish ready for the menu, with or without photos', () => {
+    expect(missingOf(dish, [], 0)).toEqual([]);
+    expect(
+      missingOf(dish, [photoFacts(1, { alt: null, decorative: true }), photoFacts(2)], 5),
+    ).toEqual([]);
+  });
+
+  it('lists what is missing in the order the database checks it', () => {
+    expect(
+      missingOf(
+        { ...dish, description: 'Too short', isSpecial: true },
+        [photoFacts(1, { alt: null }), photoFacts(2, { credited: false, alt: null })],
+        6,
+      ),
+    ).toEqual([
+      { field: 'description', why: 'description' },
+      { field: 'photos.0.alt', why: 'alt', position: 1 },
+      { field: 'photos.1.alt', why: 'alt', position: 2 },
+      { field: 'photos.1.credit', why: 'credit', position: 2 },
+      { field: 'isSpecial', why: 'specials' },
+    ]);
+  });
+
+  it('lets seeded photos past the cover through without a description or a credit', () => {
+    expect(
+      missingOf(
+        dish,
+        [
+          photoFacts(1, { decorative: true, alt: null }),
+          photoFacts(2, { madeAs: 'seeded', alt: null, credited: false }),
+        ],
+        0,
+      ),
+    ).toEqual([]);
   });
 });

@@ -258,3 +258,43 @@ describe('the quick actions', () => {
     ).toBe(false);
   });
 });
+
+// The action parses its input, then the service parses what the action hands it again (services
+// are called directly too), so every input must accept its own parsed output.
+describe('parsing twice', () => {
+  const key = '00000000-0000-4000-8000-0000000000cc';
+
+  it('reads blank photo lines as null, and takes those nulls again', () => {
+    const once = saveDishInput.parse({
+      idempotencyKey: key,
+      mode: 'draft',
+      content: content({
+        title: '  Japchae  ',
+        photos: [
+          {
+            ...newPhoto(1),
+            alt: '   ',
+            credit: credit({ source: 'OWN', author: '', originalUrl: '', title: ' ' }),
+          },
+        ],
+      }),
+    });
+    expect(once.content.photos[0]).toMatchObject({
+      alt: null,
+      credit: { author: null, authorUrl: null, originalUrl: null, title: null },
+    });
+    expect(saveDishInput.parse(once)).toEqual(once);
+  });
+
+  it('keeps a hide without a reason the same', () => {
+    const once = hideDishInput.parse({
+      dishId: '00000000-0000-4000-8000-0000000000dd',
+      reason: '  ',
+      kitchenCanMake: null,
+      expectedUnpaidOrderIds: [],
+      idempotencyKey: key,
+    });
+    expect(once.reason).toBeNull();
+    expect(hideDishInput.parse(once)).toEqual(once);
+  });
+});

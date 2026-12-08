@@ -144,10 +144,11 @@ export const photoCreditInput = z
   .object({
     source: z.enum(CREDIT_SOURCES),
     /** Our own photos are credited to "Foodz" whatever is sent. */
-    author: cleanLine(DISH_LIMITS.creditAuthorMax, DISH_FIELD_ERRORS.authorLong),
+    // Blank lines become null, so each also takes null: the service parses the action's output again.
+    author: cleanLine(DISH_LIMITS.creditAuthorMax, DISH_FIELD_ERRORS.authorLong).nullable(),
     authorUrl: creditLink.nullable(),
     originalUrl: creditLink.nullable(),
-    title: cleanLine(DISH_LIMITS.creditTitleMax, DISH_FIELD_ERRORS.creditTitleLong),
+    title: cleanLine(DISH_LIMITS.creditTitleMax, DISH_FIELD_ERRORS.creditTitleLong).nullable(),
     license: z.enum(CREDIT_LICENSES).nullable(),
   })
   .strict()
@@ -159,7 +160,7 @@ export const photoCreditInput = z
 export type PhotoCreditInput = z.infer<typeof photoCreditInput>;
 
 const photoText = {
-  alt: cleanLine(DISH_LIMITS.altMax, DISH_FIELD_ERRORS.altLong),
+  alt: cleanLine(DISH_LIMITS.altMax, DISH_FIELD_ERRORS.altLong).nullable(),
   decorative: z.boolean(),
   credit: photoCreditInput.nullable(),
 };
@@ -413,7 +414,8 @@ export type DishUndoStep = (typeof UNDO_STEPS)[number];
 // ------------------------------------------------------------------ shared pieces (§5)
 
 export interface SoldOutView {
-  since: string;
+  /** Null for a mark with no time (an old row); it counts as before today. */
+  since: string | null;
   byName: string | null;
   byRole: 'kitchen' | 'admin' | 'support' | null;
   /** Marked before today's opening (U11, U18). */
@@ -554,7 +556,8 @@ export interface DishRow {
 
 export interface DishesPage {
   serverNow: string;
-  todayOpensAt: string;
+  /** The store's latest opening at or before now; null when it has no opening hours. */
+  todayOpensAt: string | null;
   query: DishesQuery & { sort: DishSort };
   rows: DishRow[];
   total: number;
@@ -583,7 +586,8 @@ export interface DishesPage {
 
 export interface DishFormContext {
   serverNow: string;
-  todayOpensAt: string;
+  /** The store's latest opening at or before now; null when it has no opening hours. */
+  todayOpensAt: string | null;
   limits: typeof DISH_LIMITS;
   usualFlavors: Record<Cuisine, readonly string[]>;
   /** "Copy from another dish": dishes with extras, any state, by title. */
@@ -647,7 +651,8 @@ export interface DishContentView {
 
 export interface DishEditorView extends DishContentView {
   serverNow: string;
-  todayOpensAt: string;
+  /** The store's latest opening at or before now; null when it has no opening hours. */
+  todayOpensAt: string | null;
   id: string;
   version: number;
   state: DishState;

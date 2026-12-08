@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { maskName } from '@/server/modules/promotions/words';
 import {
   actorWords,
+  addressFreeWords,
   dishCountWords,
   fieldsWords,
   fixWords,
@@ -16,6 +17,7 @@ import {
   missingWords,
   newCreditFlag,
   oldSoldOutFlag,
+  orderSoldOutWords,
   openCartsWords,
   orderedWords,
   orderSavedNotice,
@@ -219,6 +221,19 @@ describe('the list and the editor', () => {
     ).toBe('v1 · created by the seed');
   });
 
+  it('words a free address and a sold-out dish in the menu order', () => {
+    expect(addressFreeWords('japchae')).toBe('/menu/japchae is free.');
+    expect(orderSoldOutWords(TODAY_512PM, false, ZONE, NOW)).toBe(
+      'Sold out today · customers see it last',
+    );
+    expect(orderSoldOutWords(MON_DEC_7, true, ZONE, NOW)).toBe(
+      'Sold out since Mon, Dec 7 · customers see it last',
+    );
+    expect(orderSoldOutWords(null, true, ZONE, NOW)).toBe(
+      'Sold out since before today · customers see it last',
+    );
+  });
+
   it('points to the matches in another tab', () => {
     expect(otherTabWords('on', 'mango', { tab: 'hidden', count: 1 })).toBe(
       'No dish on the menu matches "mango". 1 hidden dish does.',
@@ -366,7 +381,7 @@ describe('problems', () => {
       }),
     ).toBe('Choose the license.');
     expect(
-      problemWords({ field: 'photos.0.credit', code: 'FIELD_NOT_ALLOWED', why: 'seeded-credit' }),
+      problemWords({ field: 'photos.0.credit', code: 'FIELD_NOT_ALLOWED', why: 'seeded' }),
     ).toBe('From the original design file. Its source is unknown, so replace it before launch.');
   });
 

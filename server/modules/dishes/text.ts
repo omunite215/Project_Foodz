@@ -266,6 +266,24 @@ export function otherTabWords(tab: DishTab, q: string, other: { tab: DishTab; co
   return `${TAB_NOUNS[tab].none} matches "${q}". ${count} ${other.count === 1 ? 'does' : 'do'}.`;
 }
 
+/** "/menu/japchae is free." */
+export const addressFreeWords = (slug: string) => `/menu/${slug} is free.`;
+
+/** The menu order's line for a sold-out dish (design 2): it keeps its place, customers see it last. */
+export function orderSoldOutWords(
+  since: Date | null,
+  beforeToday: boolean,
+  zone: string,
+  now: Date,
+): string {
+  const when = !beforeToday
+    ? 'Sold out today'
+    : since === null
+      ? 'Sold out since before today'
+      : `Sold out since ${dayWords(since, zone, now)}`;
+  return `${when} · customers see it last`;
+}
+
 export const didYouMeanWords = (title: string) => `Did you mean ${title}?`;
 
 // ------------------------------------------------------------------ photos
@@ -420,7 +438,7 @@ export function problemWords(facts: ProblemFacts): string {
     case 'FIELD_NOT_ALLOWED':
     default:
       if (facts.why === 'price') return 'Change the price with Change price.';
-      if (facts.why === 'seeded-credit') return SEEDED_CREDIT_WORDS;
+      if (facts.why === 'seeded') return SEEDED_CREDIT_WORDS;
       return DISH_FIELD_ERRORS.notHere;
   }
 }
@@ -536,6 +554,10 @@ export const staleOrderWords = (
   now: Date,
 ) =>
   `${byName} changed the ${cuisineWords(cuisine)} order ${atOrOnWords(at, zone, now)}. Review it, then save again.`;
+
+/** A tab-order save whose dishes changed meanwhile (a put on or a hide). */
+export const ORDER_MEMBERS_WORDS =
+  'The dishes on this tab changed meanwhile. Review the order, then save again.';
 
 /** "Taylor Brooks saved the Korean order at 4:41 pm." */
 export const lastOrderSaveWords = (

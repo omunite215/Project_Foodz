@@ -16,6 +16,11 @@ import {
 
 const DAY_MS = 86_400_000;
 
+/** `value` when it is one of `values`, else null: for reading a definer function's jsonb. */
+export function oneOf<T extends string>(values: readonly T[], value: unknown): T | null {
+  return values.find((known) => known === value) ?? null;
+}
+
 /** §1.2: a dish is a draft until it is first put on the menu, then on it or hidden. */
 export function stateOf(row: { publishedAt: Date | null; hiddenAt: Date | null }): DishState {
   if (row.publishedAt === null) return 'draft';
@@ -217,4 +222,56 @@ export function changedFields<T extends Record<string, unknown>>(before: T, afte
   return (Object.keys(after) as (keyof T)[]).filter(
     (field) => JSON.stringify(before[field]) !== JSON.stringify(after[field]),
   );
+}
+
+export interface MissingFact {
+  field: string;
+  why: 'title' | 'price' | 'description' | 'alt' | 'credit' | 'specials';
+  position?: number;
+}
+
+/**
+ * What put on and put back need (A132.1), as `app_dish_missing` checks it: a name, a price, a
+ * description, each photo described (the cover may be decorative; seeded photos past it are let
+ * through) and credited (seeded ones excepted), and room among the specials.
+ */
+export function missingOf(
+  dish: { title: string; priceCents: number | null; description: string; isSpecial: boolean },
+  photos: readonly {
+    position: number;
+    decorative: boolean;
+    alt: string | null;
+    madeAs: 'cutout' | 'circle' | 'seeded';
+    credited: boolean;
+  }[],
+  otherSpecialsOnMenu: number,
+): MissingFact[] {
+  const missing: MissingFact[] = [];
+  if (dish.title.trim().length < DISH_LIMITS.nameMin)
+    missing.push({ field: 'title', why: 'title' });
+  if (
+    dish.priceCents === null ||
+    dish.priceCents < DISH_LIMITS.priceMinCents ||
+    dish.priceCents > DISH_LIMITS.priceMaxCents
+  ) {
+    missing.push({ field: 'priceCents', why: 'price' });
+  }
+  if (dish.description.trim().length < DISH_LIMITS.descriptionMin) {
+    missing.push({ field: 'description', why: 'description' });
+  }
+  for (const photo of photos.toSorted((a, b) => a.position - b.position)) {
+    const at = `photos.${photo.position - 1}`;
+    const undescribed =
+      photo.position === 1
+        ? !photo.decorative && photo.alt === null
+        : photo.madeAs !== 'seeded' && photo.alt === null;
+    if (undescribed) missing.push({ field: `${at}.alt`, why: 'alt', position: photo.position });
+    if (photo.madeAs !== 'seeded' && !photo.credited) {
+      missing.push({ field: `${at}.credit`, why: 'credit', position: photo.position });
+    }
+  }
+  if (dish.isSpecial && !specialsHaveRoom(otherSpecialsOnMenu)) {
+    missing.push({ field: 'isSpecial', why: 'specials' });
+  }
+  return missing;
 }
