@@ -181,6 +181,38 @@ test('Taylor’s Undo leaves at once while the page’s reads are slow (A109.5)'
   await expect(row.getByText('Live', { exact: true })).toBeVisible();
 });
 
+test('Taylor’s Pause on its page reads "Pausing…", then the chip, then the notice (design 3.2)', async ({
+  page,
+}, testInfo) => {
+  await signInStaff(page, STAFF.editor, '/admin/campaigns?q=Korean');
+  await itemFor(page, testInfo, 'Korean BBQ weekend')
+    .getByRole('link', { name: 'Korean BBQ weekend', exact: true })
+    .click();
+  const heading = page.getByRole('heading', { level: 1, name: 'Korean BBQ weekend' });
+  await expect(heading).toBeVisible();
+  await listenToLiveRegion(page);
+  const header = page.locator('header').filter({ has: heading });
+  const resume = header.getByRole('button', { name: 'Resume', exact: true });
+
+  // The pause's answer takes 1.5 s; every read after it takes 6 s.
+  await holdAnswers(page, (body) => body.includes('"idempotencyKey"'), 1_500);
+  await holdReads(page, 6_000);
+  try {
+    await header.getByRole('button', { name: 'Pause', exact: true }).click();
+    await expect(header.getByRole('button', { name: 'Pausing…' })).toBeVisible();
+    // The answer turns the header at once, without waiting for the page's read.
+    await expect(header.getByText('Paused', { exact: true })).toBeVisible({ timeout: 3_000 });
+    await expect(resume).toBeVisible();
+    await expectHeard(page, 'Korean BBQ weekend is paused.', { timeout: 3_000 });
+    expect(await heardSoFar(page)).not.toContain('live again');
+  } finally {
+    releaseAnswers(page);
+  }
+  await resume.click();
+  await expectHeard(page, 'Korean BBQ weekend is live again.');
+  await expect(header.getByText('Live', { exact: true })).toBeVisible();
+});
+
 test('Taylor’s paused tab changes Noodle night in place when another window resumes it (M4)', async ({
   page,
   browser,

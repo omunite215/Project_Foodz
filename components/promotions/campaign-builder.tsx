@@ -87,6 +87,7 @@ import {
   withStartOf,
 } from '@/lib/admin/campaign-form';
 import { isOwnEcho, ownChangeAnswered, ownChangeSent } from '@/lib/admin/own-changes';
+import { viewWithRow } from '@/lib/admin/promotions-patch';
 import { campaignHref, CAMPAIGNS_PATH } from '@/lib/admin/promotions-url';
 import { announce } from '@/lib/announce';
 import { CUISINE_LABELS, formatPrice } from '@/lib/format';
@@ -764,9 +765,16 @@ function Builder({
     else headingRef.current?.focus();
   };
   const quick = useCampaignQuickActions({
+    // The answer's row turns the header, its actions and the strip at once (design 3.2); the
+    // page is then read again behind it.
     onChanged: (result) => {
-      setAnsweredUndo(result?.campaign?.undo ?? null);
-      void refetch?.();
+      const row = result?.campaign;
+      setAnsweredUndo(row?.undo ?? null);
+      if (row) {
+        queryClient.setQueryData<CampaignView>(promotionKeys.campaign(row.id), (shown) =>
+          shown ? viewWithRow(shown, row, new Date()) : shown,
+        );
+      }
     },
     focusAfterUndo: () => headingRef.current?.focus(),
     focusAfterRefusal: () => focusFirstAction(),
@@ -777,6 +785,11 @@ function Builder({
       ownLive.current = on;
     },
   });
+  // "Pausing…" after 300 ms (design 3.2), on the button that was pressed.
+  const [pressed, setPressed] = useState<'pause' | 'resume' | null>(null);
+  const slowQuick = useSlowPending(pressed !== null && quick.pending !== null);
+  const sending = (kind: 'pause' | 'resume') =>
+    pressed === kind && slowQuick ? { 'aria-disabled': true as const } : {};
   const ref = current
     ? {
         id: current.id,
@@ -802,9 +815,10 @@ function Builder({
     };
     const swap = (kind: 'pause' | 'resume', next: string) =>
       act(async () => {
-        if (!ref) return;
+        if (!ref || quick.pending) return;
         focusNext.current = next;
-        const answer = await quick[kind](ref);
+        setPressed(kind);
+        const answer = await quick[kind](ref).finally(() => setPressed(null));
         if (!answer && focusNext.current === next) focusNext.current = null;
       });
     if (a.pause || (demo && (current.status === 'live' || current.status === 'scheduled'))) {
@@ -817,10 +831,11 @@ function Builder({
           className={READ_ONLY_LOOK.outline}
           data-action="pause"
           {...disabledProps}
+          {...sending('pause')}
           onClick={swap('pause', 'resume')}
         >
           <CirclePause className="size-5" aria-hidden />
-          Pause
+          {pressed === 'pause' && slowQuick ? 'Pausing…' : 'Pause'}
         </Button>,
       );
     }
@@ -833,10 +848,11 @@ function Builder({
           className={READ_ONLY_LOOK.filled}
           data-action="resume"
           {...disabledProps}
+          {...sending('resume')}
           onClick={swap('resume', 'pause')}
         >
           <CirclePlay className="size-5" aria-hidden />
-          Resume
+          {pressed === 'resume' && slowQuick ? 'Resuming…' : 'Resume'}
         </Button>,
       );
     }
