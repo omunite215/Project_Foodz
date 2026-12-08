@@ -1,4 +1,7 @@
 import { koreanMenu, SpecialOffersContent, ThaiMenu, VietnameseMenu } from '../../constants';
+import { slugify } from '../../lib/dish-address';
+
+export { slugify };
 
 export type Cuisine = 'KOREAN' | 'THAI' | 'VIETNAMESE';
 
@@ -20,17 +23,6 @@ export interface SeedMenuItem {
   ratingBaseCount: number;
   soldCount: number;
 }
-
-/** A URL slug from a dish name. Accents are dropped: "Bánh Khọt" becomes "banh-khot". */
-export const slugify = (value: string) =>
-  value
-    .normalize('NFKD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    // The one Vietnamese letter that does not decompose into a base letter and an accent.
-    .replace(/đ/g, 'd')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '');
 
 const cents = (dollars: number) => Math.round(dollars * 100);
 
