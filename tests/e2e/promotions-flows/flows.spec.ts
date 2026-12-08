@@ -246,7 +246,11 @@ test('Taylor’s paused tab changes Noodle night in place when another window re
   await signInStaff(page, STAFF.editor, '/admin/campaigns?tab=paused&q=Noodle');
   const row = itemFor(page, testInfo, 'Noodle night');
   await expect(row.getByText('Paused', { exact: true })).toBeVisible();
-  const pausedTab = page.getByRole('link', { name: /^Paused, \d+ campaigns?$/ });
+  // The Paused tab: its link from md, the status menu's button below it.
+  const pausedTab = page
+    .getByRole('link', { name: /^Paused, \d+ campaigns?$/ })
+    .or(page.getByRole('button', { name: /^Campaign status: Paused, \d+ campaigns?$/ }))
+    .filter({ visible: true });
   const pausedBefore = await pausedTab.ariaSnapshot();
 
   const other = await browser.newContext({ viewport: page.viewportSize() ?? undefined });
@@ -735,9 +739,8 @@ test('Daniel’s open builder names who saved Lunar New Year feast, when and wha
       .click();
     await taylor.getByLabel('Subtitle (optional)').fill('Dumplings and lion dances all weekend.');
     await taylor.getByRole('button', { name: 'Save draft' }).click();
-    await expect(
-      taylor.locator('p').filter({ hasText: /^All changes saved · v\d+/ }),
-    ).toBeVisible();
+    // Saved: the announcement, at every width ("All changes saved" shows from md).
+    await expect(liveRegion(taylor)).toContainText('Saved as a draft.');
 
     // Who, when and what (design 2.x), as soon as the save is heard.
     await expect(
