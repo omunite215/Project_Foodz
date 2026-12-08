@@ -118,7 +118,7 @@ import { type BuilderDish, DishSheet } from './dish-sheet';
 import { Input, Textarea } from './fields';
 import { PictureField } from './picture-field';
 import { promotionKeys, signedOutError, useCampaign, useCampaignNotes } from './queries';
-import { arriveAt, arrivedAt } from './section-arrival';
+import { arriveAt, arrivedAt, leaveRestore, takeRestore } from './section-arrival';
 import { noteServerNow } from './server-time';
 
 /*
@@ -719,10 +719,12 @@ function Builder({
     headingRef.current?.focus();
   };
 
-  const restore = (request: RestoreRequest) => {
+  // Restored in History, the Campaign view mounts afresh and takes the restore here (M2).
+  const focusRestore = useRef(false);
+  const applyRestore = (request: RestoreRequest) => {
     const content = request.content;
     const next: BuilderValues = {
-      ...values,
+      ...form.state.values,
       title: content.title,
       subtitle: content.subtitle ?? '',
       couponId: content.couponId ?? '',
@@ -740,10 +742,29 @@ function Builder({
       ...(content.button ? { linkKind: 'path' as const, linkPath: content.button.href } : {}),
     };
     replaceValues(next);
+    focusRestore.current = true;
     setRestoreNote({ words: request.noteWords, lines: request.leftOut, from: request.version });
-    router.replace(campaignHref(campaignId ?? ''), { scroll: false });
-    requestAnimationFrame(() => restoreRef.current?.focus());
   };
+  const restore = (request: RestoreRequest) => {
+    if (view === 'campaign' || !campaignId) {
+      applyRestore(request);
+      return;
+    }
+    leaveRestore(campaignId, request);
+    router.replace(campaignHref(campaignId), { scroll: false });
+  };
+  useEffect(() => {
+    const waiting = view === 'campaign' && current ? takeRestore(current.id) : null;
+    if (waiting) applyRestore(waiting);
+    // Once, as the Campaign view mounts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // The note takes focus once it's drawn (design 4).
+  useEffect(() => {
+    if (!restoreNote || !focusRestore.current) return;
+    focusRestore.current = false;
+    restoreRef.current?.focus();
+  }, [restoreNote]);
 
   // The last quick action's Undo, from its answer (the page's read may not carry it yet).
   const [answeredUndo, setAnsweredUndo] = useState<CampaignView['undo']>(null);

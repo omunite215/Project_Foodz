@@ -645,6 +645,49 @@ test('Taylor’s builder stays saved when a job starts the campaign, and keeps w
   }
 });
 
+test('Taylor restores an earlier version of Lunar New Year feast from History (A110.3)', async ({
+  page,
+}, testInfo) => {
+  // Leaving with the restored words unsaved asks first (the browser's own prompt).
+  page.on(
+    'dialog',
+    (dialog) => void (dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss()),
+  );
+  await signInStaff(page, STAFF.editor, '/admin/campaigns?tab=drafts&q=Lunar');
+  await itemFor(page, testInfo, 'Lunar New Year feast')
+    .getByRole('link', { name: 'Lunar New Year feast', exact: true })
+    .click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Lunar New Year feast' })).toBeVisible();
+  const status = page
+    .locator('p')
+    .filter({ hasText: /^(Unsaved changes|All changes saved · v\d+|Saving…)/ });
+  const subtitle = page.getByLabel('Subtitle (optional)');
+  const before = await subtitle.inputValue();
+
+  // A save to restore from: the words she has now become the version before.
+  await subtitle.fill('Lion dances at noon, dumplings all day.');
+  await page.getByRole('button', { name: 'Save draft' }).click();
+  await expect(status).toHaveText(/^All changes saved · v\d+/);
+  const saved = Number(/v(\d+)/.exec((await status.textContent()) ?? '')?.[1]);
+  const earlier = saved - 1;
+
+  await page.getByRole('link', { name: 'History', exact: true }).click();
+  await expect(page).toHaveURL(/view=history/);
+  const entry = page.getByRole('listitem').filter({ hasText: new RegExp(`\\bv${earlier} · `) });
+  await entry.getByRole('button', { name: 'Restore this version' }).click();
+
+  // Back on the Campaign view, the earlier words are in the form as an unsaved change, and the
+  // note says so, with focus (design 4).
+  await expect(page).not.toHaveURL(/view=history/);
+  await expect(subtitle).toHaveValue(before);
+  await expect(status).toHaveText(/^Unsaved changes/);
+  const note = page.getByText(`Restored from v${earlier}. Check the preview, then save.`);
+  await expect(note).toBeVisible();
+  await expect(page.locator(':focus')).toContainText(
+    `Restored from v${earlier}. Check the preview, then save.`,
+  );
+});
+
 test('Taylor saves a new Home draft, then deletes it', async ({ page }) => {
   const title = `Spring picnic ${Date.now() % 100000}`;
   await signInStaff(page, STAFF.editor, '/admin/campaigns/new');

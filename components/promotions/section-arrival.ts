@@ -1,3 +1,5 @@
+import type { RestoreRequest } from './campaign-history';
+
 /*
  * Switching a page's sections (a campaign's Campaign and History, a coupon's Details, Uses and
  * History) mounts the page afresh: its key carries the view. The section link leaves a note for
@@ -17,4 +19,22 @@ export function arrivedAt(view: string): boolean {
   const hit = arriving === view;
   arriving = null;
   return hit;
+}
+
+/*
+ * A version restored from History (design 4, staff acceptance M2): the Campaign view mounts
+ * afresh with the server's values, so the restore waits here for that mount to take it.
+ */
+let restoring: { campaignId: string; request: RestoreRequest } | null = null;
+
+/** Called by History's "Restore this version" before it switches to the Campaign view. */
+export function leaveRestore(campaignId: string, request: RestoreRequest) {
+  restoring = { campaignId, request };
+}
+
+/** The restore waiting for this campaign's Campaign view, once; null when there is none. */
+export function takeRestore(campaignId: string): RestoreRequest | null {
+  const waiting = restoring;
+  restoring = null;
+  return waiting?.campaignId === campaignId ? waiting.request : null;
 }
