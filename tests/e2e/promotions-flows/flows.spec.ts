@@ -740,6 +740,37 @@ test('Daniel’s open builder names who saved Lunar New Year feast, when and wha
   }
 });
 
+test('Taylor’s preview counts down only once the campaign has an end (N2, N5)', async ({
+  page,
+}) => {
+  await signInStaff(page, STAFF.editor, '/admin/campaigns/new');
+  await page.getByText('Home carousel', { exact: true }).click();
+  await page.getByLabel('Title', { exact: true }).fill('Countdown check');
+  const preview = page.getByRole('complementary', { name: 'Preview' });
+  await expect(preview.getByText('Add a schedule to see the countdown.')).toBeVisible();
+  // (The preview's hidden copies, which measure the title, aren't what Taylor sees.)
+  await expect(preview.getByText(/^Ends in /).filter({ visible: true })).toHaveCount(0);
+  // With "No code", the subtitle's hint names no code; with one, it names that one (N5).
+  await expect(page.getByText(/the site adds/)).toHaveCount(0);
+  const code = page.getByLabel('Code', { exact: true });
+  const kbbq5 = await code.locator('option', { hasText: /^KBBQ5 / }).getAttribute('value');
+  await code.selectOption(kbbq5 ?? '');
+  await expect(
+    page.getByText(`If it doesn't name the code, the site adds "Code KBBQ5" after it.`),
+  ).toBeVisible();
+
+  await code.selectOption('');
+  await expect(page.getByText(/the site adds/)).toHaveCount(0);
+
+  // With an end, the banner counts down to it from the start (6 hours and 30 minutes).
+  await page.getByText('At a date and time', { exact: true }).click();
+  await page.getByLabel('Start date (Boston time)').fill('2027-11-13');
+  await page.getByLabel('Start time (Boston time)').fill('20:00');
+  await page.getByLabel('End date (Boston time)').fill('2027-11-14');
+  await page.getByLabel('End time (Boston time)').fill('02:30');
+  await expect(preview.getByText('Ends in 6 h')).toBeVisible();
+});
+
 test('Taylor picks which 1:30 am an end in the clock change means, once (A106.5)', async ({
   page,
 }) => {

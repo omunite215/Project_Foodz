@@ -137,6 +137,7 @@ export function CampaignBanner({
   headingLevel: Heading = 'h2',
   eagerPicture = true,
   layout,
+  countdown = true,
 }: {
   campaign: Campaign;
   headingLevel?: 'h2' | 'h3';
@@ -144,6 +145,8 @@ export function CampaignBanner({
   eagerPicture?: boolean;
   /** The builder's preview: one width whatever the screen. */
   layout?: 'phone' | 'desktop';
+  /** The builder's preview of a campaign with no end yet has nothing to count down to. */
+  countdown?: boolean;
 }) {
   const code = campaign.coupon?.code ?? null;
   const ctaHref = campaign.cta && isSitePath(campaign.cta.href) ? campaign.cta.href : null;
@@ -215,11 +218,12 @@ export function CampaignBanner({
       )}
     >
       <div>
-        <OfferCountdown endsAt={campaign.endsAt} variant="white" endedChip />
+        {countdown ? <OfferCountdown endsAt={campaign.endsAt} variant="white" endedChip /> : null}
         <Heading
           data-banner-title=""
           className={cn(
-            'mt-4 font-heading text-balance text-neutral-1 [overflow-wrap:anywhere]',
+            countdown && 'mt-4',
+            'font-heading text-balance text-neutral-1 [overflow-wrap:anywhere]',
             pick(layout, 'text-h4 md:text-h3', 'text-h4', 'text-h3'),
           )}
         >

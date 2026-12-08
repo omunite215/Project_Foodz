@@ -1032,11 +1032,15 @@ function Builder({
   const described = (field: string, ...more: (string | false | undefined)[]) =>
     [...more, fields[field] ? `${id}-${field}-error` : ''].filter(Boolean).join(' ') || undefined;
 
+  // The Home line names the chosen code; with "No code" there is nothing to add (N5).
+  const hintCode = coupons.find((item) => item.id === values.couponId)?.code;
   const subtitleHint =
     values.placement === 'ANNOUNCEMENT_BAR'
       ? 'Phones show only this line, with the code. Say what the offer gives.'
-      : values.placement === 'HOME_CAROUSEL'
-        ? `If it doesn't name the code, the site adds "Code ${coupons.find((item) => item.id === values.couponId)?.code ?? 'KBBQ5'}" after it.`
+      : values.placement === 'HOME_CAROUSEL' && values.couponId
+        ? hintCode
+          ? `If it doesn't name the code, the site adds "Code ${hintCode}" after it.`
+          : "If it doesn't name the code, the site adds the code after it."
         : null;
 
   const wordsSection = (
