@@ -255,3 +255,48 @@ export function normalisedWords(typed: string): string | null {
   const normal = typed.normalize('NFKC').replace(/\s+/g, '').toUpperCase();
   return typed.trim() && normal !== typed ? `Saved as ${normal}` : null;
 }
+
+/** Money as a description names it: "$5" for whole dollars, "$7.50" otherwise. */
+const moneyWords = (cents: number) =>
+  cents % 100 === 0 ? `$${cents / 100}` : `$${(cents / 100).toFixed(2)}`;
+
+/** "$5" or "$5.00" in the words, but not "$50" or "$5.50". */
+function namesMoney(words: string, cents: number): boolean {
+  const amount =
+    cents % 100 === 0 ? `${cents / 100}(?:\\.00)?` : (cents / 100).toFixed(2).replace('.', '\\.');
+  return new RegExp(`\\$${amount}(?!\\d|\\.\\d)`).test(words);
+}
+
+/** "20%" or "20 %" in the words, but not "120%". */
+const namesPercent = (words: string, percent: number) =>
+  new RegExp(`(?<![\\d.])${percent}\\s?%`).test(words);
+
+/**
+ * The review's warning when "What customers read" still names a value the change replaces: the
+ * amount off, the percent or the minimum (lead decision Q1). It warns; the save goes on.
+ */
+export function staleWordsWarning(
+  saved: CouponFormValues,
+  values: CouponFormValues,
+): string | null {
+  const words = values.description;
+  const old: string[] = [];
+  if (saved.kind === 'amount' && values.kind === 'amount') {
+    const before = centsOf(saved.amount);
+    if (before !== centsOf(values.amount) && before > 0 && namesMoney(words, before)) {
+      old.push(moneyWords(before));
+    }
+  }
+  if (saved.kind === 'percent' && values.kind === 'percent') {
+    const before = Number(saved.percent);
+    if (saved.percent !== values.percent && Number.isInteger(before) && before > 0) {
+      if (namesPercent(words, before)) old.push(`${before}%`);
+    }
+  }
+  const minimum = centsOf(saved.minimum);
+  if (minimum !== centsOf(values.minimum) && minimum > 0 && namesMoney(words, minimum)) {
+    old.push(moneyWords(minimum));
+  }
+  if (old.length === 0) return null;
+  return `What customers read still names ${[...new Set(old)].join(' and ')}: '${words.trim()}'. Keep editing to change it, or save as it is.`;
+}

@@ -46,6 +46,7 @@ import {
   guessable,
   normalisedWords,
   onlyDescriptionChanged,
+  staleWordsWarning,
   termsOf,
 } from '@/lib/admin/coupon-form';
 import { campaignHref, couponHref, COUPONS_PATH } from '@/lib/admin/promotions-url';
@@ -380,6 +381,8 @@ function Editor({
   const stepUp = useStepUp();
   const key = useRef(newKey());
   const dirty = JSON.stringify(values) !== JSON.stringify(saved);
+  // Words that still name the amount or minimum being changed are warned about (lead decision Q1).
+  const staleWords = review && !isNew ? staleWordsWarning(saved, values) : null;
 
   useEffect(() => {
     if (current) noteServerNow(current.serverNow);
@@ -1374,12 +1377,13 @@ function Editor({
                   ))}
                 </dl>
               </div>
-              {preview.effects.length > 0 ? (
+              {preview.effects.length > 0 || staleWords ? (
                 <div>
                   <h3 className="text-body-4 font-semibold text-neutral-1">What happens</h3>
                   <div className="mt-2">
-                    {/* The effects name the campaigns showing the code already (S3). */}
-                    <OutcomeBox lines={preview.effects} />
+                    {/* The effects name the campaigns showing the code already (S3); words that
+                        still name an old value are warned about, not refused (lead decision Q1). */}
+                    <OutcomeBox lines={[...preview.effects, ...(staleWords ? [staleWords] : [])]} />
                   </div>
                 </div>
               ) : null}

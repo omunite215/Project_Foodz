@@ -982,6 +982,34 @@ test('Daniel switches LASTONE off from its page once "What happens" has loaded',
   await expect(heading).toBeFocused();
 });
 
+test('Daniel raises KBBQ5 to $7 off and the review warns its words still say $5 (Q1)', async ({
+  page,
+}, testInfo) => {
+  const secret = skipWithoutAdmin();
+  await signInAdmin(page, secret, '/admin/coupons?q=KBBQ5');
+  await itemFor(page, testInfo, 'KBBQ5').getByRole('link', { name: 'KBBQ5' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'KBBQ5' })).toBeVisible();
+  await page.getByLabel('Amount off').fill('7');
+  await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+
+  const review = page.getByRole('dialog', { name: 'Save changes to KBBQ5?' });
+  await expect(review.getByText('What changes')).toBeVisible();
+  // An end nobody touched is neither listed nor changed (S2).
+  await expect(review.getByRole('term').filter({ hasText: /^Ends$/ })).toHaveCount(0);
+  // It warns and doesn't block: "Save changes" stays ready.
+  await expect(
+    review.getByText(
+      "What customers read still names $5: '$5 off Korean dishes over $25'. Keep editing to change it, or save as it is.",
+    ),
+  ).toBeVisible();
+  await expect(review.getByRole('button', { name: 'Save changes' })).not.toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+  await review.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(review).toHaveCount(0);
+});
+
 test('Daniel creates a coupon through the review, then deletes it', async ({ page }) => {
   const secret = skipWithoutAdmin();
   await signInAdmin(page, secret, '/admin/coupons/new');
