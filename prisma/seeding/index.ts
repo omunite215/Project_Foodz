@@ -22,7 +22,7 @@ import {
   type PartnerSeedKeys,
   resetPartnerFixtures,
 } from './partners';
-import { menuItems } from './menu';
+import { menuItems, seedDishesOnMenu } from './menu';
 import { escapeHtml } from './rich-text';
 
 /*
@@ -593,7 +593,25 @@ export async function seedCatalog(tx: Tx, options: { now: Date; updatedById?: st
     siteSettingsCreated = 1;
   }
 
-  const menu = await tx.menuItem.createMany({ data: menuItems, skipDuplicates: true });
+  const menu = await tx.menuItem.createMany({
+    data: seedDishesOnMenu(options.now),
+    skipDuplicates: true,
+  });
+  // F12.5 (§1.8): a seeded dish's photos are its images in order, the cover decorative and none
+  // credited, and its history starts with the seed. Dishes that already have them are left alone.
+  const seededSlugs = menuItems.map((item) => item.slug);
+  await tx.$executeRaw`
+    INSERT INTO menu_item_photos (menu_item_id, position, url, made_as, decorative, added_at)
+    SELECT m.id, i.n, i.url, 'SEEDED', i.n = 1, m.created_at
+    FROM menu_items m, unnest(m.images) WITH ORDINALITY AS i(url, n)
+    WHERE m.slug = ANY (${seededSlugs}) AND i.n <= 6
+      AND NOT EXISTS (SELECT 1 FROM menu_item_photos p WHERE p.menu_item_id = m.id)`;
+  await tx.$executeRaw`
+    INSERT INTO menu_item_events (menu_item_id, kind, version, actor_kind, actor_name, actor_role, at)
+    SELECT m.id, 'seeded', 1, 'seed', 'the seed', 'seed', m.created_at
+    FROM menu_items m
+    WHERE m.slug = ANY (${seededSlugs})
+      AND NOT EXISTS (SELECT 1 FROM menu_item_events e WHERE e.menu_item_id = m.id)`;
 
   let couponsCreated = 0;
   for (const coupon of coupons(options.now)) {

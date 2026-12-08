@@ -540,7 +540,7 @@ describe('store status', () => {
 });
 
 describe('catalog tables', () => {
-  it('have no row-level security, except coupons and campaigns (F12: drafts stay off visitors’ reads)', async () => {
+  it('have no row-level security, except coupons, campaigns and dishes (F12, F12.5: drafts stay off visitors’ reads)', async () => {
     const tables = await migrator.$queryRaw<{ name: string; rls: boolean }[]>`
       SELECT relname AS name, relrowsecurity AS rls
       FROM pg_class
@@ -551,7 +551,7 @@ describe('catalog tables', () => {
       { name: '_CampaignToMenuItem', rls: false },
       { name: 'campaigns', rls: true },
       { name: 'coupons', rls: true },
-      { name: 'menu_items', rls: false },
+      { name: 'menu_items', rls: true },
       { name: 'site_settings', rls: false },
     ]);
   });

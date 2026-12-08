@@ -116,9 +116,10 @@ describe('hearting dishes (S5.2, S5.8)', () => {
       data: {
         slug: `gone-${uuid()}`,
         title: 'Seasonal dish',
-        description: 'Only for a while.',
+        description: 'Only for a while, while the mangoes last.',
         priceCents: 1000,
         cuisine: 'THAI',
+        publishedAt: new Date(),
       },
       select: { id: true },
     });

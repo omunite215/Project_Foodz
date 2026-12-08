@@ -217,3 +217,27 @@ export const menuItems: SeedMenuItem[] = [
     : []),
   ...figmaDishes.map((content) => dish(content, 'KOREAN')),
 ];
+
+const SEED_CUISINES: readonly Cuisine[] = ['KOREAN', 'THAI', 'VIETNAMESE'];
+
+/**
+ * F12.5 (§1.8): the seed's dishes as they go in: on the menu from the seed's moment, placed by
+ * name within each tab in steps of 1024, as the migration placed dishes that already existed.
+ */
+export function seedDishesOnMenu(now: Date) {
+  const positions = new Map<string, number>();
+  for (const cuisine of SEED_CUISINES) {
+    menuItems
+      .filter((item) => item.cuisine === cuisine)
+      .toSorted((a, b) => a.title.localeCompare(b.title, 'en'))
+      .forEach((item, index) => positions.set(item.slug, (index + 1) * 1024));
+  }
+  return menuItems.map((item) =>
+    Object.assign({}, item, {
+      publishedAt: now,
+      onMenuSince: now,
+      editedAt: now,
+      position: positions.get(item.slug) ?? 0,
+    }),
+  );
+}
