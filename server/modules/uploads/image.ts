@@ -1,6 +1,7 @@
 import 'server-only';
 import { fileTypeFromBuffer } from 'file-type';
 import sharp from 'sharp';
+import { MENU_PHOTO_SHORT_SIDE_MIN, MENU_PHOTO_SHORT_SIDE_SOFT, shortSideOf } from './menu-photo';
 import { ACCEPTED_IMAGE_TYPES } from './policy';
 import type { UploadRejectCode } from './schema';
 
@@ -53,12 +54,7 @@ export async function checkAndReencode(input: Buffer, maxDimension: number): Pro
 
 // ------------------------------------------------------------------ menu photos (F12.5 §6.1)
 
-/** Under this on the short side a menu photo is refused as TOO_SMALL (H4.2). */
-export const MENU_PHOTO_SHORT_SIDE_MIN = 600;
-/** Under this it is kept, but "may look soft on large screens" (A130.2). */
-export const MENU_PHOTO_SHORT_SIDE_SOFT = 832;
-
-export const shortSideOf = (width: number, height: number) => Math.min(width, height);
+export { MENU_PHOTO_SHORT_SIDE_MIN, MENU_PHOTO_SHORT_SIDE_SOFT, shortSideOf };
 
 /** A corner counts as see-through when its mean alpha is under this (of 255). */
 const CORNER_ALPHA_MAX = 16;

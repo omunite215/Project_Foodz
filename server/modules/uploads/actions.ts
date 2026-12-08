@@ -3,10 +3,18 @@
 import { userAction } from '@/server/action';
 import { requirePermission } from '@/server/auth/session';
 import { forbidden } from '@/server/errors';
+import { cropMenuPhotoInput } from '@/server/modules/dishes/schema';
+import { REFUSALS } from '@/server/modules/dishes/text';
 import { enforceRateLimit } from '@/server/security/rate-limit';
 import { UPLOAD_POLICIES } from './policy';
 import { requestUploadInput, uploadIdInput } from './schema';
-import { confirmUpload, getUpload, requestUpload } from './service';
+import {
+  confirmUpload,
+  cropMenuPhoto,
+  getMenuPhotoStatus,
+  getUpload,
+  requestUpload,
+} from './service';
 
 /** Step 1: permission depends on what the file is for (menu photos need menu rights, ...). */
 export const requestUploadAction = userAction
@@ -35,3 +43,23 @@ export const uploadStatusAction = userAction
   .metadata({ name: 'uploads.status' })
   .inputSchema(uploadIdInput)
   .action(async ({ parsedInput, ctx }) => getUpload(ctx.actor, parsedInput));
+
+/**
+ * F12.5 §6.1: a menu photo polled from the dish form, with the private preview of a photo with a
+ * background. Owner only, like any upload.
+ */
+export const menuPhotoStatusAction = userAction
+  .metadata({ name: 'uploads.menu-photo-status', permission: { menu: ['update'] }, write: false })
+  .inputSchema(uploadIdInput)
+  .action(async ({ parsedInput, ctx }) => getMenuPhotoStatus(ctx.actor, parsedInput));
+
+/** F12.5 §6.2: "Crop to a circle". Answers the new upload to poll; a second press, the same one. */
+export const cropMenuPhotoAction = userAction
+  .metadata({
+    name: 'uploads.crop-menu-photo',
+    rateLimit: 'upload.request',
+    permission: { menu: ['update'] },
+    demoMessage: REFUSALS.readOnly,
+  })
+  .inputSchema(cropMenuPhotoInput)
+  .action(async ({ parsedInput, ctx }) => cropMenuPhoto(ctx.actor, parsedInput));
