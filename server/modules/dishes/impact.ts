@@ -8,6 +8,7 @@ import { forbidden, notFound } from '@/server/errors';
 import { CAMPAIGN_PLACEMENTS, CAMPAIGN_STATUSES } from '@/server/modules/campaigns/schema';
 import { STATUS_NAMES, PLACEMENT_WORDS } from '@/server/modules/campaigns/text';
 import { countOpenCarts } from '@/server/modules/cart/open-carts';
+import { inTurn } from '@/server/modules/promotions/in-turn';
 import { stepUpFreshUntilFor } from '@/server/modules/staff/service';
 import { menuClock, requireRead } from './directory';
 import * as repo from './repo';
@@ -482,10 +483,9 @@ export async function impactIn(
         )
       : [];
   const flavorCarts = new Map<string, number | null>(
-    await Promise.all(
-      flavors.map(
-        async (flavor) => [flavor, await countOpenCarts(dish.id, flavor, clock.now)] as const,
-      ),
+    await inTurn(
+      flavors,
+      async (flavor) => [flavor, await countOpenCarts(dish.id, flavor, clock.now)] as const,
     ),
   );
   return impactOf(change, {

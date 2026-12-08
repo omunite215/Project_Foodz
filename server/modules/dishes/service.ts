@@ -10,6 +10,7 @@ import { logger } from '@/server/logger';
 import { audit } from '@/server/modules/audit/service';
 import { setDishAvailability } from '@/server/modules/board/service';
 import { expireUnpaidOrder } from '@/server/modules/orders/payment-sync';
+import { inTurn } from '@/server/modules/promotions/in-turn';
 import { codePoints } from '@/server/modules/promotions/text-input';
 import { passStepUp, stepUpFreshUntilFor, stepUpRequired } from '@/server/modules/staff/service';
 import { publicUrl } from '@/server/storage/s3';
@@ -272,7 +273,7 @@ async function wordProblems(
   // The dishes that hold a name or address, and who made the one a race just created.
   const holderIds = [...new Set(entries.flatMap((entry) => str(entry.holderId) ?? []))];
   const holders = new Map(
-    (await Promise.all(holderIds.map((id) => repo.findDish(ctx, id)))).flatMap((dish) =>
+    (await inTurn(holderIds, (id) => repo.findDish(ctx, id))).flatMap((dish) =>
       dish ? [[dish.id, dish] as const] : [],
     ),
   );
@@ -364,7 +365,7 @@ async function auditSave(ctx: DbContext, out: repo.Outcome) {
     if (event.kind === 'put-on') data.first = event.first === true;
     entries.push({ action, targetType: 'menu_item', targetId: dishId, data });
   }
-  await Promise.all(entries.map((entry) => audit(ctx, entry)));
+  await inTurn(entries, (entry) => audit(ctx, entry));
 }
 
 function saveOutcomeError(out: repo.Outcome, title: string, mode: string): AppError | null {
@@ -908,7 +909,7 @@ export async function putDishOnMenu(
   };
 }
 
-/** CP2's "No, cancel them now": each order settled as the system, after the hide's commit. */
+/** CP2's "No, cancel them now": each order settled in turn as the system, after the hide's commit. */
 async function cancelUnpaid(
   dishId: string,
   orders: { id: string; number: string }[],
@@ -919,16 +920,14 @@ async function cancelUnpaid(
   const paidMeanwhile: string[] = [];
   const pending: { id: string; number: string }[] = [];
   // Each order settles in its own transaction with Stripe; one that fails is retried by the job.
-  const results = await Promise.all(
-    orders.map(async (order) => {
-      try {
-        return await expireUnpaidOrder(order.id, now, 'dish-off-menu', { dishIds: [dishId], by });
-      } catch (error) {
-        logger.warn({ err: error, orderId: order.id }, 'unpaid order not settled inline');
-        return 'failed' as const;
-      }
-    }),
-  );
+  const results = await inTurn(orders, async (order) => {
+    try {
+      return await expireUnpaidOrder(order.id, now, 'dish-off-menu', { dishIds: [dishId], by });
+    } catch (error) {
+      logger.warn({ err: error, orderId: order.id }, 'unpaid order not settled inline');
+      return 'failed' as const;
+    }
+  });
   for (const [index, order] of orders.entries()) {
     const result = results[index];
     if (result === 'expired') cancelled.push(order.number);
