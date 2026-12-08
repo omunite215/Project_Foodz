@@ -144,6 +144,5 @@ export const SITE_LINK_WORDS: Record<SiteLinkProblem, (href: string) => string> 
 /** "/menu/bulgogi-xl isn't a dish on the menu." */
 export const dishNotFoundWords = (href: string) => `${href} isn't a dish on the menu.`;
 
-/** The picture refusal (open question 4's words). */
-export const PICTURE_LINK_WORDS =
-  'Pictures must be uploaded here or come from an address we allow.';
+/** The picture refusal (design 3.6, IMAGE_LINK_INVALID). */
+export const PICTURE_LINK_WORDS = 'Pictures must be uploaded here or come from an https address.';
