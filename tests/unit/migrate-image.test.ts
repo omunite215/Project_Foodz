@@ -19,7 +19,7 @@ function migrateStageCopies(): string[] {
   for (const line of stage.split(/\r?\n/)) {
     const match = line.match(/^COPY\s+(.+)$/);
     if (!match) continue;
-    const args = match[1].split(/\s+/);
+    const args = (match[1] ?? '').split(/\s+/);
     const fromStage = args.some((arg) => arg.startsWith('--from='));
     const paths = args.filter((arg) => !arg.startsWith('--'));
     // From another stage: the destination is what lands here (node_modules, the generated client).
@@ -34,7 +34,9 @@ function migrateEntryPoints(): string[] {
   const dockerfile = readFileSync(path.join(root, 'Dockerfile'), 'utf8');
   const stage = dockerfile.split(/^FROM /m).find((part) => /^base AS migrate\b/.test(part))!;
   const command = stage.match(/^CMD (.+)$/m)?.[1] ?? '';
-  return [...command.matchAll(/\b((?:prisma|scripts)\/[\w./-]+\.(?:ts|mjs))\b/g)].map((m) => m[1]);
+  return [...command.matchAll(/\b((?:prisma|scripts)\/[\w./-]+\.(?:ts|mjs))\b/g)].flatMap((m) =>
+    m[1] ? [m[1]] : [],
+  );
 }
 
 const RUNTIME_IMPORT =
@@ -68,7 +70,7 @@ function reachableFiles(entries: string[]): string[] {
     const source = readFileSync(file, 'utf8');
     for (const match of source.matchAll(RUNTIME_IMPORT)) {
       const specifier = match[1] ?? match[2];
-      if (!specifier.startsWith('.')) continue;
+      if (!specifier?.startsWith('.')) continue;
       const resolved = resolveLocal(file, specifier);
       if (resolved) queue.push(resolved);
     }
