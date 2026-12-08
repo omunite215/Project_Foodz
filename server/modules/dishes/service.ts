@@ -5,7 +5,14 @@ import { can } from '@/server/auth/roles';
 import type { UserActor } from '@/server/auth/session';
 import { type DbContext, runAs } from '@/server/db/context';
 import { Cuisine } from '@/server/db/enums';
-import { AppError, type AppErrorCode, demoReadOnly, forbidden, notFound } from '@/server/errors';
+import {
+  AppError,
+  type AppErrorCode,
+  conflict,
+  demoReadOnly,
+  forbidden,
+  notFound,
+} from '@/server/errors';
 import { logger } from '@/server/logger';
 import { audit } from '@/server/modules/audit/service';
 import { setDishAvailability } from '@/server/modules/board/service';
@@ -133,6 +140,9 @@ const refusal = (
   extra: DishRefusalDetails = {},
   closeOnly = true,
 ) => new AppError(code, words, status, { details: { words, closeOnly, ...extra } });
+
+/** A key someone else sent, or one sent before for another dish (security S8). */
+const keyUsed = () => conflict(REFUSALS.keyUsed);
 
 function invalid(problems: DishProblem[]) {
   const fieldErrors: Record<string, string[]> = {};
@@ -399,6 +409,8 @@ function saveOutcomeError(out: repo.Outcome, title: string, mode: string): AppEr
       const limit = out.limit === 'all' ? 'all' : 'menu';
       return refusal('MENU_FULL', MENU_FULL_WORDS[limit], 409, { limit });
     }
+    case 'key-used':
+      return keyUsed();
     default:
       return null;
   }
@@ -705,10 +717,14 @@ export async function changeDishPrice(
   const viewer = viewerOf(actor);
   const clock = await menuClock(now);
 
-  const { dish, replay } = await runAs(actor, async (ctx) => ({
-    dish: await repo.findDish(ctx, input.dishId),
-    replay: (await repo.findEventByKey(ctx, input.idempotencyKey)) !== null,
-  }));
+  const { dish, replay } = await runAs(actor, async (ctx) => {
+    const keyed = await repo.findEventByKey(ctx, input.idempotencyKey);
+    return {
+      dish: await repo.findDish(ctx, input.dishId),
+      // Only this person's press on this dish answers again; any other use of the key is refused.
+      replay: keyed !== null && keyed.actorId === actor.userId && keyed.menuItemId === input.dishId,
+    };
+  });
   if (!dish) throw notFound('That dish');
   // A retried press answers what the first one did: the price it set already matches.
   let stepUp: 'entered' | 'window' | null = null;
@@ -771,6 +787,8 @@ export async function changeDishPrice(
       throw stepUpRequired('menu');
     case 'price-not-allowed':
       throw refusal('PRICE_NOT_ALLOWED', REFUSALS.priceNotAllowed, 403);
+    case 'key-used':
+      throw keyUsed();
     case 'not-allowed':
       throw forbidden();
     case 'demo':
@@ -841,6 +859,8 @@ function stateOutcomeError(
         why === 'characters' ? DISH_FIELD_ERRORS.characters : DISH_FIELD_ERRORS.hideReasonLong;
       return new AppError('INVALID_INPUT', words, 422, { fieldErrors: { reason: [words] } });
     }
+    case 'key-used':
+      return keyUsed();
     default:
       return null;
   }
@@ -1240,6 +1260,8 @@ export async function saveMenuOrder(
       throw new AppError('INVALID_INPUT', ORDER_MEMBERS_WORDS, 422, {
         fieldErrors: { orderedIds: [ORDER_MEMBERS_WORDS] },
       });
+    case 'key-used':
+      throw keyUsed();
     case 'not-allowed':
       throw forbidden();
     case 'demo':

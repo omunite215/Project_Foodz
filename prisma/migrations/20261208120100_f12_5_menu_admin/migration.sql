@@ -629,6 +629,7 @@ DECLARE
   goes_on boolean;
   problems jsonb := '[]';
   holder uuid;
+  keyed menu_item_events%ROWTYPE;
   ph jsonb;
   n integer;
   pid uuid;
@@ -666,11 +667,16 @@ BEGIN
     RAISE EXCEPTION 'app_save_dish needs a key, an id and a mode' USING ERRCODE = 'invalid_parameter_value';
   END IF;
 
-  -- One press at a time per key: a double press waits, then answers the first result.
+  -- One press at a time per key: a double press waits, then answers the first result. A key is
+  -- one person's, for one dish (a new one, or the dish named): any other use is refused.
   PERFORM pg_advisory_xact_lock(hashtextextended('dish-key:' || key::text, 0));
-  SELECT menu_item_id INTO holder FROM menu_item_events WHERE idempotency_key = key;
+  SELECT * INTO keyed FROM menu_item_events WHERE idempotency_key = key;
   IF FOUND THEN
-    RETURN jsonb_build_object('outcome', 'replayed') || coalesce(app_dish_brief(holder), '{}');
+    IF keyed.actor_id IS DISTINCT FROM app_user_id()
+      OR (creating AND keyed.kind <> 'created') OR (NOT creating AND keyed.menu_item_id <> this_id) THEN
+      RETURN jsonb_build_object('outcome', 'key-used');
+    END IF;
+    RETURN jsonb_build_object('outcome', 'replayed') || coalesce(app_dish_brief(keyed.menu_item_id), '{}');
   END IF;
 
   IF NOT creating THEN
@@ -1068,9 +1074,14 @@ BEGIN
     RAISE EXCEPTION 'app_duplicate_dish needs a key and an id' USING ERRCODE = 'invalid_parameter_value';
   END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('dish-key:' || key::text, 0));
-  SELECT menu_item_id INTO holder FROM menu_item_events WHERE idempotency_key = key;
+  SELECT menu_item_id INTO holder FROM menu_item_events
+  WHERE idempotency_key = key AND actor_id = app_user_id() AND kind = 'duplicated'
+    AND changes ->> 'fromId' = app_duplicate_dish.source::text;
   IF FOUND THEN
     RETURN jsonb_build_object('outcome', 'replayed', 'created', true) || coalesce(app_dish_brief(holder), '{}');
+  END IF;
+  IF EXISTS (SELECT 1 FROM menu_item_events WHERE idempotency_key = key) THEN
+    RETURN jsonb_build_object('outcome', 'key-used');
   END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('menu:names', 0));
   PERFORM pg_advisory_xact_lock(hashtextextended('menu:size', 0));
@@ -1146,6 +1157,9 @@ BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended('dish-key:' || key::text, 0));
   SELECT * INTO e FROM menu_item_events WHERE idempotency_key = key;
   IF FOUND THEN
+    IF e.actor_id IS DISTINCT FROM app_user_id() OR e.menu_item_id <> target OR e.kind <> 'price-changed' THEN
+      RETURN jsonb_build_object('outcome', 'key-used');
+    END IF;
     RETURN coalesce(app_dish_brief(e.menu_item_id) - 'priceCents', '{}') || jsonb_build_object('outcome', 'replayed',
       'dishId', e.menu_item_id, 'eventId', e.id, 'priceCents', (e.changes ->> 'to')::integer,
       'fromPriceCents', (e.changes ->> 'from')::integer, 'undoUntil', app_iso(e.undo_until));
@@ -1221,6 +1235,10 @@ BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended('dish-key:' || key::text, 0));
   SELECT * INTO e FROM menu_item_events WHERE idempotency_key = key;
   IF FOUND THEN
+    IF e.actor_id IS DISTINCT FROM app_user_id() OR e.menu_item_id <> target
+      OR e.kind <> (CASE action WHEN 'hide' THEN 'hidden' ELSE action END) THEN
+      RETURN jsonb_build_object('outcome', 'key-used');
+    END IF;
     RETURN coalesce(app_dish_brief(e.menu_item_id), '{}') || jsonb_build_object('outcome', 'replayed',
       'eventId', e.id, 'kind', e.kind, 'undoUntil', app_iso(e.undo_until), 'changes', e.changes);
   END IF;
@@ -1419,6 +1437,9 @@ BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended('dish-key:' || key::text, 0));
   SELECT * INTO e FROM menu_item_events WHERE idempotency_key = key;
   IF FOUND THEN
+    IF e.actor_id IS DISTINCT FROM app_user_id() OR e.kind <> 'moved' OR e.changes ->> 'cuisine' IS DISTINCT FROM c::text THEN
+      RETURN jsonb_build_object('outcome', 'key-used');
+    END IF;
     SELECT * INTO mo FROM menu_orders WHERE cuisine = c;
     RETURN jsonb_build_object('outcome', 'replayed', 'cuisine', c, 'orderVersion', mo.version, 'eventId', e.id,
       'undoUntil', app_iso(e.undo_until));

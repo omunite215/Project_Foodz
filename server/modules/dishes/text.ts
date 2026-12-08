@@ -516,6 +516,7 @@ export const REFUSALS = {
   kitchenAnswer: 'Choose whether the kitchen can still make these orders.',
   undoOver: 'The time to undo is over.',
   undoNotYours: 'Only the person who made this change can undo it.',
+  keyUsed: 'That request was already used for another change. Reload the page and try again.',
   stepUpHint: 'We ask for a code before price cuts, at most every 10 minutes.',
   readOnly: 'Read-only in the demo',
   notFound: 'That dish no longer exists.',

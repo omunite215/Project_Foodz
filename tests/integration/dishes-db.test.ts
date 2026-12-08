@@ -1088,6 +1088,63 @@ describe('staff reads', () => {
   });
 });
 
+describe('a key belongs to one person and one dish (§4)', () => {
+  it("answers someone else's key, or a key sent again for another dish, as used", async () => {
+    const other = await person('admin');
+    const p = content();
+    const first = await save(taylor, p);
+    made.push(String(first.dishId));
+    expect((await save(daniel, { ...p, newId: uuid() })).outcome).toBe('key-used');
+    expect((await save(taylor, { ...p, newId: uuid() })).outcome).toBe('replayed');
+
+    const [a, b] = [await created(taylor), await created(taylor)];
+    const [aId, bId] = [String(a.dishId), String(b.dishId)];
+    const onKey = uuid();
+    expect((await state(taylor, aId, 'put-on', {}, onKey)).outcome).toBe('done');
+    expect((await state(daniel, aId, 'put-on', {}, onKey)).outcome).toBe('key-used');
+    expect((await state(taylor, bId, 'put-on', {}, onKey)).outcome).toBe('key-used');
+    expect((await state(taylor, aId, 'put-on', {}, onKey)).outcome).toBe('replayed');
+
+    const priceKey = uuid();
+    expect((await price(daniel, aId, 1299, 1399, null, priceKey)).outcome).toBe('done');
+    expect((await price(other, aId, 1399, 1499, null, priceKey)).outcome).toBe('key-used');
+    expect((await price(daniel, bId, 1299, 1399, null, priceKey)).outcome).toBe('key-used');
+    expect((await price(daniel, aId, 1299, 1399, null, priceKey)).outcome).toBe('replayed');
+
+    const copyKey = uuid();
+    const copy = await duplicate(taylor, aId, [`Copy ${TAG} key`], [`copy-${TAG}-key`], copyKey);
+    expect(copy.outcome).toBe('done');
+    made.push(String(copy.dishId));
+    const again = [`Copy ${TAG} key 2`];
+    const againSlugs = [`copy-${TAG}-key-2`];
+    expect((await duplicate(daniel, aId, again, againSlugs, copyKey)).outcome).toBe('key-used');
+    expect((await duplicate(taylor, bId, again, againSlugs, copyKey)).outcome).toBe('key-used');
+    expect((await duplicate(taylor, aId, again, againSlugs, copyKey)).outcome).toBe('replayed');
+
+    await created(taylor, { mode: 'put-on', cuisine: 'THAI' });
+    const ids = (
+      await migrator.menuItem.findMany({
+        where: { cuisine: 'THAI', onMenu: true },
+        orderBy: [{ position: 'asc' }, { title: 'asc' }],
+        select: { id: true },
+      })
+    ).map((row) => row.id);
+    const version = await tabVersion('THAI');
+    const orderKey = uuid();
+    const moved = await order(taylor, 'THAI', ids.toReversed(), version, orderKey);
+    expect(moved.outcome).toBe('done');
+    try {
+      expect((await order(daniel, 'THAI', ids, version + 1, orderKey)).outcome).toBe('key-used');
+      expect((await order(taylor, 'KOREAN', [], 1, orderKey)).outcome).toBe('key-used');
+      expect((await order(taylor, 'THAI', ids.toReversed(), version, orderKey)).outcome).toBe(
+        'replayed',
+      );
+    } finally {
+      expect((await undo(taylor, String(moved.eventId))).outcome).toBe('done');
+    }
+  });
+});
+
 describe('app_photo_url_ok (§1.3)', () => {
   it('takes a site path, https, or plain http on a loopback address only', async () => {
     const urls = [
