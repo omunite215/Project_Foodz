@@ -23,7 +23,7 @@ type Story = StoryObj<typeof meta>;
 
 /**
  * The seeded "Korean BBQ weekend": the code is real, selectable text; "Order now" opens the
- * Korean tab; Bulgogi and Samgyeopsal show the placeholder plate.
+ * Korean tab; each dish shows its photo on its plate.
  */
 export const KoreanBbqWeekend: Story = {
   play: async ({ canvasElement }) => {

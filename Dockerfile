@@ -41,8 +41,10 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY --from=deps /app/server/db/generated ./server/db/generated
 COPY package.json prisma.config.ts ./
 COPY prisma ./prisma
-# The seed builds the menu from the original constants.
+# The seed builds the menu from the original constants, with each dish's photo from the credit
+# list (tests/unit/migrate-image.test.ts checks the seed reaches nothing this stage leaves out).
 COPY constants ./constants
+COPY lib/dish-photos.ts ./lib/
 COPY scripts/storage-setup.mjs ./scripts/
 # Amazon RDS CA bundle: database URLs on AWS use sslmode=verify-full against it.
 COPY docker/rds/global-bundle.pem /etc/ssl/rds/global-bundle.pem

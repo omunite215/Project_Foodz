@@ -5,6 +5,7 @@ import { DishChip } from '@/components/dish/dish-chip';
 import { DishDetailSkeleton } from '@/components/dish/dish-detail-skeleton';
 import { DishGallery } from '@/components/dish/dish-gallery';
 import { DishOrderPanel } from '@/components/dish/dish-order-panel';
+import { DishPhotoCredits } from '@/components/dish/photo-credit';
 import { GoBackLink } from '@/components/dish/go-back-link';
 import { OfferBadge } from '@/components/dish/offer-badge';
 import { OfferCountdown } from '@/components/dish/offer-countdown';
@@ -58,7 +59,10 @@ export default async function DishPage({ params }: Props) {
           {status ? <StoreStatus status={status} hideWhenOpen className="mb-6" /> : null}
 
           <div className="md:grid md:grid-cols-[428fr_452fr] md:items-start md:gap-x-12 xl:grid-cols-[550fr_660fr] xl:gap-x-[86px]">
-            <DishGallery images={dish.images} soldOut={!dish.isAvailable} />
+            <div>
+              <DishGallery images={dish.images} soldOut={!dish.isAvailable} />
+              <DishPhotoCredits images={dish.images} className="mt-2" />
+            </div>
 
             <div className="pt-3 md:pt-0">
               <div className="flex flex-wrap gap-2">

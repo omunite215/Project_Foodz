@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { ContactList, OpeningHours } from '@/components/store/store-contact';
 import type { StoreStatus } from '@/server/modules/menu/schema';
 import { FooterLinks } from './footer-links';
@@ -31,9 +32,16 @@ export function SiteFooter({ status }: { status: StoreStatus | null }) {
             </div>
           ) : null}
         </div>
-        <p className="mt-10 border-t border-neutral-6 pt-6 text-body-5 text-muted-foreground">
-          © {status?.at.slice(0, 4) ?? FALLBACK_YEAR} Foodz
-        </p>
+        <div className="mt-10 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-neutral-6 pt-6 text-body-5 text-muted-foreground">
+          <p>© {status?.at.slice(0, 4) ?? FALLBACK_YEAR} Foodz</p>
+          {/* Fixed here rather than in the editable footer links: the photo licences need it. */}
+          <Link
+            href="/credits"
+            className="inline-flex min-h-11 items-center underline-offset-2 hover:text-neutral-2 hover:underline"
+          >
+            Photo credits
+          </Link>
+        </div>
       </PageContainer>
     </footer>
   );

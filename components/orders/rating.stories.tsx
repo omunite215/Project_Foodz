@@ -32,7 +32,7 @@ function view(overrides: Partial<OrderRatingView> = {}): OrderRatingView {
         menuItemId: GIMBAP,
         title: 'Gimbap',
         quantity: 2,
-        imageUrl: '/Menu/Korean/gimbap.svg',
+        imageUrl: '/dishes/gimbap.webp',
         stars: null,
         tags: [],
         comment: null,

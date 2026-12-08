@@ -67,7 +67,7 @@ export const Compact: Story = {
 
 /** Dishes without a photo get the placeholder plate at the same size. */
 export const NoPhoto: Story = {
-  args: { dish: bulgogi },
+  args: { dish: { ...bulgogi, image: null } },
 };
 
 /** Listed last, labelled in words, no order button; still opens the dish page. */
