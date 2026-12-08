@@ -57,8 +57,9 @@ export const statements = {
     'cancel',
     'refund',
   ],
-  // `update-availability` is "86 it" from the board: sold out or back on, nothing else.
-  menu: ['create', 'update', 'delete', 'update-availability'],
+  // `update-availability` is "86 it" from the board: sold out or back on, nothing else. F12.5:
+  // `read` is the menu admin; `update-price` changes the price of a dish that has been on the menu.
+  menu: ['read', 'create', 'update', 'update-price', 'delete', 'update-availability'],
   // F12: `read-uses` is the uses list and figures; `pick` is the campaign builder's code picker.
   coupon: ['read', 'read-uses', 'pick', 'create', 'update', 'delete'],
   campaign: ['read', 'create', 'update', 'delete'],
@@ -147,7 +148,7 @@ const support = ac.newRole({
 
 const contentEditor = ac.newRole({
   ...selfService,
-  menu: ['create', 'update'],
+  menu: ['read', 'create', 'update'],
   campaign: ['read', 'create', 'update', 'delete'],
   // F12 (A118.1): public codes that are on or scheduled, for the builder; nothing else of coupons.
   coupon: ['pick'],
@@ -177,7 +178,7 @@ const admin = ac.newRole({
   session: ['list', 'revoke', 'delete'],
   // No `refuse`: ADMIN cancels New orders as a staff cancellation (design D14).
   order: ['read-any', 'update-status', 'move-back', 'hand-over', 'cancel', 'refund'],
-  menu: ['create', 'update', 'delete', 'update-availability'],
+  menu: ['read', 'create', 'update', 'update-price', 'delete', 'update-availability'],
   coupon: ['read', 'read-uses', 'pick', 'create', 'update', 'delete'],
   campaign: ['read', 'create', 'update', 'delete'],
   blog: ['create', 'update', 'publish', 'delete'],

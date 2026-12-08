@@ -15,6 +15,9 @@ const MATRIX: [Permission, Role[]][] = [
   [{ menu: ['update'] }, ['content_editor', 'admin']],
   [{ menu: ['create'] }, ['content_editor', 'admin']],
   [{ menu: ['delete'] }, ['admin']],
+  // F12.5 (§11).
+  [{ menu: ['read'] }, ['content_editor', 'admin']],
+  [{ menu: ['update-price'] }, ['admin']],
   [{ coupon: ['create'] }, ['admin']],
   [{ campaign: ['create'] }, ['content_editor', 'admin']],
   // F12 (§15, B3).
