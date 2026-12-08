@@ -524,6 +524,10 @@ export async function saveDish(
   if (!replayed && out.unchanged !== true) {
     const putOn = input.mode === 'put-on';
     const created = out.created === true;
+    const cuisine = cuisineOf(out.cuisine);
+    if (putOn && cuisine && typeof content.priceCents === 'number') {
+      await noteLowPrice(actor, { id: dishId, cuisine, priceCents: content.priceCents });
+    }
     await effects({
       expire: out.onMenu === true || out.was === 'on',
       changes: [
@@ -911,6 +915,35 @@ async function stateWrite(
   });
 }
 
+/**
+ * Security S9: a dish going on the menu at half its category's median price or less logs an
+ * alert, as a deep price cut does. It blocks nothing.
+ */
+async function noteLowPrice(
+  actor: UserActor,
+  dish: { id: string; cuisine: Cuisine; priceCents: number | null },
+) {
+  if (dish.priceCents === null) return;
+  const cents = dish.priceCents;
+  try {
+    const median = await runAs(actor, (ctx) => repo.medianMenuPrice(ctx, dish.cuisine, dish.id));
+    if (median !== null && cents * 2 <= median) {
+      logger.warn(
+        {
+          alert: 'menu-low-price-put-on',
+          userId: actor.userId,
+          dishId: dish.id,
+          priceCents: cents,
+          medianCents: Math.round(median),
+        },
+        "a dish went on the menu at half its category's median price or less",
+      );
+    }
+  } catch (error) {
+    logger.warn({ err: error, dishId: dish.id }, 'low price alert not checked');
+  }
+}
+
 export async function putDishOnMenu(
   actor: UserActor,
   rawInput: unknown,
@@ -925,6 +958,7 @@ export async function putDishOnMenu(
   if (error) throw error;
   const replayed = out.outcome === 'replayed';
   if (!replayed) {
+    await noteLowPrice(actor, { id: dish.id, cuisine: dish.cuisine, priceCents: dish.priceCents });
     await effects({
       expire: true,
       changes: [

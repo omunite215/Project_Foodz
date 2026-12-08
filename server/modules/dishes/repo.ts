@@ -114,6 +114,18 @@ export async function dishCounts(ctx: DbContext, ids: readonly string[]) {
   return new Map(rows.map((row) => [row.id, { ordered: row.ordered, favorites: row.favorites }]));
 }
 
+/** The middle price of the dishes on the menu in a category, the given one left out. */
+export async function medianMenuPrice(
+  ctx: DbContext,
+  cuisine: Cuisine,
+  exceptId: string,
+): Promise<number | null> {
+  const rows = await db(ctx).$queryRaw<{ median: number | null }[]>`
+    SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY price_cents)::float8 AS median
+    FROM menu_items WHERE on_menu AND cuisine = ${cuisine}::"Cuisine" AND id <> ${exceptId}::uuid`;
+  return rows[0]?.median ?? null;
+}
+
 /** The database's clock now. */
 export async function dbNow(ctx: DbContext): Promise<Date> {
   const rows = await db(ctx).$queryRaw<{ at: string }[]>`SELECT ${DB_NOW} AS at`;

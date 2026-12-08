@@ -51,6 +51,7 @@ vi.mock('@/server/security/turnstile', async (importOriginal) => ({
 
 const actions = await import('@/server/modules/dishes/actions');
 const service = await import('@/server/modules/dishes/service');
+const { logger } = await import('@/server/logger');
 
 const TAG = uuid().slice(-6);
 
@@ -1400,6 +1401,45 @@ describe('menu limits (§12)', () => {
     for (const answer of answers) {
       expect(answer).toMatchObject({ code: 'RATE_LIMITED', retryAfterSeconds: expect.any(Number) });
       expect(answer?.retryAfterSeconds).toBeGreaterThan(0);
+    }
+  });
+});
+
+// ------------------------------------------------------------------ low prices (§12)
+
+describe('a low price going on the menu (§12)', () => {
+  it("logs an alert when a dish goes on at half its category's median price or less", async () => {
+    const warn = vi.spyOn(logger, 'warn');
+    const lowPriceAlerts = () =>
+      warn.mock.calls.flatMap(([fields]) =>
+        fields &&
+        typeof fields === 'object' &&
+        'alert' in fields &&
+        fields.alert === 'menu-low-price-put-on'
+          ? [fields as Record<string, unknown>]
+          : [],
+      );
+    try {
+      const cheap = await dish('put-on', { priceCents: 50 });
+      expect(lowPriceAlerts()).toEqual([
+        expect.objectContaining({
+          dishId: cheap.dishId,
+          userId: taylor.userId,
+          priceCents: 50,
+          medianCents: expect.any(Number),
+        }),
+      ]);
+      warn.mockClear();
+      const draft = await dish('draft', { priceCents: 60 });
+      switchBrowser(taylor.browser);
+      const on = await actions.putDishOnMenuAction({ dishId: draft.dishId, ...key() });
+      expect(on?.serverError).toBeUndefined();
+      expect(lowPriceAlerts()).toEqual([expect.objectContaining({ dishId: draft.dishId })]);
+      warn.mockClear();
+      await dish('put-on');
+      expect(lowPriceAlerts()).toEqual([]);
+    } finally {
+      warn.mockRestore();
     }
   });
 });
