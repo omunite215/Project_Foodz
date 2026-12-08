@@ -497,7 +497,7 @@ export function CampaignsList({
   // A tab change offline waits (paused) rather than fetching: it's still the old tab's rows.
   const offlineWait = list.isPlaceholderData && list.isPaused;
   const pending = list.isPlaceholderData && (list.isFetching || list.isPaused);
-  const stable = useStableRows(raw, list.isPlaceholderData);
+  const stable = useStableRows(raw, list.isPlaceholderData, undefined, { addNew: true });
   const [page, patchRow] = usePatchedRows<CampaignRow, CampaignsPage>(raw, stable);
   const pageChanging = pending && raw.page !== query.page;
   const skeleton = useSkeletonFlag(pageChanging);

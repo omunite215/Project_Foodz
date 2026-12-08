@@ -13,6 +13,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { heldRows } from '@/lib/admin/held-rows';
 import { useMotion } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 import { CountChip } from './list-parts';
@@ -445,12 +446,14 @@ interface PageWithRows<Q, R extends { id: string }> {
 
 /**
  * Same-query refreshes keep the rows where they were (a row that stops matching stays until the
- * next search, sort, filter or page); a new query replaces them.
+ * next search, sort, filter or page); a new query replaces them. With `addNew`, a row new to the
+ * query comes in where the server places it (F12 N1).
  */
 export function useStableRows<Q, R extends { id: string }, P extends PageWithRows<Q, R>>(
   page: P,
   placeholder: boolean,
   rowId: (row: R) => string = (row) => row.id,
+  { addNew = false }: { addNew?: boolean } = {},
 ): P {
   const key = JSON.stringify(page.query);
   const [held, setHeld] = useState<{ key: string; source: P; page: P }>({
@@ -462,11 +465,10 @@ export function useStableRows<Q, R extends { id: string }, P extends PageWithRow
     if (held.key !== key) {
       setHeld({ key, source: page, page });
     } else {
-      const fresh = new Map(page.rows.map((row) => [rowId(row), row]));
       setHeld({
         key,
         source: page,
-        page: { ...page, rows: held.page.rows.map((row) => fresh.get(rowId(row)) ?? row) },
+        page: { ...page, rows: heldRows(held.page.rows, page.rows, rowId, { addNew }) },
       });
     }
   }
