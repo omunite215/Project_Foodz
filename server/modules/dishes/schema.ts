@@ -523,6 +523,8 @@ export const dishesQueryInput = z
   })
   .strict();
 export type DishesQuery = z.infer<typeof dishesQueryInput>;
+/** The list read by GET: what was searched for goes through POST, never into an address. */
+export const dishesListInput = dishesQueryInput.omit({ q: true });
 export type DishesQueryInput = z.input<typeof dishesQueryInput>;
 
 export interface DishRow {
