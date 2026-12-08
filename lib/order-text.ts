@@ -4,7 +4,7 @@ import type {
   OrderView,
   TimelineKind,
 } from '@/server/modules/orders/schema';
-import { clockAt, declineMessage } from '@/server/modules/orders/text';
+import { clockAt, declineMessage, lateRefundWhySentence } from '@/server/modules/orders/text';
 import type { Route } from 'next';
 import { formatPrice } from './format';
 import { isSitePath } from './navigation';
@@ -292,7 +292,11 @@ export function moneyNotices(view: OrderView, state: OrderState): MoneyNotice[] 
     notices.push({
       key: 'late',
       variant: 'info',
-      text: `Your payment arrived after this order had expired, so we refunded ${total} to ${cardWords(view)}. Refunds take 5 to 10 business days to appear.`,
+      text: [
+        `Your payment arrived after this order had expired, so we refunded ${total} to ${cardWords(view)}. Refunds take 5 to 10 business days to appear.`,
+        // F12.5 (§9.3): and why it couldn't be placed late.
+        ...(view.flags.lateRefundWhy ? [lateRefundWhySentence(view.flags.lateRefundWhy)] : []),
+      ].join(' '),
     });
   } else if (
     state === 'cancelled' &&

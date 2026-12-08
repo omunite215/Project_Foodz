@@ -1,6 +1,6 @@
 import { formatClock, formatPrice, WEEKDAY_NAMES } from '@/lib/format';
 import type { StoreMoment } from '@/server/modules/menu/schema';
-import type { Decline } from './schema';
+import type { Decline, LateRefundWhy } from './schema';
 
 /*
  * The F4 sentences the server sends and the screens show (story copy table, design 2.18 and
@@ -208,6 +208,26 @@ export function customerCancelSentence(
     case 'other':
     default:
       return `We had to cancel your order. Call us on ${phone} if you have questions.`;
+  }
+}
+
+/** F12.5 (§9.4): "We're sorry: Bulgogi is no longer on our menu, so we cancelled this order." */
+export function offMenuCancelSentence(dishes: readonly string[]): string {
+  const named = dishes.length > 0 ? joinWords(dishes) : 'A dish you ordered';
+  return `We're sorry: ${named} ${dishes.length > 1 ? 'are' : 'is'} no longer on our menu, so we cancelled this order.`;
+}
+
+/** F12.5 (§9.3): "We couldn't place it late because Bulgogi is no longer on our menu." */
+export function lateRefundWhySentence(why: LateRefundWhy): string {
+  const dish = why.dishTitle || 'a dish you ordered';
+  switch (why.kind) {
+    case 'dishOffMenu':
+      return `We couldn't place it late because ${dish} is no longer on our menu.`;
+    case 'soldOut':
+      return `We couldn't place it late because ${dish} is sold out.`;
+    case 'closed':
+    default:
+      return "We couldn't place it late because we had closed.";
   }
 }
 

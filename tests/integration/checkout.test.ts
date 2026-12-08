@@ -666,6 +666,53 @@ describe('the price I confirm is the price I pay (S8, F3 security S8)', () => {
     }
   });
 
+  it('takes a hidden dish out at the press, and creates nothing (F12.5 §9.2)', async () => {
+    const maya = await customer(migrator);
+    await migrator.menuItem.update({ where: { slug: 'pad-thai' }, data: { hiddenAt: new Date() } });
+    try {
+      const result = await placeOrderAction(press(maya, dish));
+      expect(result?.serverError).toMatchObject({
+        code: 'SOLD_OUT',
+        message: '1 dish in your cart is no longer on our menu, so we took it out.',
+        details: { soldOut: [], removed: [{ menuItemId: dish['pad-thai'] }] },
+      });
+      expect(await ordersOf(maya.userId)).toEqual([]);
+    } finally {
+      await migrator.menuItem.update({ where: { slug: 'pad-thai' }, data: { hiddenAt: null } });
+    }
+  });
+
+  it('waits for a hide in progress, then stops instead of ordering the hidden dish (F12.5 §9.2)', async () => {
+    const maya = await customer(migrator);
+    const waiting = () =>
+      migrator.$queryRaw<
+        { n: number }[]
+      >`SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted`;
+    let pressed: ReturnType<typeof placeOrderAction> | undefined;
+    // The hide holds the dish's row; the press quotes it on the menu, then waits at its lock.
+    await migrator.$transaction(
+      async (tx) => {
+        await tx.menuItem.update({ where: { slug: 'pad-thai' }, data: { hiddenAt: new Date() } });
+        pressed = placeOrderAction(press(maya, dish));
+        await vi.waitFor(async () => expect((await waiting())[0]?.n).toBeGreaterThan(0), {
+          timeout: 10_000,
+          interval: 50,
+        });
+      },
+      { timeout: 20_000 },
+    );
+    try {
+      const result = await pressed;
+      expect(result?.serverError).toMatchObject({
+        code: 'SOLD_OUT',
+        details: { removed: [{ menuItemId: dish['pad-thai'] }] },
+      });
+      expect(await ordersOf(maya.userId)).toEqual([]);
+    } finally {
+      await migrator.menuItem.update({ where: { slug: 'pad-thai' }, data: { hiddenAt: null } });
+    }
+  });
+
   it('refuses when the store closed while she was checking out (S3.5)', async () => {
     const maya = await customer(migrator);
     await closeAllWeek(migrator);

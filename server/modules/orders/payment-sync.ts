@@ -17,10 +17,10 @@ import { type OrderEffect, runEffects } from './effects';
 import type { OrderEmailKind } from './emails';
 import {
   addEvent,
-  allDishesAvailable,
   caseRefundCents,
   attemptKeyTaken,
   countCustomerUses,
+  dishesStillOrderable,
   findCustomer,
   findDueUnpaid,
   findEvents,
@@ -38,6 +38,7 @@ import {
   setRedemptionStatus,
   updateOrder,
 } from './repo';
+import type { LateRefundWhy } from './schema';
 import { codeStillFits, decideExpiry, decideLatePayment, decidePayment } from './state';
 
 /*
@@ -236,8 +237,9 @@ async function decideAndApply(
         !(await attemptKeyTaken(ctx, order.userId, order.attemptKey, order.id));
       const account = await findCustomer(ctx, order.userId);
       const code = await lateCodeFacts(ctx, order);
+      const dishes = await dishesStillOrderable(ctx, order.id);
       const verdict = decideLatePayment({
-        dishesAvailable: await allDishesAvailable(ctx, order.id),
+        dishesAvailable: dishes.ok,
         storeOpen: facts.storeOpen,
         attemptKeyFree: keyFree,
         accountActive: Boolean(account && !account.deletedAt && !account.banned),
@@ -271,10 +273,12 @@ async function decideAndApply(
         autoRefundReason: 'late-payment',
         ...cardChange(intent),
       });
+      // F12.5 (§9.3): why it couldn't be placed, for the page and the refund email.
+      const why: LateRefundWhy | null = dishes.why ?? (facts.storeOpen ? null : { kind: 'closed' });
       await addEvent(ctx, {
         orderId: order.id,
         type: 'late-payment',
-        data: { ...actor, amountCents: intent.amountReceivedCents, refund: true },
+        data: { ...actor, amountCents: intent.amountReceivedCents, refund: true, why },
       });
       logger.warn({ orderId: order.id }, 'late payment: refunding in full');
       return { outcome: 'applied', effects: [{ kind: 'refund', orderId: order.id }] };
@@ -579,11 +583,21 @@ export async function processAutoRefund(
 
 // ------------------------------------------------------------------ expiry (B8) and the direct check (B7)
 
-/** Cancels an unpaid card order once its time is up, unless Stripe already has the money. */
+/**
+ * Cancels an unpaid card order once its time is up, unless Stripe already has the money. Any
+ * reason but `payment-expired` cancels at once. F12.5 (§9.4): `dish-off-menu` is a hide's
+ * cancellation; `extra` names the hidden dishes and who hid them (kept on the `expired` event),
+ * and the customer is emailed which dishes left the menu.
+ */
 export async function expireUnpaidOrder(
   orderId: string,
   now = new Date(),
-  reason: 'payment-expired' | 'account-deleted' | 'account-banned' = 'payment-expired',
+  reason:
+    | 'payment-expired'
+    | 'account-deleted'
+    | 'account-banned'
+    | 'dish-off-menu' = 'payment-expired',
+  extra?: { dishIds: string[]; by: string | null },
 ): Promise<'none' | 'notYet' | 'expired' | 'paid' | 'wait'> {
   const order = await runAsSystem('expiry', (ctx) => findOrderForPayment(ctx, orderId));
   if (!order || order.status !== 'PENDING_PAYMENT') return 'none';
@@ -618,12 +632,20 @@ export async function expireUnpaidOrder(
       type: 'expired',
       fromStatus: 'PENDING_PAYMENT',
       toStatus: 'CANCELLED',
-      data: { actor: reason === 'payment-expired' ? 'expiry-job' : 'system', reason },
+      data: {
+        actor: reason === 'payment-expired' ? 'expiry-job' : 'system',
+        reason,
+        ...(extra && { dishIds: extra.dishIds, by: extra.by }),
+      },
     });
     return 'expired' as const;
   });
   if (outcome === 'expired') {
-    await runEffects([published(orderId, now, 'PENDING_PAYMENT'), ...released]);
+    const told: OrderEffect[] =
+      reason === 'dish-off-menu'
+        ? [{ kind: 'email', orderId, email: 'cancelled', change: 'cancelled' }]
+        : [];
+    await runEffects([published(orderId, now, 'PENDING_PAYMENT'), ...released, ...told]);
   }
   return outcome;
 }

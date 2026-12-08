@@ -39,7 +39,13 @@ export interface ReorderSource {
     quantity: number;
     flavors: string[];
     note: string | null;
-    menuItem: { id: string; title: string; isAvailable: boolean; flavors: string[] } | null;
+    menuItem: {
+      id: string;
+      title: string;
+      isAvailable: boolean;
+      onMenu: boolean;
+      flavors: string[];
+    } | null;
   }[];
 }
 
@@ -61,8 +67,9 @@ export function reorderOf(source: ReorderSource, now: Date, timeZone: string): R
   };
   for (const item of source.items) {
     const dish = item.menuItem;
-    if (!dish) {
-      leaveOut('offMenu', item.title);
+    // F12.5 (§9.6): hidden or gone, before any other reason.
+    if (!dish?.onMenu) {
+      leaveOut('offMenu', dish?.title ?? item.title);
       continue;
     }
     // U24: a dish the kitchen ran out of today wins over "sold out".
