@@ -259,6 +259,8 @@ export const deleteDraftInput = z
   .strict();
 export const undoCampaignInput = z.object({ eventId: z.uuid() }).strict();
 export const campaignIdInput = z.object({ campaignId: z.uuid() }).strict();
+/** Rows a list holds, read again by id whatever their tab (design 1.10): 50 at most. */
+export const campaignRowsInput = z.object({ ids: z.array(z.uuid()).min(1).max(50) }).strict();
 export const campaignHistoryInput = z
   .object({ campaignId: z.uuid(), cursor: z.string().max(200).optional() })
   .strict();

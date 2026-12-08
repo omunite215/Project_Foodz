@@ -5,7 +5,6 @@ import { useRouter } from 'next/navigation';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import {
   deleteCouponAction,
-  previewSwitchOffAction,
   switchCouponAction,
   undoCouponSwitchAction,
 } from '@/server/modules/coupons/actions';
@@ -22,7 +21,9 @@ import { type StepUpMethod, StepUpField } from '@/components/board/dialogs/step-
 import { FormAlert } from '@/components/forms/form-alert';
 import { type ActionFailure, callAction } from '@/lib/action-result';
 import { COUPONS_PATH, newCouponHref } from '@/lib/admin/promotions-url';
-import { promotionKeys } from './queries';
+import { ownChangeAnswered, ownChangeSent } from '@/lib/admin/own-changes';
+import { drawn } from './campaign-actions';
+import { outcomeOf, promotionKeys, readRoute } from './queries';
 import { undoDeadline, undoDeadlineFrom } from './server-time';
 
 /*
@@ -121,7 +122,8 @@ export function useCouponActions({
   focusAfterDone,
   afterNotice,
 }: {
-  onChanged?: (result: CouponSwitchResult | null) => void | Promise<void>;
+  /** After any change: draw the answer at once; everything shown is then read once, behind. */
+  onChanged?: (result: CouponSwitchResult | null) => void;
   focusAfterUndo?: (couponId: string) => void;
   /** After a refused Undo from the notice, when focus has nowhere to be: the control in its place. */
   focusAfterRefusal?: (couponId: string) => void;
@@ -151,8 +153,10 @@ export function useCouponActions({
     if (dialog?.kind !== 'off') return undefined;
     let cancelled = false;
     const read = async () => {
-      const outcome = await callAction(() =>
-        previewSwitchOffAction({ couponId: dialog.coupon.id }),
+      const outcome = await outcomeOf(
+        readRoute<{ lines: string[] }>(
+          `/coupons/${encodeURIComponent(dialog.coupon.id)}/switch-off`,
+        ),
       );
       if (!cancelled) setLines(outcome.ok ? outcome.data.lines : []);
     };
@@ -163,15 +167,20 @@ export function useCouponActions({
   }, [dialog]);
 
   const refresh = async (result: CouponSwitchResult | null) => {
-    await onChanged?.(result);
-    await queryClient.invalidateQueries({ queryKey: promotionKeys.coupons });
+    onChanged?.(result);
+    // One read of what the screen shows, never awaited; the realtime echo reads nothing more
+    // (staff acceptance M1).
+    void queryClient.invalidateQueries({ queryKey: promotionKeys.coupons });
+    await drawn();
   };
 
   // An Undo pressed in two places (the row, then its notice) is sent once; both wait for it.
   const undoing = useRef(new Map<string, Promise<boolean>>());
 
   const undoOnce = async (coupon: { id: string; code: string }, eventId: string) => {
+    ownChangeSent(coupon.id);
     const outcome = await callAction(() => undoCouponSwitchAction({ eventId }));
+    ownChangeAnswered(coupon.id, outcome.ok);
     const notice = undoNotices.current.get(eventId);
     undoNotices.current.delete(eventId);
     // A notice holding focus (its own Undo was pressed) stays until focus has moved on (design
@@ -215,22 +224,25 @@ export function useCouponActions({
     setPending(true);
     setRefusal(null);
     if (kind === 'delete') {
+      ownChangeSent(coupon.id);
       const outcome = await callAction(() =>
         deleteCouponAction({ couponId: coupon.id, expectedVersion: coupon.version }),
       );
+      ownChangeAnswered(coupon.id, outcome.ok);
       setPending(false);
       if (!outcome.ok) {
         setRefusal({ text: refusalText(outcome.error), closeOnly: true });
         return;
       }
       close();
-      await queryClient.invalidateQueries({ queryKey: promotionKeys.coupons });
+      void queryClient.invalidateQueries({ queryKey: promotionKeys.coupons });
       router.push(COUPONS_PATH);
       showBoardNotice(outcome.data.noticeWords);
       return;
     }
     const on = kind === 'on';
     const sentAt = Date.now();
+    ownChangeSent(coupon.id);
     const outcome = await callAction(() =>
       switchCouponAction({
         couponId: coupon.id,
@@ -240,6 +252,7 @@ export function useCouponActions({
         ...(stepUp.input ? { stepUp: stepUp.input } : {}),
       }),
     );
+    ownChangeAnswered(coupon.id, outcome.ok);
     setPending(false);
     if (!outcome.ok) {
       if (stepUp.handle(outcome.error)) return;

@@ -14,3 +14,17 @@ describe('/admin response headers', () => {
     );
   });
 });
+
+// F12 staff acceptance M1: the staff screens' reads are route handlers under /api/v1/admin.
+describe('/api/v1/admin response headers', () => {
+  it('are noindex and no-store like the pages they feed', async () => {
+    const rules = (await nextConfig.headers?.()) ?? [];
+    const reads = rules.find((rule) => rule.source === '/api/v1/admin/:path*');
+    expect(reads?.headers).toEqual(
+      expect.arrayContaining([
+        { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+        { key: 'Cache-Control', value: 'no-store' },
+      ]),
+    );
+  });
+});

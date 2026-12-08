@@ -297,6 +297,30 @@ export async function getCouponsPage(
   });
 }
 
+/**
+ * These coupons' rows as the list shows them, in the order asked, whatever their tab: a list
+ * holding rows a change moved off its tab changes them in place (design 1.10). A missing id
+ * is left out.
+ */
+export async function getCouponRows(
+  actor: UserActor,
+  ids: readonly string[],
+  now = new Date(),
+): Promise<CouponRow[]> {
+  requireCouponRead(actor);
+  const viewer = couponViewerOf(actor);
+  const zone = await zoneAt(now);
+  return runAs(actor, async (ctx) => {
+    const rows = await repo.findCoupons(ctx, ids);
+    const context = await rowContext(ctx, rows, viewer, now);
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    return ids.flatMap((id) => {
+      const row = byId.get(id);
+      return row ? [rowOf(row, context, viewer, now, zone)] : [];
+    });
+  });
+}
+
 function countsOf(counts: Map<string, number>, credit: number): CouponsPage['counts'] {
   return {
     on: counts.get('on') ?? 0,

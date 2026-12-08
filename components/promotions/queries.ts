@@ -1,14 +1,6 @@
 'use client';
 
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import {
-  campaignAction,
-  campaignHistoryAction,
-  campaignNotesAction,
-  campaignsListAction,
-  campaignsTimelineAction,
-  placementsNowAction,
-} from '@/server/modules/campaigns/actions';
 import type {
   CampaignHistoryPage,
   CampaignNotes,
@@ -19,15 +11,6 @@ import type {
   PlacementsNow,
   Timeline,
 } from '@/server/modules/campaigns/schema';
-import {
-  couponAction,
-  couponFiguresAction,
-  couponHistoryAction,
-  couponsListAction,
-  couponUsesAction,
-  pickableCouponsAction,
-  previewCustomerWordsAction,
-} from '@/server/modules/coupons/actions';
 import type {
   CouponFigures,
   CouponHistoryPage,
@@ -38,12 +21,23 @@ import type {
   CustomerWordsPreview,
   PickableCoupon,
 } from '@/server/modules/coupons/schema';
-import { type ActionFailure, callAction } from '@/lib/action-result';
+import {
+  ACTION_TIMEOUT_MS,
+  type ActionFailure,
+  type ActionOutcome,
+  INTERNAL_MESSAGE,
+  isOffline,
+  OFFLINE_MESSAGE,
+  TIMEOUT_MESSAGE,
+} from '@/lib/action-result';
 
 /*
  * The campaign and coupon screens' reads in the browser (F12 design, "Data shown"): lists keep
  * their previous page while the next comes and refresh every 30 to 60 s while visible; pages and
- * cards refetch on `campaigns.changed` / `coupons.changed`; history pages by 50.
+ * cards refetch on `campaigns.changed` / `coupons.changed`; history pages by 50. Every read goes
+ * to a staff route handler (app/api/v1/admin), never through a Server Action: the browser sends
+ * a page's Server Actions one at a time, so a read there would hold an Undo up behind it
+ * (staff acceptance M1).
  */
 
 export const promotionKeys = {
@@ -76,11 +70,119 @@ export class PromotionsReadError extends Error {
   }
 }
 
-export async function read<T>(run: () => Promise<{ data?: T } | undefined>): Promise<T> {
-  const outcome = await callAction(run);
-  if (!outcome.ok) throw new PromotionsReadError(outcome.error);
-  return outcome.data;
+const API = '/api/v1/admin';
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The route's refusal (the Server Actions' error object) as the screens read failures. */
+function refusalOf(body: unknown): ActionFailure {
+  if (!isRecord(body) || typeof body.message !== 'string') {
+    return { code: 'INTERNAL', message: INTERNAL_MESSAGE };
+  }
+  const fieldErrors = isRecord(body.fieldErrors)
+    ? Object.fromEntries(
+        Object.entries(body.fieldErrors).flatMap(([key, value]) =>
+          Array.isArray(value)
+            ? [[key, value.filter((item): item is string => typeof item === 'string')]]
+            : [],
+        ),
+      )
+    : null;
+  return {
+    code: typeof body.code === 'string' ? body.code : 'INTERNAL',
+    message: body.message,
+    ...(fieldErrors ? { fieldErrors } : {}),
+    ...(typeof body.retryAfterSeconds === 'number'
+      ? { retryAfterSeconds: body.retryAfterSeconds }
+      : {}),
+    ...(isRecord(body.details) ? { details: body.details } : {}),
+  };
 }
+
+export interface ReadOptions {
+  /** POST, for reads whose input is a form or names a customer. */
+  method?: 'GET' | 'POST';
+  /** The query's own signal: a read the screen no longer needs is called off. */
+  signal?: AbortSignal;
+}
+
+/**
+ * One staff read: `path` under /api/v1/admin, the input as JSON (in `?input=` for GET, the body
+ * for POST). Offline, a network failure, 15 s without an answer and the server's refusals all
+ * come back as a `PromotionsReadError` with the Server Actions' codes.
+ */
+export async function readRoute<T>(
+  path: string,
+  input?: object,
+  { method = 'GET', signal }: ReadOptions = {},
+): Promise<T> {
+  if (isOffline()) throw new PromotionsReadError({ code: 'OFFLINE', message: OFFLINE_MESSAGE });
+  // Given up on after 15 s, or as soon as the screen calls it off.
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, ACTION_TIMEOUT_MS);
+  const callOff = () => controller.abort();
+  signal?.addEventListener('abort', callOff, { once: true });
+  const query =
+    method === 'GET' && input && Object.keys(input).length > 0
+      ? `?input=${encodeURIComponent(JSON.stringify(input))}`
+      : '';
+  let response: Response;
+  try {
+    response = await fetch(`${API}${path}${query}`, {
+      method,
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: {
+        accept: 'application/json',
+        ...(method === 'POST' ? { 'content-type': 'application/json' } : {}),
+      },
+      ...(method === 'POST' ? { body: JSON.stringify(input ?? {}) } : {}),
+      signal: controller.signal,
+    });
+  } catch (error) {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', callOff);
+    // Called off by the screen: the query library expects the abort itself.
+    if (signal?.aborted) throw error;
+    if (timedOut) throw new PromotionsReadError({ code: 'TIMEOUT', message: TIMEOUT_MESSAGE });
+    throw new PromotionsReadError({ code: 'OFFLINE', message: OFFLINE_MESSAGE });
+  }
+  let body: unknown = null;
+  try {
+    body = await response.json();
+  } catch {
+    body = null;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', callOff);
+  }
+  if (signal?.aborted) throw signal.reason;
+  if (timedOut) throw new PromotionsReadError({ code: 'TIMEOUT', message: TIMEOUT_MESSAGE });
+  if (!response.ok) throw new PromotionsReadError(refusalOf(body));
+  if (body === null) {
+    throw new PromotionsReadError({ code: 'INTERNAL', message: INTERNAL_MESSAGE });
+  }
+  // The staff routes answer with exactly these shapes (server/modules/*/schema.ts).
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  return body as T;
+}
+
+/** A one-off read (a dialog's preview) as an outcome rather than a throw. */
+export async function outcomeOf<T>(read: Promise<T>): Promise<ActionOutcome<T>> {
+  try {
+    return { ok: true, data: await read };
+  } catch (error) {
+    if (error instanceof PromotionsReadError) return { ok: false, error: error.failure };
+    return { ok: false, error: { code: 'INTERNAL', message: INTERNAL_MESSAGE } };
+  }
+}
+
+const id = encodeURIComponent;
 
 export const failureOf = (error: unknown) =>
   error instanceof PromotionsReadError ? error.failure : null;
@@ -99,7 +201,7 @@ export function useCampaignsList(
   const seed = initial && JSON.stringify(initial.query) === JSON.stringify(query) ? initial : null;
   return useQuery<CampaignsPage>({
     queryKey: promotionKeys.campaignList(query),
-    queryFn: () => read(() => campaignsListAction(query)),
+    queryFn: ({ signal }) => readRoute<CampaignsPage>('/campaigns', query, { signal }),
     initialData: seed ?? undefined,
     initialDataUpdatedAt: seed ? Date.parse(seed.serverNow) : undefined,
     staleTime: 5_000,
@@ -116,7 +218,7 @@ export function useCampaignsList(
 export function usePlacementsNow(initial: PlacementsNow | null, enabled: boolean) {
   return useQuery<PlacementsNow>({
     queryKey: promotionKeys.placementsNow,
-    queryFn: () => read(() => placementsNowAction()),
+    queryFn: ({ signal }) => readRoute<PlacementsNow>('/campaigns/now', undefined, { signal }),
     initialData: initial ?? undefined,
     initialDataUpdatedAt: initial ? Date.parse(initial.serverNow) : undefined,
     staleTime: 5_000,
@@ -137,12 +239,11 @@ export function useTimeline(
 ) {
   return useQuery<Timeline>({
     queryKey: promotionKeys.timeline(from, placement),
-    queryFn: () =>
-      read(() =>
-        campaignsTimelineAction({
-          ...(from ? { from } : {}),
-          ...(placement === 'all' ? {} : { placement }),
-        }),
+    queryFn: ({ signal }) =>
+      readRoute<Timeline>(
+        '/campaigns/timeline',
+        { ...(from ? { from } : {}), ...(placement === 'all' ? {} : { placement }) },
+        { signal },
       ),
     initialData: initial ?? undefined,
     placeholderData: keepPreviousData,
@@ -157,7 +258,8 @@ export function useTimeline(
 export function useCampaign(initial: CampaignView, enabled: boolean) {
   return useQuery<CampaignView>({
     queryKey: promotionKeys.campaign(initial.id),
-    queryFn: () => read(() => campaignAction({ campaignId: initial.id })),
+    queryFn: ({ signal }) =>
+      readRoute<CampaignView>(`/campaigns/${id(initial.id)}`, undefined, { signal }),
     initialData: initial,
     initialDataUpdatedAt: Date.parse(initial.serverNow),
     staleTime: 2_000,
@@ -172,7 +274,8 @@ export function useCampaign(initial: CampaignView, enabled: boolean) {
 export function useCampaignNotes(input: CampaignNotesInput | null, enabled: boolean) {
   return useQuery<CampaignNotes>({
     queryKey: promotionKeys.notes(input ?? {}),
-    queryFn: () => read(() => campaignNotesAction(input ?? {})),
+    queryFn: ({ signal }) =>
+      readRoute<CampaignNotes>('/campaigns/notes', input ?? {}, { method: 'POST', signal }),
     enabled: enabled && input !== null,
     placeholderData: keepPreviousData,
     staleTime: 10_000,
@@ -187,9 +290,11 @@ export function useCampaignHistory(
 ) {
   return useInfiniteQuery({
     queryKey: promotionKeys.campaignHistory(campaignId),
-    queryFn: ({ pageParam }) =>
-      read(() =>
-        campaignHistoryAction({ campaignId, ...(pageParam ? { cursor: pageParam } : {}) }),
+    queryFn: ({ pageParam, signal }) =>
+      readRoute<CampaignHistoryPage>(
+        `/campaigns/${id(campaignId)}/history`,
+        pageParam ? { cursor: pageParam } : undefined,
+        { signal },
       ),
     initialPageParam: '',
     getNextPageParam: (last: CampaignHistoryPage) => last.nextCursor ?? undefined,
@@ -202,7 +307,8 @@ export function useCampaignHistory(
 export function usePickableCoupons(enabled: boolean, initial?: PickableCoupon[]) {
   return useQuery<PickableCoupon[]>({
     queryKey: promotionKeys.pickable,
-    queryFn: () => read(() => pickableCouponsAction()),
+    queryFn: ({ signal }) =>
+      readRoute<PickableCoupon[]>('/coupons/pickable', undefined, { signal }),
     ...(initial ? { initialData: initial } : {}),
     staleTime: 30_000,
     enabled,
@@ -218,7 +324,7 @@ export function useCouponsList(query: CouponsQuery, initial: CouponsPage | null,
   const seed = initial && JSON.stringify(initial.query) === JSON.stringify(query) ? initial : null;
   return useQuery<CouponsPage>({
     queryKey: promotionKeys.couponList(query),
-    queryFn: () => read(() => couponsListAction(query)),
+    queryFn: ({ signal }) => readRoute<CouponsPage>('/coupons', query, { signal }),
     initialData: seed ?? undefined,
     initialDataUpdatedAt: seed ? Date.parse(seed.serverNow) : undefined,
     staleTime: 5_000,
@@ -235,7 +341,8 @@ export function useCouponsList(query: CouponsQuery, initial: CouponsPage | null,
 export function useCoupon(initial: CouponView, enabled: boolean) {
   return useQuery<CouponView>({
     queryKey: promotionKeys.coupon(initial.id),
-    queryFn: () => read(() => couponAction({ couponId: initial.id })),
+    queryFn: ({ signal }) =>
+      readRoute<CouponView>(`/coupons/${id(initial.id)}`, undefined, { signal }),
     initialData: initial,
     initialDataUpdatedAt: Date.parse(initial.serverNow),
     staleTime: 2_000,
@@ -259,7 +366,11 @@ export interface UsesFilter {
 export function useCouponUses(couponId: string, filter: UsesFilter, enabled: boolean) {
   return useQuery<CouponUsesPage>({
     queryKey: promotionKeys.uses(couponId, filter),
-    queryFn: () => read(() => couponUsesAction({ couponId, ...filter })),
+    queryFn: ({ signal }) =>
+      readRoute<CouponUsesPage>(`/coupons/${id(couponId)}/uses`, filter, {
+        method: 'POST',
+        signal,
+      }),
     placeholderData: keepPreviousData,
     staleTime: 5_000,
     refetchInterval: enabled ? COUPON_REFRESH_MS : false,
@@ -272,7 +383,8 @@ export function useCouponUses(couponId: string, filter: UsesFilter, enabled: boo
 export function useCouponFigures(couponId: string, enabled: boolean) {
   return useQuery<CouponFigures>({
     queryKey: promotionKeys.figures(couponId),
-    queryFn: () => read(() => couponFiguresAction({ couponId })),
+    queryFn: ({ signal }) =>
+      readRoute<CouponFigures>(`/coupons/${id(couponId)}/figures`, undefined, { signal }),
     staleTime: 5_000,
     refetchInterval: enabled ? COUPON_REFRESH_MS : false,
     refetchIntervalInBackground: false,
@@ -284,8 +396,12 @@ export function useCouponFigures(couponId: string, enabled: boolean) {
 export function useCouponHistory(couponId: string, enabled: boolean) {
   return useInfiniteQuery({
     queryKey: promotionKeys.couponHistory(couponId),
-    queryFn: ({ pageParam }) =>
-      read(() => couponHistoryAction({ couponId, ...(pageParam ? { cursor: pageParam } : {}) })),
+    queryFn: ({ pageParam, signal }) =>
+      readRoute<CouponHistoryPage>(
+        `/coupons/${id(couponId)}/history`,
+        pageParam ? { cursor: pageParam } : undefined,
+        { signal },
+      ),
     initialPageParam: '',
     getNextPageParam: (last: CouponHistoryPage) => last.nextCursor ?? undefined,
     enabled,
@@ -297,8 +413,12 @@ export function useCouponHistory(couponId: string, enabled: boolean) {
 export function useCustomerWords(couponId: string | null, terms: unknown, enabled: boolean) {
   return useQuery<CustomerWordsPreview>({
     queryKey: promotionKeys.customerWords(couponId, terms),
-    queryFn: () =>
-      read(() => previewCustomerWordsAction({ ...(couponId ? { couponId } : {}), terms })),
+    queryFn: ({ signal }) =>
+      readRoute<CustomerWordsPreview>(
+        '/coupons/words',
+        { ...(couponId ? { couponId } : {}), terms },
+        { method: 'POST', signal },
+      ),
     placeholderData: keepPreviousData,
     staleTime: 30_000,
     enabled,

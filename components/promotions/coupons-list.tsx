@@ -74,6 +74,7 @@ import {
 } from '@/lib/admin/promotions-url';
 import { announce } from '@/lib/announce';
 import { formatPrice } from '@/lib/format';
+import { isOwnEcho } from '@/lib/admin/own-changes';
 import { channels } from '@/lib/realtime/channels';
 import { useChannelEvent } from '@/lib/realtime/client';
 import { markSessionEnded, useSessionEnded } from '@/lib/session-ended';
@@ -800,7 +801,7 @@ export function CouponsList({
   if (signedOutError(list.error) && !ended) markSessionEnded();
 
   const actions = useCouponActions({
-    onChanged: async (result) => {
+    onChanged: (result) => {
       if (result) {
         // The answer first: the row shows "Off" and its Undo even once it leaves this tab.
         const coupon = result.coupon;
@@ -818,7 +819,6 @@ export function CouponsList({
           });
         }
       }
-      await list.refetch();
       if (result) setWashes((current) => new Map(current).set(result.coupon.id, Date.now()));
     },
     focusAfterUndo: (id) => requestAnimationFrame(() => focusRowMenu(id)),
@@ -826,7 +826,10 @@ export function CouponsList({
     afterNotice: (id) => keepClearOfNotices(rowOfMenu(id)),
   });
 
-  useChannelEvent(ended ? null : channels.coupons, 'coupons.changed', ({ id }) => {
+  useChannelEvent(ended ? null : channels.coupons, 'coupons.changed', (event) => {
+    // Her own change was drawn from its answer and is being read already (staff acceptance M1).
+    if (isOwnEcho(event)) return;
+    const { id } = event;
     if (!page.rows.some((row) => row.id === id)) {
       void queryClient.invalidateQueries({ queryKey: promotionKeys.couponList(query) });
       return;

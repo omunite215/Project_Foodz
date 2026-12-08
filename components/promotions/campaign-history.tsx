@@ -14,7 +14,6 @@ import {
   Undo2,
 } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
-import { campaignVersionAction } from '@/server/modules/campaigns/actions';
 import type {
   CampaignContentInput,
   CampaignHistoryPage,
@@ -24,9 +23,8 @@ import type {
 } from '@/server/modules/campaigns/schema';
 import { FormAlert } from '@/components/forms/form-alert';
 import { Button } from '@/components/ui/button';
-import { callAction } from '@/lib/action-result';
 import { useMotion } from '@/lib/motion';
-import { useCampaignHistory } from './queries';
+import { outcomeOf, readRoute, useCampaignHistory } from './queries';
 
 /*
  * A campaign's history (F12 design 4, A110): newest first, grouped by day, 50 at a time. A save
@@ -125,7 +123,11 @@ function Entry({
   const load = async () => {
     if (compare || version === null) return compare;
     setLoading(true);
-    const outcome = await callAction(() => campaignVersionAction({ campaignId, version }));
+    const outcome = await outcomeOf(
+      readRoute<CampaignVersionView>(`/campaigns/${encodeURIComponent(campaignId)}/version`, {
+        version,
+      }),
+    );
     setLoading(false);
     if (!outcome.ok) {
       setError(outcome.error.message);

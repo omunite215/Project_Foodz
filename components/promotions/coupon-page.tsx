@@ -19,12 +19,7 @@ import {
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
-import {
-  createCouponAction,
-  previewCouponChangeAction,
-  suggestCouponCodeAction,
-  updateCouponAction,
-} from '@/server/modules/coupons/actions';
+import { createCouponAction, updateCouponAction } from '@/server/modules/coupons/actions';
 import {
   COUPON_LIMITS,
   type CouponChangePreview,
@@ -59,6 +54,7 @@ import { previousRoute } from '@/lib/route-memory';
 import { isSitePath } from '@/lib/navigation';
 import { channels } from '@/lib/realtime/channels';
 import { useChannelEvent } from '@/lib/realtime/client';
+import { isOwnEcho, ownChangeAnswered, ownChangeSent } from '@/lib/admin/own-changes';
 import { markSessionEnded, useSessionEnded } from '@/lib/session-ended';
 import { useOnline } from '@/lib/use-online';
 import { cn } from '@/lib/utils';
@@ -68,7 +64,14 @@ import { type CouponRef, useCouponActions, useStepUp } from './coupon-actions';
 import { READ_ONLY_LOOK } from './read-only-look';
 import { CouponHistory, CouponUses } from './coupon-uses';
 import { Input, Textarea } from './fields';
-import { signedOutError, useCoupon, useCustomerWords } from './queries';
+import {
+  outcomeOf,
+  promotionKeys,
+  readRoute,
+  signedOutError,
+  useCoupon,
+  useCustomerWords,
+} from './queries';
 import { arriveAt, arrivedAt } from './section-arrival';
 import { noteServerNow } from './server-time';
 
@@ -383,7 +386,8 @@ function Editor({
   }, [current]);
 
   useChannelEvent(ended || !current ? null : channels.coupons, 'coupons.changed', (event) => {
-    if (event.id === current?.id) void refetch?.();
+    // Her own change was drawn from its answer and is being read already (staff acceptance M1).
+    if (event.id === current?.id && !isOwnEcho(event)) void refetch?.();
   });
 
   // A refused or spent Undo gives focus to the first action in its place ("Switch on").
@@ -394,8 +398,9 @@ function Editor({
     else headingRef.current?.focus();
   };
   const actions = useCouponActions({
-    onChanged: async () => {
-      await refetch?.();
+    // The answer is the coupon as its page shows it: drawn at once, then read again behind.
+    onChanged: (result) => {
+      if (result) queryClient.setQueryData(promotionKeys.coupon(result.coupon.id), result.coupon);
     },
     focusAfterUndo: () => headingRef.current?.focus(),
     focusAfterRefusal: () => focusFirstAction(),
@@ -436,6 +441,7 @@ function Editor({
 
   const save = async (terms: CouponTermsInput) => {
     setPending(true);
+    if (current) ownChangeSent(current.id);
     const outcome = current
       ? await callAction(() =>
           updateCouponAction({
@@ -454,6 +460,7 @@ function Editor({
             ...(stepUp.input ? { stepUp: stepUp.input } : {}),
           }),
         );
+    if (current) ownChangeAnswered(current.id, outcome.ok);
     setPending(false);
     if (!outcome.ok) {
       const failure = outcome.error;
@@ -527,11 +534,15 @@ function Editor({
       return;
     }
     setReview({ terms: checked.terms, preview: null, error: null });
-    const preview = await callAction(() =>
-      previewCouponChangeAction({
-        ...(current ? { couponId: current.id, expectedVersion: current.version } : {}),
-        terms: checked.terms,
-      }),
+    const preview = await outcomeOf(
+      readRoute<CouponChangePreview>(
+        '/coupons/review',
+        {
+          ...(current ? { couponId: current.id, expectedVersion: current.version } : {}),
+          terms: checked.terms,
+        },
+        { method: 'POST' },
+      ),
     );
     setReview((open) =>
       open
@@ -544,7 +555,7 @@ function Editor({
 
   const suggest = async () => {
     setSuggesting(true);
-    const outcome = await callAction(() => suggestCouponCodeAction());
+    const outcome = await outcomeOf(readRoute<{ code: string }>('/coupons/suggestion'));
     setSuggesting(false);
     if (outcome.ok) set({ code: outcome.data.code, generated: true });
     else setFields({ ...fields, code: outcome.error.message });

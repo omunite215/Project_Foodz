@@ -62,6 +62,44 @@ function releaseAnswers(page: Page) {
   for (const hold of holds.get(page) ?? []) hold.released = true;
 }
 
+/** A write's request: every change sends its own key, its Undo's event or the version it read. */
+const isWrite = (body: string) => /"(idempotencyKey|eventId|expectedVersion)"/.test(body);
+
+/**
+ * Holds back `ms` the answer to every read the page makes from now on, as a loaded server would
+ * (A109.5): the staff reads, and any Server Action that changes nothing. `releaseAnswers` ends it.
+ */
+async function holdReads(page: Page, ms: number) {
+  const hold = { released: false };
+  holds.set(page, [...(holds.get(page) ?? []), hold]);
+  await page.route('**/*', async (route) => {
+    const request = route.request();
+    const staffRead = new URL(request.url()).pathname.startsWith('/api/v1/admin/');
+    const actionRead =
+      request.method() === 'POST' &&
+      Boolean(request.headers()['next-action']) &&
+      !isWrite(request.postData() ?? '');
+    if (hold.released || !(staffRead || actionRead)) {
+      await route.fallback();
+      return;
+    }
+    const response = await route.fetch();
+    await new Promise((done) => setTimeout(done, ms));
+    await route.fulfill({ response });
+  });
+}
+
+/** When each Undo left the browser. */
+function undoRequests(page: Page) {
+  const sent: number[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && (request.postData() ?? '').includes('"eventId"')) {
+      sent.push(Date.now());
+    }
+  });
+  return sent;
+}
+
 /** Nothing sits over the middle of `control` (a notice, say): a pointer there reaches it. */
 const uncovered = (control: Locator) =>
   control.evaluate((element) => {
@@ -110,6 +148,37 @@ test('Taylor pauses First 100 orders from the list and undoes it', async ({ page
   }
   await expect(row.getByText('Live', { exact: true })).toBeVisible();
   await expectAccessibleBothThemes(page);
+});
+
+test('Taylor’s Undo leaves at once while the page’s reads are slow (A109.5)', async ({
+  page,
+}, testInfo) => {
+  await signInStaff(page, STAFF.editor, '/admin/campaigns?q=First');
+  const row = itemFor(page, testInfo, 'First 100 orders');
+  const menu = row.getByRole('button', { name: 'More actions for First 100 orders' });
+  await expect(row.getByText('Live', { exact: true })).toBeVisible();
+  const sent = undoRequests(page);
+
+  // Every read takes 4 s from here: the answer's own refetch and the realtime event's.
+  await holdReads(page, 4_000);
+  try {
+    await menu.click();
+    await page.getByRole('menuitem', { name: 'Pause' }).click();
+    const undo = row.getByRole('button', { name: 'Undo pausing First 100 orders' });
+    await expect(undo).toBeVisible();
+    await expect(row.getByText('Paused', { exact: true })).toBeVisible();
+
+    // Pressed while those reads are on their way, the Undo still leaves at once.
+    const pressed = Date.now();
+    await undo.click();
+    await expect.poll(() => sent.length, { timeout: 10_000 }).toBe(1);
+    expect(sent[0]! - pressed).toBeLessThan(1_000);
+    await expect(liveRegion(page)).toContainText('First 100 orders is live again.');
+    await expect(menu).toBeFocused();
+  } finally {
+    releaseAnswers(page);
+  }
+  await expect(row.getByText('Live', { exact: true })).toBeVisible();
 });
 
 test('Taylor’s Undo pressed in time waits for its answer, however late, and raises no banner', async ({
@@ -650,7 +719,7 @@ test('Daniel switches LASTONE off from its page once "What happens" has loaded',
   const confirm = dialog.getByRole('button', { name: 'Switch off', exact: true });
 
   // Blocked until ready: "Switch off" can't be pressed while "What happens" is checking.
-  await holdAnswers(page, (body) => body.includes('"couponId"') && !body.includes('"on"'), 2_000);
+  await holdReads(page, 2_000);
   try {
     await header.getByRole('button', { name: 'Switch off', exact: true }).click();
     await expect(dialog.getByText('Checking…')).toBeVisible();

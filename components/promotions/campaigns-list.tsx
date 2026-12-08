@@ -51,6 +51,7 @@ import {
   withCampaignTab,
 } from '@/lib/admin/promotions-url';
 import { announce } from '@/lib/announce';
+import { isOwnEcho } from '@/lib/admin/own-changes';
 import { channels } from '@/lib/realtime/channels';
 import { useChannelEvent } from '@/lib/realtime/client';
 import { markSessionEnded, useSessionEnded } from '@/lib/session-ended';
@@ -510,15 +511,13 @@ export function CampaignsList({
   if ((signedOutError(list.error) || signedOutError(now.error)) && !ended) markSessionEnded();
 
   const actions = useCampaignQuickActions({
-    onChanged: async (result) => {
+    onChanged: (result) => {
       if (result?.campaign) {
         const id = result.campaign.id;
         // The answer first: the row shows its new status even once it leaves this tab.
         patchRow(result.campaign);
-        await list.refetch();
         setWashes((current) => new Map(current).set(id, Date.now()));
       }
-      void now.refetch();
     },
     focusAfterUndo: (id) => requestAnimationFrame(() => focusRowMenu(id)),
     focusAfterRefusal: (id) => requestAnimationFrame(() => focusRowMenu(id)),
@@ -527,7 +526,10 @@ export function CampaignsList({
   });
 
   // Live (A103.6): a changed campaign's row and the counts refresh in place; the cards refetch.
-  useChannelEvent(ended ? null : channels.campaigns, 'campaigns.changed', ({ id }) => {
+  useChannelEvent(ended ? null : channels.campaigns, 'campaigns.changed', (event) => {
+    // Her own change was drawn from its answer and is being read already (staff acceptance M1).
+    if (isOwnEcho(event)) return;
+    const { id } = event;
     void now.refetch();
     if (timelineView) {
       void timeline.refetch();

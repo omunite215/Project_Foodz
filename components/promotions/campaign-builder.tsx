@@ -86,6 +86,7 @@ import {
   wentLiveWords,
   withStartOf,
 } from '@/lib/admin/campaign-form';
+import { isOwnEcho, ownChangeAnswered, ownChangeSent } from '@/lib/admin/own-changes';
 import { campaignHref, CAMPAIGNS_PATH } from '@/lib/admin/promotions-url';
 import { announce } from '@/lib/announce';
 import { CUISINE_LABELS, formatPrice } from '@/lib/format';
@@ -470,6 +471,8 @@ function Builder({
     'campaigns.changed',
     (event) => {
       if (event.id !== campaignId) return;
+      // Her own change was drawn from its answer and is being read already (staff acceptance M1).
+      if (isOwnEcho(event)) return;
       void refetch?.();
       if (ownSave.current) return;
       if (event.kind === 'saved' && version !== null && event.version > version) {
@@ -636,7 +639,9 @@ function Builder({
     setProblems(null);
     setPending(mode);
     ownSave.current = true;
+    if (campaignId) ownChangeSent(campaignId);
     const outcome = await callAction(() => saveCampaignAction(built.input));
+    if (campaignId) ownChangeAnswered(campaignId, outcome.ok);
     setPending(null);
     if (!outcome.ok) {
       ownSave.current = false;
@@ -759,9 +764,9 @@ function Builder({
     else headingRef.current?.focus();
   };
   const quick = useCampaignQuickActions({
-    onChanged: async (result) => {
+    onChanged: (result) => {
       setAnsweredUndo(result?.campaign?.undo ?? null);
-      await refetch?.();
+      void refetch?.();
     },
     focusAfterUndo: () => headingRef.current?.focus(),
     focusAfterRefusal: () => focusFirstAction(),
