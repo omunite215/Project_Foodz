@@ -199,7 +199,7 @@ test("a live campaign's builder: placement and start locked, then its history", 
   await expect(page.getByRole('heading', { level: 2, name: 'History' })).toBeFocused();
   // The current version says so once (design 4), however many quick actions came after it: the
   // fixtures keep the history earlier runs and reviews gave Korean BBQ weekend.
-  const current = page.getByText(/^v\d+ · current$/);
+  const current = page.getByText(/^v\d+ · .+ · current$/);
   const older = page.getByRole('button', { name: 'Show older entries' });
   for (let pages = 0; pages < 10 && !(await current.isVisible()); pages += 1) {
     if (!(await older.isVisible())) break;

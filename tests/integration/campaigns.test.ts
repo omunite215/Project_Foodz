@@ -576,7 +576,7 @@ describe('duplicate and restore (§5.3, §5.6)', () => {
     switchBrowser(taylor.browser);
     const history = await actions.campaignHistoryAction({ campaignId: draft.id });
     expect(history?.data?.entries.map((e) => e.sentence)).toEqual([
-      'v3 · current',
+      'v3 · Taylor Brooks · Subtitle · current',
       'v2 · Taylor Brooks · Subtitle',
       'v1 · Created by Taylor Brooks',
     ]);

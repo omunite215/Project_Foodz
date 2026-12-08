@@ -724,9 +724,9 @@ export function historyWords(
         details: [],
       };
     case 'saved': {
-      const sentence = facts.current
-        ? `${v} · current`
-        : `${v} · ${by}${facts.changedFields.length ? ` · ${fieldsWords(facts.changedFields)}` : ''}`;
+      // Who saved it and what changed, the current one too (A110.1, staff acceptance S8).
+      const fields = facts.changedFields.length ? ` · ${fieldsWords(facts.changedFields)}` : '';
+      const sentence = `${v} · ${by}${fields}${currentMark}`;
       return {
         sentence,
         details: facts.restoredFrom ? [`Restored from v${facts.restoredFrom}`] : [],

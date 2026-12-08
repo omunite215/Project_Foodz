@@ -407,9 +407,20 @@ describe('history words', () => {
         ZONE,
       ).sentence,
     ).toBe('v1 · Created by the seed · current');
+    // A save names who saved it and what changed, current or not (A110.1, staff acceptance S8).
     expect(
-      historyWords({ ...base, kind: 'saved', version: 6, current: true }, T, ZONE).sentence,
-    ).toBe('v6 · current');
+      historyWords(
+        {
+          ...base,
+          kind: 'saved',
+          version: 6,
+          current: true,
+          changedFields: ['subtitle', 'dishes'],
+        },
+        T,
+        ZONE,
+      ).sentence,
+    ).toBe('v6 · Taylor Brooks · Subtitle, Dishes · current');
   });
 
   it('cuts a duplicate’s title to 60 characters', () => {
