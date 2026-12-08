@@ -171,6 +171,8 @@ export function useCouponActions({
     // One read of what the screen shows, never awaited; the realtime echo reads nothing more
     // (staff acceptance M1).
     void queryClient.invalidateQueries({ queryKey: promotionKeys.coupons });
+    // The campaigns showing the code change with it (staff acceptance S4).
+    void queryClient.invalidateQueries({ queryKey: promotionKeys.campaigns });
     await drawn();
   };
 

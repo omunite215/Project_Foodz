@@ -20,7 +20,7 @@ import { passStepUp, stepUpFreshUntilFor } from '@/server/modules/staff/service'
 import { utcInstant } from '@/server/modules/users/text';
 import { zoneAt } from './access';
 import { changesOf, getCouponView, isPublic, termsOf } from './directory';
-import { announceCoupon } from './live';
+import { announceCoupon, announceShowing } from './live';
 import * as repo from './repo';
 import { type CouponTerms, givesMoreAway, isBig, madeUpCode, termsFromInput } from './rules';
 import {
@@ -460,6 +460,7 @@ export async function updateCoupon(
       kind: 'saved',
       version: num(outcome.version) ?? stored.version + 1,
     });
+    await announceToCampaigns(actor, stored.id, now);
     if (more.more) await noteBig(actor, terms);
   }
   const view = await getCouponView(actor, stored.id, now);
@@ -480,6 +481,12 @@ async function campaignAlert(actor: UserActor, couponId: string, code: string, n
   return naming?.subtitle
     ? { campaignId: naming.id, words: campaignAlertWords(naming.title, naming.subtitle) }
     : null;
+}
+
+/** Tells the campaigns showing this code that it changed (staff acceptance S4). */
+async function announceToCampaigns(actor: UserActor, couponId: string, now: Date) {
+  const campaigns = await runAs(actor, (ctx) => repo.campaignsShowing(ctx, [couponId], now));
+  await announceShowing(campaigns);
 }
 
 // ------------------------------------------------------------------ switch, undo (§11.3)
@@ -531,6 +538,7 @@ export async function switchCoupon(
       kind: 'switched',
       version: num(outcome.version) ?? stored.version + 1,
     });
+    await announceToCampaigns(actor, stored.id, now);
     if (parsed.on) await noteBig(actor, termsOf(stored));
   }
   const view = await getCouponView(actor, stored.id, now);
@@ -583,8 +591,10 @@ export async function undoCouponSwitch(
   });
   const outcome = box.outcome ?? { outcome: 'not-found' };
   const couponId = String(outcome.couponId ?? '');
-  if (outcome.outcome === 'done')
+  if (outcome.outcome === 'done') {
     await announceCoupon({ id: couponId, kind: 'switched', version: num(outcome.version) ?? 1 });
+    await announceToCampaigns(actor, couponId, now);
+  }
   const view = await getCouponView(actor, couponId, now);
   return {
     coupon: view,

@@ -24,3 +24,28 @@ export async function announceCoupon(
     logger.warn({ err: error, couponId: change.id }, 'coupon change not announced');
   }
 }
+
+/**
+ * The campaigns showing the code hear it too (A103.4, staff acceptance S4): content editors get
+ * campaign events only, and their "On the site now" and builders read the code's state again.
+ * The campaign itself didn't change, so its version stays and no builder reads it as a save.
+ */
+export async function announceShowing(
+  campaigns: readonly { id: string; version: number }[],
+  at = new Date(),
+) {
+  await Promise.all(
+    campaigns.map(async (campaign) => {
+      try {
+        await publish(channels.campaigns, 'campaigns.changed', {
+          id: campaign.id,
+          kind: 'coupon',
+          version: campaign.version,
+          at: at.toISOString(),
+        });
+      } catch (error) {
+        logger.warn({ err: error, campaignId: campaign.id }, 'campaign code change not announced');
+      }
+    }),
+  );
+}
