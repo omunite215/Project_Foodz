@@ -72,7 +72,10 @@ export const creditLineSchema = z.object({
   made: z.string().nullable(),
 });
 
-/** A dish page's photo: `alt` is '' for a decorative one; no credit for our own or seeded ones. */
+/**
+ * A dish page's photo: `alt` is '' for a decorative one; no credit for our own photos or seeded
+ * ones of unknown source.
+ */
 export const dishPhotoSchema = z.object({
   url: z.string(),
   alt: z.string(),

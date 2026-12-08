@@ -22,7 +22,7 @@ import {
   type PartnerSeedKeys,
   resetPartnerFixtures,
 } from './partners';
-import { menuItems, seedDishesOnMenu } from './menu';
+import { menuItems, seedDishesOnMenu, seedPhotoCredits } from './menu';
 import { escapeHtml } from './rich-text';
 
 /*
@@ -582,6 +582,18 @@ export async function seedDatabase(prisma: PrismaClient, config: SeedConfig): Pr
  * What the storefront shows: store settings, the menu, coupons and campaigns. Like the rest of
  * the seed it only adds rows that are missing. Tests use it on its own.
  */
+/** The seed's photo credits as rows for the catalog's SQL. */
+const seedPhotoCreditRows = () =>
+  seedPhotoCredits().map((credit) => ({
+    url: credit.url,
+    source: credit.source,
+    author: credit.author,
+    author_url: credit.authorUrl,
+    original_url: credit.originalUrl,
+    title: credit.title,
+    license: credit.license,
+  }));
+
 export async function seedCatalog(tx: Tx, options: { now: Date; updatedById?: string }) {
   let siteSettingsCreated = 0;
   const settings = await tx.siteSettings.findUnique({ where: { id: 1 }, select: { id: true } });
@@ -597,8 +609,8 @@ export async function seedCatalog(tx: Tx, options: { now: Date; updatedById?: st
     data: seedDishesOnMenu(options.now),
     skipDuplicates: true,
   });
-  // F12.5 (§1.8): a seeded dish's photos are its images in order, the cover decorative and none
-  // credited, and its history starts with the seed. Dishes that already have them are left alone.
+  // F12.5 (§1.8): a seeded dish's photos are its images in order, the cover decorative, and its
+  // history starts with the seed. Dishes that already have them are left alone.
   const seededSlugs = menuItems.map((item) => item.slug);
   await tx.$executeRaw`
     INSERT INTO menu_item_photos (menu_item_id, position, url, made_as, decorative, added_at)
@@ -606,6 +618,16 @@ export async function seedCatalog(tx: Tx, options: { now: Date; updatedById?: st
     FROM menu_items m, unnest(m.images) WITH ORDINALITY AS i(url, n)
     WHERE m.slug = ANY (${seededSlugs}) AND i.n <= 6
       AND NOT EXISTS (SELECT 1 FROM menu_item_photos p WHERE p.menu_item_id = m.id)`;
+  // Each seeded photo in the photo list carries its original's credit, written once: also for a
+  // database an earlier seed left without them.
+  await tx.$executeRaw`
+    UPDATE menu_item_photos p
+    SET credit_source = c.source::"PhotoCreditSource", credit_author = c.author,
+      credit_author_url = c.author_url, credit_original_url = c.original_url, credit_title = c.title,
+      credit_license = c.license::"PhotoLicense"
+    FROM jsonb_to_recordset(${JSON.stringify(seedPhotoCreditRows())}::jsonb)
+      AS c(url text, source text, author text, author_url text, original_url text, title text, license text)
+    WHERE p.made_as = 'SEEDED' AND p.credit_source IS NULL AND p.url = c.url`;
   await tx.$executeRaw`
     INSERT INTO menu_item_events (menu_item_id, kind, version, actor_kind, actor_name, actor_role, at)
     SELECT m.id, 'seeded', 1, 'seed', 'the seed', 'seed', m.created_at

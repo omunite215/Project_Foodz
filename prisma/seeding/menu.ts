@@ -1,6 +1,6 @@
 import { koreanMenu, SpecialOffersContent, ThaiMenu, VietnameseMenu } from '../../constants';
 import { slugify } from '../../lib/dish-address';
-import { dishPhotoPath } from '../../lib/dish-photos';
+import { DISH_PHOTOS, dishPhotoPath, type PhotoSite } from '../../lib/dish-photos';
 
 export { slugify };
 
@@ -230,4 +230,37 @@ export function seedDishesOnMenu(now: Date) {
       position: positions.get(item.slug) ?? 0,
     }),
   );
+}
+
+const SOURCES = {
+  Unsplash: 'UNSPLASH',
+  Flickr: 'FLICKR',
+  'Wikimedia Commons': 'WIKIMEDIA',
+} as const satisfies Record<PhotoSite, string>;
+
+const LICENSES: Record<string, 'UNSPLASH' | 'CC0_1_0' | 'CC_BY_2_0' | 'CC_BY_4_0'> = {
+  'Unsplash License': 'UNSPLASH',
+  'CC0 1.0': 'CC0_1_0',
+  'CC BY 2.0': 'CC_BY_2_0',
+  'CC BY 4.0': 'CC_BY_4_0',
+};
+
+/**
+ * F12.5 (§1.8, Lead 1): each seeded photo's credit, as `menu_item_photos` stores it, from the
+ * photo list the dish pages and /credits read.
+ */
+export function seedPhotoCredits() {
+  return DISH_PHOTOS.map((photo) => {
+    const license = LICENSES[photo.license.name];
+    if (!license) throw new Error(`No stored license for ${photo.license.name} (${photo.src}).`);
+    return {
+      url: photo.src,
+      source: SOURCES[photo.site.name],
+      author: photo.author,
+      authorUrl: photo.authorUrl,
+      originalUrl: photo.photoUrl,
+      title: photo.title,
+      license,
+    };
+  });
 }

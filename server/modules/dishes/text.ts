@@ -288,15 +288,21 @@ export const didYouMeanWords = (title: string) => `Did you mean ${title}?`;
 
 // ------------------------------------------------------------------ photos
 
-/** "Cut-out · added by Taylor Brooks · 4:48 pm" · "From the original design file" */
+/**
+ * "Cut-out · added by Taylor Brooks · 4:48 pm" · "From the original design file" · "Cut-out · added
+ * by the seed" (a seeded photo with its credit: a cut-out of an openly licensed original).
+ */
 export function photoMadeWords(
   madeAs: 'cutout' | 'circle' | 'seeded',
   addedBy: string | null,
   addedAt: Date,
   zone: string,
   now: Date,
+  options: { credited?: boolean } = {},
 ): string {
-  if (madeAs === 'seeded') return 'From the original design file';
+  if (madeAs === 'seeded') {
+    return options.credited ? 'Cut-out · added by the seed' : 'From the original design file';
+  }
   const made = madeAs === 'cutout' ? 'Cut-out' : 'Cropped to a circle';
   const parts = [made];
   if (addedBy) parts.push(`added by ${addedBy}`);
@@ -306,6 +312,8 @@ export function photoMadeWords(
 
 export const SEEDED_CREDIT_WORDS =
   'From the original design file. Its source is unknown, so replace it before launch.';
+export const SEEDED_CREDITED_WORDS =
+  "This photo came with its credit, so the credit can't be changed here.";
 export const PHOTO_FILE_GONE_WORDS = 'Its file was deleted after 30 days.';
 
 /** "Photo put back from Fri, 5:12 pm. Check its place, then save." */
@@ -439,6 +447,7 @@ export function problemWords(facts: ProblemFacts): string {
     default:
       if (facts.why === 'price') return 'Change the price with Change price.';
       if (facts.why === 'seeded') return SEEDED_CREDIT_WORDS;
+      if (facts.why === 'seeded-credited') return SEEDED_CREDITED_WORDS;
       return DISH_FIELD_ERRORS.notHere;
   }
 }

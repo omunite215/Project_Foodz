@@ -12,6 +12,7 @@ import {
   SAMPLE_ACCOUNTS,
   SAMPLE_STAFF,
   sampleAccountsRefusal,
+  seedCatalog,
   type SeedResult,
   seedDatabase,
   staffTotpSecret,
@@ -197,6 +198,40 @@ describe('seed', () => {
     expect(
       await migrator.twoFactor.count({ where: { user: { email: 'owner@foodz.example' } } }),
     ).toBe(1);
+  });
+
+  it("stores each dish's photo with its credit, and credits one an earlier seed left bare (F12.5 §1.8)", async () => {
+    const photos = await migrator.menuItemPhoto.findMany({
+      where: { madeAs: 'SEEDED', menuItem: { slug: { in: menuItems.map((item) => item.slug) } } },
+      select: { id: true, url: true, creditSource: true, creditAuthor: true, creditLicense: true },
+    });
+    expect(photos).toHaveLength(menuItems.filter((item) => item.images.length > 0).length);
+    expect(photos.filter((photo) => photo.creditSource === null)).toEqual([]);
+    const bulgogi = photos.find((photo) => photo.url === '/dishes/bulgogi.webp')!;
+    expect(bulgogi).toMatchObject({
+      creditSource: 'UNSPLASH',
+      creditAuthor: 'Zhuojun Yu',
+      creditLicense: 'UNSPLASH',
+    });
+
+    await migrator.menuItemPhoto.update({
+      where: { id: bulgogi.id },
+      data: {
+        creditSource: null,
+        creditAuthor: null,
+        creditAuthorUrl: null,
+        creditOriginalUrl: null,
+        creditTitle: null,
+        creditLicense: null,
+      },
+    });
+    await migrator.$transaction((tx) => seedCatalog(tx, { now: new Date() }), { timeout: 60_000 });
+    expect(
+      await migrator.menuItemPhoto.findUniqueOrThrow({
+        where: { id: bulgogi.id },
+        select: { creditSource: true, creditAuthor: true },
+      }),
+    ).toEqual({ creditSource: 'UNSPLASH', creditAuthor: 'Zhuojun Yu' });
   });
 
   it('resets demo passwords on every run but never the admin password', async () => {

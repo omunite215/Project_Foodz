@@ -139,7 +139,9 @@ CREATE TABLE "menu_item_photos" (
     ELSE "credit_license" IN ('CC0_1_0', 'CC_BY_2_0', 'CC_BY_4_0') END
     AND ("credit_license" NOT IN ('CC_BY_2_0', 'CC_BY_4_0') OR "credit_title" IS NOT NULL)
     AND ("credit_source" IS NULL OR "credit_source" = 'OWN' OR ("credit_original_url" IS NOT NULL AND "credit_author" IS NOT NULL))),
-  CONSTRAINT "menu_item_photos_seeded_credit" CHECK ("made_as" <> 'SEEDED' OR "credit_source" IS NULL)
+  -- A seeded photo carries the credit of its original when the seed's photo list has one; it is
+  -- never our own.
+  CONSTRAINT "menu_item_photos_seeded_credit" CHECK ("made_as" <> 'SEEDED' OR "credit_source" IS DISTINCT FROM 'OWN')
 );
 CREATE INDEX "menu_item_photos_upload_id_idx" ON "menu_item_photos"("upload_id");
 -- The daily cleanup's queue (§6.5).
@@ -777,9 +779,10 @@ BEGIN
 
     cr := CASE WHEN jsonb_typeof(ph -> 'credit') = 'object' THEN ph -> 'credit' END;
     IF made = 'SEEDED' THEN
+      -- Its credit, if any, came with the seed and stays as it is.
       IF cr IS NOT NULL THEN
         problems := problems || jsonb_build_object('field', 'photos.' || (n - 1) || '.credit',
-          'code', 'FIELD_NOT_ALLOWED', 'why', 'seeded');
+          'code', 'FIELD_NOT_ALLOWED', 'why', CASE WHEN pr.credit_source IS NULL THEN 'seeded' ELSE 'seeded-credited' END);
       END IF;
     ELSIF cr IS NULL THEN
       IF goes_on THEN
@@ -864,14 +867,20 @@ BEGIN
       added := added || jsonb_build_object('photoId', new_photo, 'position', n, 'uploadId', pid);
     ELSE
       SELECT * INTO pr FROM menu_item_photos WHERE id = pid;
-      UPDATE menu_item_photos SET "position" = n, alt = c_alt, decorative = c_decorative,
-        credit_source = c_source,
-        credit_author = CASE WHEN c_source = 'OWN' THEN 'Foodz' ELSE nullif(btrim(cr ->> 'author'), '') END,
-        credit_author_url = CASE WHEN c_source = 'OWN' THEN NULL ELSE nullif(cr ->> 'authorUrl', '') END,
-        credit_original_url = CASE WHEN c_source = 'OWN' THEN NULL ELSE nullif(cr ->> 'originalUrl', '') END,
-        credit_title = CASE WHEN c_source = 'OWN' THEN NULL ELSE nullif(btrim(cr ->> 'title'), '') END,
-        credit_license = c_license, removed_at = NULL, removed_by = NULL
-      WHERE id = pid;
+      -- A seeded photo keeps the credit it came with (none can be sent for it).
+      UPDATE menu_item_photos x SET "position" = n, alt = c_alt, decorative = c_decorative,
+        credit_source = CASE WHEN x.made_as = 'SEEDED' THEN x.credit_source ELSE c_source END,
+        credit_author = CASE WHEN x.made_as = 'SEEDED' THEN x.credit_author
+          WHEN c_source = 'OWN' THEN 'Foodz' ELSE nullif(btrim(cr ->> 'author'), '') END,
+        credit_author_url = CASE WHEN x.made_as = 'SEEDED' THEN x.credit_author_url
+          WHEN c_source = 'OWN' THEN NULL ELSE nullif(cr ->> 'authorUrl', '') END,
+        credit_original_url = CASE WHEN x.made_as = 'SEEDED' THEN x.credit_original_url
+          WHEN c_source = 'OWN' THEN NULL ELSE nullif(cr ->> 'originalUrl', '') END,
+        credit_title = CASE WHEN x.made_as = 'SEEDED' THEN x.credit_title
+          WHEN c_source = 'OWN' THEN NULL ELSE nullif(btrim(cr ->> 'title'), '') END,
+        credit_license = CASE WHEN x.made_as = 'SEEDED' THEN x.credit_license ELSE c_license END,
+        removed_at = NULL, removed_by = NULL
+      WHERE x.id = pid;
       IF pr.removed_at IS NOT NULL THEN
         restored := restored || jsonb_build_object('photoId', pid, 'position', n);
       END IF;

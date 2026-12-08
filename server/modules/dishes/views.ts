@@ -186,7 +186,9 @@ export function photoViewOf(
       width !== null && height !== null && Math.min(width, height) < DISH_LIMITS.photoShortSideSoft,
     addedByName,
     addedAt: photo.addedAt.toISOString(),
-    madeWords: photoMadeWords(madeAs, addedByName, photo.addedAt, clock.zone, clock.now),
+    madeWords: photoMadeWords(madeAs, addedByName, photo.addedAt, clock.zone, clock.now, {
+      credited: credit !== null,
+    }),
     creditLine: line,
   };
 }

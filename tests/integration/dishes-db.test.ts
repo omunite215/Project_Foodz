@@ -5,6 +5,7 @@ import type { Role } from '@/server/auth/roles';
 import { db } from '@/server/db/client';
 import { type Actor, runAs } from '@/server/db/context';
 import { PrismaClient } from '@/server/db/generated/client';
+import { seedPhotoCredits } from '../../prisma/seeding/menu';
 import { untilUndoEnds } from './support/menu-states';
 import { fixtureOrderNumber } from './support/order-number';
 
@@ -1004,5 +1005,98 @@ describe('app_photo_url_ok (§1.3)', () => {
     const rows = await migrator.$queryRaw<{ url: string; ok: boolean }[]>`
       SELECT u AS url, app_photo_url_ok(u) AS ok FROM unnest(${urls}::text[]) AS u`;
     expect(rows.map((row) => row.ok)).toEqual([true, true, true, true, false, false, false, false]);
+  });
+});
+
+const resave = (
+  dish: { id: string; title: unknown; slug: unknown; photoId: string },
+  photoCredit: unknown,
+  extra: Record<string, unknown> = {},
+) =>
+  save(taylor, {
+    ...content(extra),
+    dishId: dish.id,
+    newId: undefined,
+    expectedVersion: 1,
+    title: dish.title,
+    slug: dish.slug,
+    photos: [{ kind: 'keep', id: dish.photoId, alt: null, decorative: true, credit: photoCredit }],
+  });
+
+const creditOf = (photoId: string) =>
+  migrator.menuItemPhoto.findUniqueOrThrow({
+    where: { id: photoId },
+    select: { creditSource: true, creditAuthor: true, creditOriginalUrl: true },
+  });
+
+describe('seeded photos and their credits (§1.3, §1.8)', () => {
+  const bulgogi = seedPhotoCredits().find((entry) => entry.url === '/dishes/bulgogi.webp')!;
+
+  /** A seeded photo on a new draft, as the seed writes one, with or without its credit. */
+  async function seededDish(withCredit: boolean) {
+    const dish = await created(taylor);
+    const id = String(dish.dishId);
+    const photo = await migrator.menuItemPhoto.create({
+      data: {
+        menuItemId: id,
+        position: 1,
+        url: bulgogi.url,
+        madeAs: 'SEEDED',
+        decorative: true,
+        addedAt: new Date(),
+        ...(withCredit && {
+          creditSource: bulgogi.source,
+          creditAuthor: bulgogi.author,
+          creditAuthorUrl: bulgogi.authorUrl,
+          creditOriginalUrl: bulgogi.originalUrl,
+          creditTitle: bulgogi.title,
+          creditLicense: bulgogi.license,
+        }),
+      },
+      select: { id: true },
+    });
+    return { id, title: dish.title, slug: dish.slug, photoId: photo.id };
+  }
+
+  it("keeps a seeded photo's credit through a save, and refuses a new one with its own words", async () => {
+    const dish = await seededDish(true);
+    const kept = await resave(dish, null, {
+      description: 'A dish whose seeded photo keeps its credit.',
+    });
+    expect(kept).toMatchObject({ outcome: 'done', version: 2 });
+    expect(await creditOf(dish.photoId)).toEqual({
+      creditSource: 'UNSPLASH',
+      creditAuthor: 'Zhuojun Yu',
+      creditOriginalUrl: bulgogi.originalUrl,
+    });
+
+    const refused = await save(taylor, {
+      ...content(),
+      dishId: dish.id,
+      newId: undefined,
+      expectedVersion: 2,
+      title: dish.title,
+      slug: dish.slug,
+      photos: [{ kind: 'keep', id: dish.photoId, alt: null, decorative: true, credit }],
+    });
+    expect(refused.outcome).toBe('invalid');
+    expect(refused.problems).toEqual([
+      { field: 'photos.0.credit', code: 'FIELD_NOT_ALLOWED', why: 'seeded-credited' },
+    ]);
+  });
+
+  it('refuses a credit on a seeded photo of unknown source, and never stores one as our own', async () => {
+    const dish = await seededDish(false);
+    const refused = await resave(dish, credit);
+    expect(refused.problems).toEqual([
+      { field: 'photos.0.credit', code: 'FIELD_NOT_ALLOWED', why: 'seeded' },
+    ]);
+    expect((await creditOf(dish.photoId)).creditSource).toBeNull();
+    await expect(
+      migrator.menuItemPhoto.update({
+        where: { id: dish.photoId },
+        data: { creditSource: 'OWN', creditAuthor: 'Foodz' },
+      }),
+    ).rejects.toThrow(/menu_item_photos_seeded_credit/);
   });
 });

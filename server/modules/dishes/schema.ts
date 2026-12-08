@@ -629,9 +629,15 @@ export interface PhotoView {
   soft: boolean;
   addedByName: string | null;
   addedAt: string;
-  /** "Cut-out · added by Taylor Brooks · 4:48 pm" · "From the original design file" */
+  /**
+   * "Cut-out · added by Taylor Brooks · 4:48 pm" · "From the original design file" · "Cut-out ·
+   * added by the seed" (a seeded photo with its credit).
+   */
   madeWords: string;
-  /** The line customers read under the gallery, as parts; null for our own and seeded photos. */
+  /**
+   * The line customers read under the gallery, as parts; null for our own photos and seeded ones
+   * of unknown source. A seeded photo's stored credit can't be changed: send `credit: null` for it.
+   */
   creditLine: CreditLine | null;
 }
 

@@ -253,6 +253,10 @@ describe('the list and the editor', () => {
     expect(photoMadeWords('seeded', null, MON_DEC_7, ZONE, NOW)).toBe(
       'From the original design file',
     );
+    // The seed's credited photos are cut-outs of openly licensed originals.
+    expect(photoMadeWords('seeded', null, MON_DEC_7, ZONE, NOW, { credited: true })).toBe(
+      'Cut-out · added by the seed',
+    );
   });
 });
 
@@ -383,6 +387,9 @@ describe('problems', () => {
     expect(
       problemWords({ field: 'photos.0.credit', code: 'FIELD_NOT_ALLOWED', why: 'seeded' }),
     ).toBe('From the original design file. Its source is unknown, so replace it before launch.');
+    expect(
+      problemWords({ field: 'photos.0.credit', code: 'FIELD_NOT_ALLOWED', why: 'seeded-credited' }),
+    ).toBe("This photo came with its credit, so the credit can't be changed here.");
   });
 
   it('words the other problems', () => {
