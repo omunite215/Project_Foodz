@@ -1,5 +1,5 @@
 import { execSync } from 'node:child_process';
-import type { Locator, Page } from '@playwright/test';
+import type { Locator, Page, Route } from '@playwright/test';
 import { expectHeard, listenToLiveRegion, liveRegion, open } from '../account/support';
 import { STAFF } from '../admin/support';
 import { expectAccessibleBothThemes } from '../support/support';
@@ -31,6 +31,22 @@ test.beforeAll(() => {
 const holds = new WeakMap<Page, { released: boolean }[]>();
 
 /**
+ * Fetches a held request and answers it `ms` later. A test that has what it needs may end while
+ * one is held; that request has nowhere to go any more, and its route says so ("Test ended",
+ * "Target page, context or browser has been closed"), which is not the test's failure.
+ */
+async function answerLater(route: Route, ms: number) {
+  try {
+    const response = await route.fetch();
+    await new Promise((done) => setTimeout(done, ms));
+    await route.fulfill({ response });
+  } catch (error) {
+    const gone = /Test ended|has been closed|Route is already handled/.test(String(error));
+    if (!gone) throw error;
+  }
+}
+
+/**
  * Lets the server take a server action at once but holds its answer back `ms`: an Undo pressed in
  * time whose answer comes late, or "What happens" still loading. `releaseAnswers` ends the hold.
  */
@@ -47,9 +63,7 @@ async function holdAnswers(page: Page, matches: (body: string) => boolean, ms: n
       await route.fallback();
       return;
     }
-    const response = await route.fetch();
-    await new Promise((done) => setTimeout(done, ms));
-    await route.fulfill({ response });
+    await answerLater(route, ms);
   });
 }
 
@@ -83,9 +97,7 @@ async function holdReads(page: Page, ms: number) {
       await route.fallback();
       return;
     }
-    const response = await route.fetch();
-    await new Promise((done) => setTimeout(done, ms));
-    await route.fulfill({ response });
+    await answerLater(route, ms);
   });
 }
 
