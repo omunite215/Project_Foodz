@@ -3,10 +3,12 @@ import { db } from '@/server/db/client';
 import type { DbContext } from '@/server/db/context';
 import type { CampaignPlacement, Cuisine } from '@/server/db/enums';
 import { liveCampaignWhere, snapshotCampaignWhere } from '@/server/modules/campaigns/live-filter';
+import { onMenuWhere } from './on-menu';
 
 /*
- * The menu, campaigns and store settings are public catalog data: these tables have no
- * row-level security, and the anonymous visitor reads them like anyone else.
+ * The menu, campaigns and store settings are public catalog data, read by the anonymous visitor
+ * like anyone else. Row-level security keeps drafts from that reader (F12.5); every query here
+ * also holds to the one rule for "on the menu" (§3), so a hidden dish is never shown either.
  */
 
 const cardFields = {
@@ -46,8 +48,12 @@ const couponFields = {
   endsAt: true,
 } as const;
 
-/** Sold-out dishes after the others; alphabetical within each group. */
-const menuOrder = [{ isAvailable: 'desc' as const }, { title: 'asc' as const }];
+/** Sold-out dishes after the others; the menu order within each group (F12.5 A135.3). */
+const menuOrder = [
+  { isAvailable: 'desc' as const },
+  { position: 'asc' as const },
+  { title: 'asc' as const },
+];
 
 export function findDishes(
   ctx: DbContext,
@@ -55,6 +61,7 @@ export function findDishes(
 ) {
   return db(ctx).menuItem.findMany({
     where: {
+      ...onMenuWhere,
       cuisine: filter.cuisine,
       isSpecial: filter.specialOnly ? true : undefined,
       isAvailable: filter.availableOnly ? true : undefined,
@@ -66,7 +73,7 @@ export function findDishes(
 }
 
 export function findDishBySlug(ctx: DbContext, slug: string) {
-  return db(ctx).menuItem.findUnique({ where: { slug }, select: detailFields });
+  return db(ctx).menuItem.findUnique({ where: { slug, ...onMenuWhere }, select: detailFields });
 }
 
 /** Other available dishes of the same cuisine, most ordered first. */
@@ -76,7 +83,7 @@ export function findSimilarDishes(
   limit: number,
 ) {
   return db(ctx).menuItem.findMany({
-    where: { cuisine: dish.cuisine, isAvailable: true, id: { not: dish.id } },
+    where: { ...onMenuWhere, cuisine: dish.cuisine, isAvailable: true, id: { not: dish.id } },
     orderBy: [{ soldCount: 'desc' }, { title: 'asc' }],
     take: limit,
     select: cardFields,
@@ -84,7 +91,11 @@ export function findSimilarDishes(
 }
 
 export async function countByCuisine(ctx: DbContext) {
-  const groups = await db(ctx).menuItem.groupBy({ by: ['cuisine'], _count: { id: true } });
+  const groups = await db(ctx).menuItem.groupBy({
+    by: ['cuisine'],
+    where: onMenuWhere,
+    _count: { id: true },
+  });
   return groups.map((group) => ({ cuisine: group.cuisine, count: group._count.id }));
 }
 
@@ -93,7 +104,7 @@ export async function findBestSellerIds(ctx: DbContext): Promise<string[]> {
   const rows = await db(ctx).$queryRaw<{ id: string }[]>`
     SELECT DISTINCT ON (cuisine) id::text AS id
     FROM menu_items
-    WHERE sold_count > 0
+    WHERE on_menu AND sold_count > 0
     ORDER BY cuisine, sold_count DESC, title ASC`;
   return rows.map((row) => row.id);
 }
@@ -117,7 +128,7 @@ export function findActiveCampaigns(ctx: DbContext, placement: CampaignPlacement
       couponId: true,
       coupon: { select: couponFields },
       menuItems: {
-        where: { isAvailable: true },
+        where: { ...onMenuWhere, isAvailable: true },
         orderBy: { title: 'asc' },
         select: cardFields,
       },
@@ -136,18 +147,67 @@ export function findCouponCampaigns(ctx: DbContext, at: Date) {
       title: true,
       endsAt: true,
       coupon: { select: couponFields },
-      menuItems: { select: { id: true } },
+      menuItems: { where: onMenuWhere, select: { id: true } },
     },
   });
 }
 
 // ------------------------------------------------------------------ the catalog snapshot (F12 §8.1)
 
-/** Every dish with its card and page fields, sold-out ones after the others within each cuisine. */
+/**
+ * Every dish on the menu with its card and page fields and its live photos, in the order customers
+ * see: by cuisine, sold-out ones last, then the menu order and the name (F12.5 §8.1).
+ */
 export function findSnapshotDishes(ctx: DbContext) {
   return db(ctx).menuItem.findMany({
-    orderBy: [{ cuisine: 'asc' }, ...menuOrder],
-    select: { ...detailFields, soldCount: true },
+    where: onMenuWhere,
+    orderBy: [{ cuisine: 'asc' }, ...menuOrder, { id: 'asc' }],
+    select: {
+      ...detailFields,
+      soldCount: true,
+      soldOutAt: true,
+      tags: true,
+      position: true,
+      photos: {
+        where: { removedAt: null },
+        orderBy: { position: 'asc' },
+        select: {
+          id: true,
+          url: true,
+          alt: true,
+          decorative: true,
+          madeAs: true,
+          creditSource: true,
+          creditAuthor: true,
+          creditAuthorUrl: true,
+          creditOriginalUrl: true,
+          creditTitle: true,
+          creditLicense: true,
+        },
+      },
+    },
+  });
+}
+
+/**
+ * Old addresses of dishes customers have seen (on the menu or hidden), with where they lead now.
+ * Drafts have none, and row-level security keeps them from this reader anyway.
+ */
+export function findSnapshotAddresses(ctx: DbContext) {
+  return db(ctx).$queryRaw<{ slug: string; to: string; on_menu: boolean }[]>`
+    SELECT o.slug, m.slug AS "to", m.on_menu
+    FROM menu_item_old_slugs o
+    JOIN menu_items m ON m.id = o.menu_item_id
+    WHERE m.published_at IS NOT NULL
+    ORDER BY o.slug COLLATE "C"`;
+}
+
+/** Hidden dishes, by name: their pages say they aren't on the menu (S2.3). */
+export function findHiddenDishes(ctx: DbContext) {
+  return db(ctx).menuItem.findMany({
+    where: { onMenu: false, publishedAt: { not: null } },
+    orderBy: [{ title: 'asc' }, { id: 'asc' }],
+    select: { slug: true, title: true, cuisine: true },
   });
 }
 
@@ -173,7 +233,11 @@ export function findSnapshotCampaigns(ctx: DbContext, at: Date) {
       priority: true,
       couponId: true,
       coupon: { select: { id: true, firstOrderOnly: true, ...couponFields } },
-      menuItems: { orderBy: { title: 'asc' }, select: { id: true, slug: true } },
+      menuItems: {
+        where: onMenuWhere,
+        orderBy: { title: 'asc' },
+        select: { id: true, slug: true },
+      },
     },
   });
 }
@@ -242,6 +306,7 @@ export function findSearchMatches(ctx: DbContext, terms: SearchTermsInput, limit
         CASE WHEN numnode(q.whole) > 0 THEN m.search_vector @@ q.whole ELSE false END AS whole_hit,
         CASE WHEN numnode(q.started) > 0 THEN m.search_vector @@ q.started ELSE false END AS started_hit
       FROM menu_items m, q
+      WHERE m.on_menu
     )
     SELECT id::text AS id, title
     FROM hits
@@ -275,7 +340,7 @@ export async function findSimilarTitles(
       title,
       word_similarity(foodz_unaccent(${query}), foodz_unaccent(title)) AS score
     FROM menu_items
-    WHERE foodz_unaccent(${query}) <% foodz_unaccent(title)
+    WHERE on_menu AND foodz_unaccent(${query}) <% foodz_unaccent(title)
     ORDER BY score DESC, is_available DESC, title ASC
     LIMIT ${limit}`;
 }

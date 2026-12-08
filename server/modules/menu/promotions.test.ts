@@ -25,6 +25,10 @@ const dish = (id: string, title: string, over: Partial<SnapshotDish> = {}): Snap
   flavors: [],
   prepMinutes: 15,
   soldCount: 1,
+  photos: [],
+  tags: [],
+  position: 1024,
+  soldOutAt: null,
   ...over,
 });
 
@@ -78,6 +82,8 @@ const snapshot = (campaigns: SnapshotCampaign[], dishes: SnapshotDish[] = []): C
   dishes,
   bestSellerIds: [],
   campaigns,
+  addresses: {},
+  hiddenDishes: [],
 });
 
 const freeDelivery = campaign('free-delivery', {
