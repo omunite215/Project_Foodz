@@ -80,12 +80,15 @@ export function staffShellOf(
   // ADMIN and the demo admin.
   const campaigns = can(role, { campaign: ['read'] });
   const coupons = can(role, { coupon: ['read'] });
+  // F12.5 (§11): the menu for CONTENT_EDITOR, ADMIN and the demo admin.
+  const menu = can(role, { menu: ['read'] });
   const screens: StaffScreen[] = [
     ...(board ? (['orderBoard'] as const) : []),
     ...(support ? (['support'] as const) : []),
     ...(users ? (['users'] as const) : []),
     ...(liveMap ? (['liveMap'] as const) : []),
     ...(partners ? (['partners'] as const) : []),
+    ...(menu ? (['menu'] as const) : []),
     ...(campaigns ? (['campaigns'] as const) : []),
     ...(coupons ? (['coupons'] as const) : []),
   ];
