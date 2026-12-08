@@ -225,7 +225,9 @@ function rowOf(
   const status = statusOf(record, now);
   const effective =
     record.endsAt && code?.endsAt && code.endsAt < record.endsAt ? code.endsAt : record.endsAt;
-  const name = (id: string | null) => (id ? (facts.names.get(id) ?? null) : null);
+  // Masked for the demo admin like every other staff name (staff acceptance S5).
+  const name = (id: string | null) =>
+    id ? nameFor(viewer, id, facts.names.get(id) ?? null) : null;
   const pausedBy = record.pausedAt ? (name(record.pausedBy) ?? 'staff') : null;
   const endedEarly = record.endedEarlyAt
     ? { by: name(record.endedBy) ?? 'staff', at: record.endedEarlyAt.toISOString() }

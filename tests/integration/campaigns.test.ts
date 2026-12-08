@@ -192,6 +192,44 @@ describe('who may read and change campaigns (§15)', () => {
   });
 });
 
+describe('staff names for the demo admin (A118.4, staff acceptance S5)', () => {
+  it('masks who paused or ended a campaign, sample staff too, on rows and headers', async () => {
+    // Sample staff show in full to the demo admin in the database's own reads; the screens mask
+    // every staff name the same way ("Last edited" and the histories already did).
+    const sasha = await staffMember(migrator, 'content_editor', {
+      name: 'Sasha Sample',
+      sample: true,
+    });
+    const paused = await live(sasha);
+    switchBrowser(sasha.browser);
+    await actions.pauseCampaignAction({ campaignId: paused.id, idempotencyKey: uuid() });
+    const ended = await live(sasha);
+    switchBrowser(sasha.browser);
+    await actions.endCampaignAction({ campaignId: ended.id, idempotencyKey: uuid() });
+
+    switchBrowser(demoAdmin.browser);
+    const pausedTab = await actions.campaignsListAction({ tab: 'paused' });
+    const pausedRow = pausedTab?.data?.rows.find((row) => row.id === paused.id);
+    expect(pausedRow?.pausedBy).toBe('S•••');
+    expect(pausedRow?.statusWords).toContain('S•••');
+    expect(pausedRow?.statusWords).not.toContain('Sasha Sample');
+    const endedTab = await actions.campaignsListAction({ tab: 'ended' });
+    const endedRow = endedTab?.data?.rows.find((row) => row.id === ended.id);
+    expect(endedRow?.endedEarly?.by).toBe('S•••');
+    expect(endedRow?.statusWords).not.toContain('Sasha Sample');
+    for (const id of [paused.id, ended.id]) {
+      const view = await actions.campaignAction({ campaignId: id });
+      expect(view?.data?.statusWords).not.toContain('Sasha Sample');
+      expect(view?.data?.statusWords).toContain('S•••');
+    }
+
+    // Everyone else reads the name.
+    switchBrowser(daniel.browser);
+    const named = await actions.campaignAction({ campaignId: paused.id });
+    expect(named?.data?.statusWords).toContain('Sasha Sample');
+  });
+});
+
 // ------------------------------------------------------------------ saves
 
 describe('saving (§5.2)', () => {

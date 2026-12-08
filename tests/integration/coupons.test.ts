@@ -195,6 +195,35 @@ describe('who may (§15)', () => {
   });
 });
 
+describe('staff names for the demo admin (A118.4, staff acceptance S5)', () => {
+  it('masks who switched a code off and who created it, sample staff too, as everywhere else', async () => {
+    // Sample staff show in full to the demo admin in the database's own reads; the screens mask
+    // every staff name the same way.
+    const sasha = await staffMember(migrator, 'admin', { name: 'Sasha Sample', sample: true });
+    const made = (await create(sasha, { cuisines: [] })).data!.coupon;
+    switchBrowser(sasha.browser);
+    await actions.switchCouponAction({
+      couponId: made.id,
+      expectedVersion: made.version,
+      idempotencyKey: uuid(),
+      on: false,
+    });
+    switchBrowser(demoAdmin.browser);
+    const off = await actions.couponsListAction({ tab: 'off', q: made.code });
+    const row = off?.data?.rows.find((item) => item.id === made.id);
+    expect(row?.statusWords).toContain('S•••');
+    expect(row?.statusWords).not.toContain('Sasha Sample');
+    const view = await actions.couponAction({ couponId: made.id });
+    expect(view?.data?.headerWords).toContain('created by S•••');
+    expect(view?.data?.headerWords).not.toContain('Sasha Sample');
+    expect(view?.data?.statusWords).not.toContain('Sasha Sample');
+
+    switchBrowser(robin.browser);
+    const named = await actions.couponAction({ couponId: made.id });
+    expect(named?.data?.headerWords).toContain('created by Sasha Sample');
+  });
+});
+
 describe('the code step (§12)', () => {
   it('asks for a code before a create once the window is over, and checks it', async () => {
     const fresh = await create(daniel);

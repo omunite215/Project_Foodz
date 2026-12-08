@@ -173,7 +173,10 @@ function rowOf(
 ): CouponRow {
   const counts = context.uses.get(row.id) ?? { held: 0, used: 0, rows: 0 };
   const status = couponStatusOf(row, now);
-  const disabledBy = row.disabledBy ? (context.names.get(row.disabledBy) ?? null) : null;
+  // Masked for the demo admin like every other staff name (staff acceptance S5).
+  const disabledBy = row.disabledBy
+    ? nameFor(viewer, row.disabledBy, context.names.get(row.disabledBy) ?? null)
+    : null;
   const statusWords = couponStatusWords(
     {
       status,
@@ -351,7 +354,9 @@ export async function getCouponView(
     const locks = locksFor({ usedCount: row.usedCount, redemptions: counts.rows });
     const [latest] = await repo.latestEvents(ctx, [row.id]);
     // No creator: it came with the seed. A creator whose name can't be read is "someone".
-    const createdBy = row.createdBy ? (context.names.get(row.createdBy) ?? 'someone') : null;
+    const createdBy = row.createdBy
+      ? (nameFor(viewer, row.createdBy, context.names.get(row.createdBy) ?? null) ?? 'someone')
+      : null;
     const status = base.status;
     const lastLines = latest ? changeLines(changesOf(latest.changes), row.type, now, zone) : [];
     const lastBy = latest
