@@ -4,11 +4,12 @@ import { type Actor, runAs } from '@/server/db/context';
 import { AppError, invalidInput } from '@/server/errors';
 import { logger } from '@/server/logger';
 import { locatePoint, locateSavedAddress } from '@/server/modules/addresses/service';
-import { getStoreStatus } from '@/server/modules/menu/service';
+import { getStoreStatus, soldOutWhen } from '@/server/modules/menu/service';
 import { promotionsTimings } from '@/server/modules/promotions/timings';
 import { cartCredits, creditCodeFor, maskCreditCode } from '@/server/modules/support/credits';
 import { blockedFor, type LimitCheck, takeAttempts } from '@/server/security/rate-limit';
 import { codeHash, rememberCode, wasConfirmed } from './code-memory';
+import { noteOpenCart } from './open-carts';
 import {
   arrivalWindow,
   cashAllowed,
@@ -140,7 +141,11 @@ interface LineView {
   view: Omit<QuoteLine, 'lineTotalCents' | 'inSubtotal'>;
 }
 
-function viewLine(line: ParsedQuoteInput['lines'][number], dish: DishRow | undefined): LineView {
+function viewLine(
+  line: ParsedQuoteInput['lines'][number],
+  dish: DishRow | undefined,
+  opensAt: Date | null,
+): LineView {
   const wanted = [...new Set(line.flavors.map(cleanFlavor).filter(Boolean))];
   const note = cleanNote(line.note);
   if (!dish) {
@@ -163,11 +168,16 @@ function viewLine(line: ParsedQuoteInput['lines'][number], dish: DishRow | undef
         droppedFlavors: [],
         flavorsOffered: [],
         note,
+        soldOutToday: null,
       },
     };
   }
   const offered = new Set(dish.flavors);
   const status = dish.isAvailable ? 'ok' : 'soldOut';
+  const soldOut = soldOutWhen(
+    { isAvailable: dish.isAvailable, soldOutAt: dish.soldOutAt?.toISOString() ?? null },
+    opensAt,
+  );
   return {
     priced: {
       key: line.key,
@@ -192,6 +202,7 @@ function viewLine(line: ParsedQuoteInput['lines'][number], dish: DishRow | undef
       droppedFlavors: wanted.filter((flavor) => !offered.has(flavor)),
       flavorsOffered: dish.flavors,
       note,
+      soldOutToday: soldOut === null ? null : soldOut === 'today',
     },
   };
 }
@@ -500,7 +511,19 @@ async function priceCart(
   ]);
 
   const dishes = new Map(facts.dishes.map((dish) => [dish.id, dish]));
-  const lines = parsed.lines.map((line) => viewLine(line, dishes.get(line.menuItemId)));
+  const opensAt = store.todayOpensAt ? new Date(store.todayOpensAt) : null;
+  const lines = parsed.lines.map((line) => viewLine(line, dishes.get(line.menuItemId), opensAt));
+  // F12.5 (§7): the dishes this cart holds, counted for the menu's warnings. Never awaited: the
+  // count is a hint, and noteOpenCart never throws.
+  if (parsed.cartToken) {
+    void noteOpenCart(
+      parsed.cartToken,
+      lines.flatMap(({ view }) =>
+        view.status === 'removed' ? [] : [{ dishId: view.menuItemId, flavors: view.flavors }],
+      ),
+      now,
+    );
+  }
 
   let code: CodeCheck | null = null;
   if (parsed.code) {
