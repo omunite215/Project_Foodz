@@ -475,11 +475,7 @@ describe('a dish taken off the menu while an order waits for payment (F12.5 §9.
     }
   });
 
-  it('cancels an unpaid order at once for a hidden dish, names it, and emails her', async (context) => {
-    // The reason is stored on the order: it needs orders_cancel_reason to allow it.
-    const [check] = await migrator.$queryRaw<{ def: string }[]>`
-      SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'orders_cancel_reason'`;
-    if (!check?.def.includes('dish-off-menu')) context.skip();
+  it('cancels an unpaid order at once for a hidden dish, names it, and emails her', async () => {
     const { who, orderId, intentId } = await waitingOrder();
     await hide('pad-thai');
     try {

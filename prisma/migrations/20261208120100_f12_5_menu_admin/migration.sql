@@ -1666,6 +1666,16 @@ ALTER TABLE "menu_orders" ENABLE ROW LEVEL SECURITY;
 CREATE POLICY menu_orders_read ON "menu_orders" FOR SELECT
   USING ((SELECT app_role()) IN ('admin', 'content_editor', 'system'));
 
+-- ---------------------------------------------------------------- a hide's cancellations (§4.5, CP2)
+
+-- "No, cancel them now" cancels the hidden dish's unpaid card orders with their own reason.
+ALTER TABLE "orders" DROP CONSTRAINT "orders_cancel_reason",
+  ADD CONSTRAINT "orders_cancel_reason" CHECK (
+    "cancel_reason" IS NULL
+    OR "cancel_reason" IN ('customer', 'payment-expired', 'account-deleted', 'staff', 'kitchen-refused', 'account-banned',
+      'dish-off-menu')
+  );
+
 -- ---------------------------------------------------------------- the nightly cleanup (§6.5)
 
 -- The cleanup deleted these uploads' files: their removed photos can no longer be put back.

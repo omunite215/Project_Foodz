@@ -2,7 +2,7 @@ import 'server-only';
 import { z } from 'zod';
 import { type DbContext, runAsSystem } from '@/server/db/context';
 import { logger } from '@/server/logger';
-import { auditOnce } from '@/server/modules/audit/service';
+import { audit, auditOnce } from '@/server/modules/audit/service';
 import { getStoreStatus } from '@/server/modules/menu/service';
 import {
   getInstanceTag,
@@ -638,6 +638,15 @@ export async function expireUnpaidOrder(
         ...(extra && { dishIds: extra.dishIds, by: extra.by }),
       },
     });
+    // CP2: a hide's cancellation is the system's, on behalf of the staff member who hid the dish.
+    if (reason === 'dish-off-menu') {
+      await audit(ctx, {
+        action: 'order.cancelled',
+        targetType: 'order',
+        targetId: orderId,
+        data: { reason, by: extra?.by ?? null, dishIds: extra?.dishIds ?? [] },
+      });
+    }
     return 'expired' as const;
   });
   if (outcome === 'expired') {
