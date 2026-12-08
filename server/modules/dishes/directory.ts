@@ -578,15 +578,52 @@ const actorKindOf = (kind: string): ActorKind =>
 
 const COMPARED = ['title', 'description'] as const;
 
+/** The orders a hide names: the ones waiting for payment and the ones it cancelled. */
+const HIDE_ORDER_LISTS = ['unpaidOrders', 'cancelledOrders'] as const;
+
+function hideOrderIds(event: repo.EventRecord): string[] {
+  if (event.kind !== 'hidden') return [];
+  const changes = recordOf(event.changes);
+  return HIDE_ORDER_LISTS.flatMap((field) => {
+    const orders = changes[field];
+    return Array.isArray(orders)
+      ? orders.flatMap((order) =>
+          isRecord(order) && typeof order.id === 'string' ? [order.id] : [],
+        )
+      : [];
+  });
+}
+
+/** A hide's order lists cut to `shown`; every list stays when `shown` is null. */
+function shownOrdersOf(changes: Record<string, unknown>, shown: ReadonlySet<string> | null) {
+  if (!shown) return changes;
+  const keep = (orders: unknown) =>
+    Array.isArray(orders)
+      ? orders.filter(
+          (order) => isRecord(order) && typeof order.id === 'string' && shown.has(order.id),
+        )
+      : [];
+  return Object.fromEntries(
+    Object.entries(changes).map(([field, value]) => [
+      field,
+      (HIDE_ORDER_LISTS as readonly string[]).includes(field) ? keep(value) : value,
+    ]),
+  );
+}
+
 function historyEntryOf(
   event: repo.EventRecord,
   of: repo.EventRecord | null,
   photo: repo.PhotoRecord | null,
   viewer: MenuViewer,
   clock: MenuClock,
+  shownOrders: ReadonlySet<string> | null,
 ): DishHistoryEntry {
   const kind = oneOf(DISH_HISTORY_KINDS, event.kind) ?? 'saved';
-  const changes = recordOf(event.changes);
+  const changes =
+    kind === 'hidden'
+      ? shownOrdersOf(recordOf(event.changes), shownOrders)
+      : recordOf(event.changes);
   const actorKind = actorKindOf(event.actorKind);
   const name = actorKind === 'staff' ? nameFor(viewer, event.actorId, event.actorName) : null;
   const by = actorWords({ kind: actorKind, name, role: event.actorRole });
@@ -659,6 +696,11 @@ export async function getDishHistory(
       return event.kind.startsWith('photo-') && typeof id === 'string' ? [id] : [];
     });
     const photos = new Map((await repo.findPhotosByIds(ctx, photoIds)).map((p) => [p.id, p]));
+    // The demo admin reads only the orders row-level security shows it: demo and sample
+    // customers' (security S1). Everyone else who reads the history reads every order.
+    const shownOrders = viewer.isDemo
+      ? await repo.readableOrderIds(ctx, page.flatMap(hideOrderIds))
+      : null;
     const last = page.at(-1);
     return {
       dishId: dish.id,
@@ -671,6 +713,7 @@ export async function getDishHistory(
           event.kind.startsWith('photo-') ? photo : null,
           viewer,
           clock,
+          shownOrders,
         );
       }),
       nextCursor: events.length > take && last ? encodeCursor(last) : null,

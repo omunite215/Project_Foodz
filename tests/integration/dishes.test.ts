@@ -3,6 +3,7 @@ import { v7 as uuid } from 'uuid';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { PrismaClient } from '@/server/db/generated/client';
 import type { DishContentView } from '@/server/modules/dishes/schema';
+import { inTurn } from '@/server/modules/promotions/in-turn';
 import { redis } from '@/server/redis';
 import type { RateLimitPolicy } from '@/server/security/rate-limit';
 import { seedCatalog } from '../../prisma/seeding';
@@ -130,11 +131,11 @@ async function dish(mode: 'draft' | 'put-on' = 'draft', extra: Record<string, un
 
 const key = () => ({ idempotencyKey: uuid() });
 
-async function unpaidOrder(dishId: string, title: string) {
+async function unpaidOrder(dishId: string, title: string, userId?: string) {
   const order = await migrator.order.create({
     data: {
       number: await fixtureOrderNumber(migrator, 20_000_000),
-      userId: mila.userId,
+      userId: userId ?? mila.userId,
       status: 'PENDING_PAYMENT',
       paymentMethod: 'CARD',
       contactName: 'Maya Lopez',
@@ -1166,6 +1167,53 @@ describe('history, photo restore and impact (§5.4, §5.5, §5.7)', () => {
         })
       )?.validationErrors,
     ).toBeDefined();
+  });
+});
+
+// ------------------------------------------------------------------ the demo admin (§11, H14)
+
+describe("the demo admin and customers' unpaid orders (§5.7, §11)", () => {
+  it("names only sample customers' orders to the demo admin, in impacts and the history", async () => {
+    const live = await dish('put-on');
+    const sam = await staffMember(migrator, 'customer', { name: 'Sam Sample', sample: true });
+    const real = await unpaidOrder(live.dishId, live.view.title);
+    const shown = await unpaidOrder(live.dishId, live.view.title, sam.userId);
+    switchBrowser(demoAdmin.browser);
+    const changes = [{ kind: 'hide' }, { kind: 'price', priceCents: 1399 }] as const;
+    const impacts = await inTurn(changes, (change) =>
+      actions.dishImpactAction({ dishId: live.dishId, change }),
+    );
+    for (const impact of impacts) {
+      expect(impact?.serverError).toBeUndefined();
+      expect(impact?.data?.unpaidOrders).toEqual([{ id: shown.id, number: shown.number }]);
+      expect(JSON.stringify(impact?.data)).not.toContain(real.number);
+    }
+
+    switchBrowser(daniel.browser);
+    const full = await actions.dishImpactAction({ dishId: live.dishId, change: { kind: 'hide' } });
+    expect(full?.data?.unpaidOrders.map((order) => order.id).toSorted()).toEqual(
+      [real.id, shown.id].toSorted(),
+    );
+    const no = await actions.hideDishAction({
+      dishId: live.dishId,
+      kitchenCanMake: false,
+      expectedUnpaidOrderIds: [real.id, shown.id],
+      ...key(),
+    });
+    expect(no?.data?.cancelled).toHaveLength(2);
+    const history = await actions.dishHistoryAction({ dishId: live.dishId });
+    const hidden = history?.data?.entries.find((entry) => entry.kind === 'hidden');
+    expect(hidden?.details.join(' ')).toContain(real.number);
+
+    switchBrowser(demoAdmin.browser);
+    const demoHistory = await actions.dishHistoryAction({ dishId: live.dishId });
+    const demoHidden = demoHistory?.data?.entries.find((entry) => entry.kind === 'hidden');
+    expect(demoHidden?.details).toEqual([`Cancelled unpaid order ${shown.number}`]);
+    expect(JSON.stringify(demoHistory?.data)).not.toContain(real.number);
+    // The demo admin can't undo, so no Undo notice names an order to it.
+    expect(
+      (await actions.undoDishAction({ eventId: no.data!.undo!.eventId }))?.serverError?.code,
+    ).toBe('DEMO_READ_ONLY');
   });
 });
 

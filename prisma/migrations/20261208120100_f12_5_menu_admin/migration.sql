@@ -1582,7 +1582,8 @@ $$;
 
 -- What a change touches (§5.7), for staff: counts that row-level security would hide from them,
 -- the card orders waiting for payment, and campaigns that feature the dish, link to its current or
--- old addresses, or name its price in their title or subtitle.
+-- old addresses, or name its price in their title or subtitle. The demo admin is told only of
+-- demo and sample customers' orders, as `orders_read` shows it.
 CREATE OR REPLACE FUNCTION app_dish_facts(target uuid) RETURNS jsonb
   LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public
   AS $$
@@ -1608,6 +1609,7 @@ BEGIN
     'favorites', (SELECT count(*) FROM favorites WHERE menu_item_id = target),
     'unpaidOrders', coalesce((SELECT jsonb_agg(jsonb_build_object('id', o.id, 'number', o.number) ORDER BY o.number)
       FROM orders o WHERE o.status = 'PENDING_PAYMENT'
+        AND (NOT app_is_demo() OR app_shown_to_demo(o.user_id))
         AND EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND oi.menu_item_id = target)), '[]'),
     'oldSlugs', to_jsonb(addresses[2:]),
     'priceWords', price_words,

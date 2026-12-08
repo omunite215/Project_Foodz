@@ -411,6 +411,19 @@ export function lastOrderSave(ctx: DbContext, cuisine: Cuisine) {
 
 // ------------------------------------------------------------------ names
 
+/** The orders among `ids` the caller may read: row-level security decides. */
+export async function readableOrderIds(
+  ctx: DbContext,
+  ids: readonly string[],
+): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const rows = await db(ctx).order.findMany({
+    where: { id: { in: [...new Set(ids)] } },
+    select: { id: true },
+  });
+  return new Set(rows.map((row) => row.id));
+}
+
 /** Staff names, masked for the demo admin by the definer (F12's `app_staff_names`). */
 export async function staffNames(ctx: DbContext, ids: readonly (string | null)[]) {
   const unique = [...new Set(ids.filter((id): id is string => id !== null))];
