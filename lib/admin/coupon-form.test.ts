@@ -45,6 +45,26 @@ describe('coupon money and limits', () => {
   });
 });
 
+describe('refusals the form can name before the review (staff acceptance N9)', () => {
+  it('keeps CREDIT- for store credit, whatever the case typed', () => {
+    const result = checkCoupon({ ...thai, code: 'credit-may' });
+    expect(result.ok ? null : result.fields.code).toBe('CREDIT- is kept for store credit.');
+  });
+
+  it("won't take a total below the uses already made", () => {
+    const below = checkCoupon({ ...thai, usageLimit: '90' }, { usedCount: 100 });
+    expect(below.ok ? null : below.fields.usageLimit).toBe(
+      "100 have already used it. The total can't be lower than 100.",
+    );
+    expect(checkCoupon({ ...thai, usageLimit: '0' }, { usedCount: 1 })).toMatchObject({
+      ok: false,
+      fields: { usageLimit: 'Enter 1 or more, or leave it empty.' },
+    });
+    expect(checkCoupon({ ...thai, usageLimit: '100' }, { usedCount: 100 }).ok).toBe(true);
+    expect(checkCoupon({ ...thai, usageLimit: '' }, { usedCount: 100 }).ok).toBe(true);
+  });
+});
+
 describe('the coupon terms', () => {
   it('checks THAI20 and sends its Boston dates', () => {
     const result = checkCoupon(thai);

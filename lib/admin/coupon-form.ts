@@ -4,6 +4,7 @@ import {
   type CouponTermsInput,
   couponTermsInput,
 } from '@/server/modules/coupons/schema';
+import { COUPON_REFUSALS, termsProblemWords } from '@/server/modules/coupons/text';
 
 /*
  * The coupon editor's form (F12 design 6.2): money typed as dollars ("25.00"), limits as plain
@@ -183,9 +184,14 @@ export function couponProblemsOf(fields: Record<string, string>): CouponProblems
     .toSorted((a, b) => order.indexOf(a.field) - order.indexOf(b.field));
 }
 
-/** The checked terms, or every problem on its field (design 6.2's words). */
+/**
+ * The checked terms, or every problem on its field (design 6.2's words). Refusals the form can
+ * know are named here too, before the review: `CREDIT-` and a total below `usedCount`, the uses
+ * already made (staff acceptance N9). A code already taken needs the server, at the review.
+ */
 export function checkCoupon(
   values: CouponFormValues,
+  { usedCount = 0 }: { usedCount?: number } = {},
 ):
   | { ok: true; terms: CouponTermsInput }
   | { ok: false; fields: Record<string, string>; problems: CouponProblems } {
@@ -205,6 +211,13 @@ export function checkCoupon(
       const field = couponFieldOf(issue.path.join('.'));
       fields[field] ??= issue.message.startsWith('Invalid') ? genericWords(field) : issue.message;
     }
+  }
+  if (values.code.trim().toUpperCase().startsWith('CREDIT-')) {
+    fields.code ??= termsProblemWords({ field: 'code', code: 'CODE_RESERVED' });
+  }
+  const total = limitOf(values.usageLimit);
+  if (total !== null && total > 0 && total < usedCount) {
+    fields.usageLimit ??= COUPON_REFUSALS.belowUses(usedCount);
   }
   if (Object.keys(fields).length > 0 || !parsed.success) {
     return { ok: false, fields, problems: couponProblemsOf(fields) };

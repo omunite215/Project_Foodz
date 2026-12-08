@@ -525,7 +525,7 @@ function Editor({
       setFormAlert("You're offline. Your changes stay on this page until you're back online.");
       return;
     }
-    const checked = checkCoupon(values);
+    const checked = checkCoupon(values, { usedCount: current?.usedCount ?? 0 });
     if (!checked.ok) {
       showFields(checked.fields);
       return;
