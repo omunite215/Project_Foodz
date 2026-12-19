@@ -4,6 +4,8 @@ import { CircleAlert, Clock, ImagePlus, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import {
   confirmUploadAction,
+  cropMenuPhotoAction,
+  menuPhotoStatusAction,
   requestUploadAction,
   uploadStatusAction,
 } from '@/server/modules/uploads/actions';
@@ -17,6 +19,7 @@ import {
   PHOTO_ACCEPT,
   type PhotoPurpose,
   type PhotoQueue,
+  type PhotoQueueOptions,
   type PhotoTile,
   type PhotoTileState,
 } from '@/lib/photo-uploads';
@@ -54,6 +57,8 @@ export interface PhotoUploads {
   clear: () => void;
   /** A thumbnail's link lapsed: ask for a fresh one. */
   refresh: (key: string) => void;
+  /** Menu photos: "Crop to a circle" for a photo with a background (F12.5 A130.3). */
+  crop: (key: string) => void;
   /** A draft read after the page drew (S2.10): its uploads join and draw again. */
   keep: (kept: KeptUpload[]) => void;
 }
@@ -66,6 +71,10 @@ export interface UsePhotoUploadsOptions {
   kept?: KeptUpload[];
   /** Called whenever the ready ids change (to keep them with a draft). */
   onReadyChange?: (uploadIds: string[]) => void;
+  /** The purpose's own size limit (menu photos: 8 MB). */
+  maxBytes?: number;
+  /** The purpose's own words for refusals found in the browser. */
+  words?: PhotoQueueOptions['words'];
 }
 
 const deps = {
@@ -77,12 +86,29 @@ const deps = {
   announce: (message: string) => announce(message),
 };
 
+/**
+ * Menu photos (F12.5 §6.1) poll their own status, which also answers a photo with a background
+ * and its private preview, show the server's refusal words, and can be cropped to a circle.
+ */
+const menuDeps = {
+  ...deps,
+  status: (uploadId: string) => callAction(() => menuPhotoStatusAction({ uploadId })),
+  crop: (uploadId: string) => callAction(() => cropMenuPhotoAction({ uploadId })),
+};
+
 export function usePhotoUploads(options: UsePhotoUploadsOptions): PhotoUploads {
   const [queue] = useState<PhotoQueue>(() =>
     createPhotoQueue(
-      { purpose: options.purpose, max: options.max, kept: options.kept },
+      {
+        purpose: options.purpose,
+        max: options.max,
+        kept: options.kept,
+        maxBytes: options.maxBytes,
+        words: options.words,
+        serverWords: options.purpose === 'MENU_IMAGE',
+      },
       // The status shape is checked by the queue; the action's type is the same union.
-      deps,
+      options.purpose === 'MENU_IMAGE' ? menuDeps : deps,
     ),
   );
   const onReadyChange = options.onReadyChange;
@@ -100,6 +126,7 @@ export function usePhotoUploads(options: UsePhotoUploadsOptions): PhotoUploads {
     remove: (key) => queue.remove(key),
     clear: () => queue.clear(),
     refresh: (key) => queue.refresh(key),
+    crop: (key) => queue.crop(key),
     keep: (kept) => queue.keep(kept),
   };
 }
