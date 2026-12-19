@@ -23,23 +23,31 @@ import type {
 export interface Window {
   from: IsoDate;
   to: IsoDate;
-  /** Count only what happened before this instant (Today so far's comparison). */
-  until?: Date;
+  /** The UTC instants of the first day's midnight and the midnight after the last. */
+  start: Date;
+  end: Date;
 }
 
 const inScope = (demo: boolean) =>
   demo ? Prisma.sql`f.in_demo_scope` : Prisma.sql`f.in_store_scope`;
 
 const inWindow = (window: Window) => Prisma.sql`
-  f.ordered_at >= app_store_day_start(${window.from}::date)
-  AND f.ordered_at < app_store_day_start(${window.to}::date + 1)
-  ${window.until ? Prisma.sql`AND f.ordered_at < ${window.until}::timestamp(3)` : Prisma.empty}`;
+  f.ordered_at >= ${window.start}::timestamp(3) AND f.ordered_at < ${window.end}::timestamp(3)`;
 
 /** The pool rule for deliveries, sessions and ledger days (contract §1.2). */
 const poolScope = (demo: boolean, pool: Prisma.Sql, userId: Prisma.Sql) =>
   demo
     ? Prisma.sql`(${pool} = 'DEMO' OR app_shown_to_demo(${userId}))`
     : Prisma.sql`${pool} <> 'DEMO'`;
+
+/**
+ * The reads are small aggregates whose plans look costly to Postgres (the view's per-order
+ * subqueries), so it would compile them with JIT first: hundreds of milliseconds for a query
+ * that runs in tens. Off for this transaction only.
+ */
+export async function skipJit(ctx: DbContext) {
+  await db(ctx).$queryRaw`SELECT set_config('jit', 'off', true)`;
+}
 
 export async function storeClock(ctx: DbContext) {
   const rows = await db(ctx).$queryRaw<{ today: string; now: Date; zone: string }[]>`
@@ -51,15 +59,13 @@ export async function storeClock(ctx: DbContext) {
 
 /** The first store day with an order in the scope, or null on a fresh install. */
 export async function firstDay(ctx: DbContext, demo: boolean): Promise<IsoDate | null> {
-  const scope = demo
-    ? Prisma.sql`app_shown_to_demo(o.user_id)`
-    : Prisma.sql`NOT app_user_is_demo(o.user_id)`;
+  const scope = inScope(demo);
   // Ordered by the indexed expression, so the first match ends the scan.
   const rows = await db(ctx).$queryRaw<{ day: string }[]>`
-    SELECT app_store_date(coalesce(o.placed_at, o.created_at))::text AS day
-    FROM orders o
+    SELECT app_store_date(f.ordered_at)::text AS day
+    FROM analytics_order_facts f
     WHERE ${scope}
-    ORDER BY coalesce(o.placed_at, o.created_at)
+    ORDER BY f.ordered_at
     LIMIT 1`;
   return rows[0]?.day ?? null;
 }
@@ -178,8 +184,8 @@ export function campaignFacts(
   return db(ctx).$queryRaw<CampaignFacts[]>`
     WITH live AS (
       SELECT c.id, c.title, c.placement::text AS placement, c.coupon_id, cp.code,
-        greatest(c.starts_at, app_store_day_start(${window.from}::date)) AS live_from,
-        least(c.ends_at, c.ended_early_at, app_store_day_start(${window.to}::date + 1), app_now())
+        greatest(c.starts_at, ${window.start}::timestamp(3)) AS live_from,
+        least(c.ends_at, c.ended_early_at, ${window.end}::timestamp(3), app_now())
           AS live_to
       FROM campaigns c
       LEFT JOIN coupons cp ON cp.id = c.coupon_id
@@ -255,7 +261,6 @@ export async function courierRows(
   ctx: DbContext,
   demo: boolean,
   window: Window,
-  bounds: { start: Date; end: Date },
 ): Promise<CourierRows> {
   const sessions = await db(ctx).$queryRaw<CourierRows['sessions']>`
     SELECT s.partner_id::text AS "partnerId", u.name, s.started_at AS "startedAt",
@@ -263,8 +268,8 @@ export async function courierRows(
     FROM partner_online_sessions s
     JOIN delivery_partners dp ON dp.id = s.partner_id
     JOIN users u ON u.id = dp.user_id
-    WHERE s.started_at < ${bounds.end}::timestamp(3)
-      AND (s.ended_at IS NULL OR s.ended_at > ${bounds.start}::timestamp(3))
+    WHERE s.started_at < ${window.end}::timestamp(3)
+      AND (s.ended_at IS NULL OR s.ended_at > ${window.start}::timestamp(3))
       AND ${poolScope(demo, Prisma.sql`s.pool`, Prisma.sql`dp.user_id`)}`;
   const deliveries = await db(ctx).$queryRaw<CourierRows['deliveries']>`
     SELECT d.partner_id::text AS "partnerId", u.name, app_store_date(d.delivered_at)::text AS day,
@@ -273,8 +278,8 @@ export async function courierRows(
     FROM deliveries d
     JOIN delivery_partners dp ON dp.id = d.partner_id
     JOIN users u ON u.id = dp.user_id
-    WHERE d.status = 'DELIVERED' AND d.delivered_at >= ${bounds.start}::timestamp(3)
-      AND d.delivered_at < ${bounds.end}::timestamp(3)
+    WHERE d.status = 'DELIVERED' AND d.delivered_at >= ${window.start}::timestamp(3)
+      AND d.delivered_at < ${window.end}::timestamp(3)
       AND ${poolScope(demo, Prisma.sql`d.pool`, Prisma.sql`dp.user_id`)}`;
   const ledger = await db(ctx).$queryRaw<CourierRows['ledger']>`
     SELECT l.partner_id::text AS "partnerId", u.name, l.day::text AS day,

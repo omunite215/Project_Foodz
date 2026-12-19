@@ -9,7 +9,6 @@ import { comparisonOf } from '@/lib/analytics/compare';
 import {
   addDays,
   canReadFile,
-  type IsoDate,
   pointsOf,
   type RangeRefusal,
   resolveRange,
@@ -76,12 +75,22 @@ function requireSection(actor: UserActor, section: SectionId) {
   if (!can(actor.role, { analytics: [SECTION_PERMISSION[section]] })) throw sectionNotAllowed();
 }
 
-/** The range, its comparison and its points, from the store's clock and first day. */
+/** A section's frame plus the UTC bounds of its range and comparison, read once. */
+interface ReadFrame extends Frame {
+  window: repo.Window;
+  earlier: repo.Window | null;
+}
+
+/**
+ * The range, its comparison and its points, from the store's clock and first day. The windows
+ * carry their store midnights as instants, so each read filters the indexed column on plain
+ * values the planner can estimate.
+ */
 async function frameFor(
   ctx: DbContext,
   shape: Shape,
   query: Pick<RangeQuery, 'from' | 'to' | 'compare'>,
-): Promise<Frame & { today: IsoDate; zone: string; now: Date }> {
+): Promise<ReadFrame> {
   const clock = await repo.storeClock(ctx);
   const first = await repo.firstDay(ctx, shape.demo);
   const resolved = resolveRange(query, first, clock.today);
@@ -95,6 +104,14 @@ async function frameFor(
       state: first === null || earlier.from < first ? 'before-figures' : 'ok',
     };
   }
+  const compared = comparison.state === 'ok' && comparison.from && comparison.to;
+  const [start, end, earlierStart, earlierEnd] = await repo.midnights(ctx, [
+    range.from,
+    addDays(range.to, 1),
+    comparison.from ?? range.from,
+    addDays(comparison.to ?? range.to, 1),
+  ]);
+  if (!start || !end || !earlierStart || !earlierEnd) throw new Error('store days unavailable');
   return {
     range,
     comparison,
@@ -105,33 +122,35 @@ async function frameFor(
         : [],
     asOf: clock.now.toISOString(),
     shape,
-    today: clock.today,
-    zone: clock.zone,
-    now: clock.now,
+    window: { from: range.from, to: range.to, start, end },
+    earlier:
+      compared && comparison.from && comparison.to
+        ? { from: comparison.from, to: comparison.to, start: earlierStart, end: earlierEnd }
+        : null,
   };
 }
 
-/** The comparison's window, when there is one to read. */
-const earlierWindow = (frame: Frame): repo.Window | null =>
-  frame.comparison.state === 'ok' && frame.comparison.from && frame.comparison.to
-    ? { from: frame.comparison.from, to: frame.comparison.to }
-    : null;
-
-async function orderDays(ctx: DbContext, frame: Frame) {
-  const earlier = earlierWindow(frame);
-  const [days, earlierDays] = await Promise.all([
-    repo.dayFacts(ctx, frame.shape.demo, frame.range),
-    earlier ? repo.dayFacts(ctx, frame.shape.demo, earlier) : Promise.resolve([]),
-  ]);
+async function orderDays(ctx: DbContext, frame: ReadFrame) {
+  const { earlier } = frame;
+  // One query at a time: they share the transaction's connection.
+  const days = await repo.dayFacts(ctx, frame.shape.demo, frame.window);
+  const earlierDays = earlier ? await repo.dayFacts(ctx, frame.shape.demo, earlier) : [];
   return { days, earlier: earlierDays };
 }
 
 const read = <T>(work: (ctx: DbContext) => Promise<T>) =>
-  runAsSystem('analytics-read', work, { timeoutMs: 20_000 });
+  runAsSystem(
+    'analytics-read',
+    async (ctx) => {
+      await repo.skipJit(ctx);
+      return work(ctx);
+    },
+    { timeoutMs: 20_000 },
+  );
 
 type Builder<S extends SectionId> = (
   ctx: DbContext,
-  frame: Frame,
+  frame: ReadFrame,
   input: unknown,
 ) => Promise<SectionOf<S>>;
 
@@ -139,29 +158,25 @@ const BUILDERS: { [S in SectionId]: Builder<S> } = {
   sales: async (ctx, frame) => salesSection(frame, await orderDays(ctx, frame)),
   payments: async (ctx, frame) => paymentsSection(frame, await orderDays(ctx, frame)),
   orders: async (ctx, frame) => {
-    const earlier = earlierWindow(frame);
+    const { earlier } = frame;
     const none = { customers: 0, returning: 0 };
-    const [days, customers, earlierCustomers] = await Promise.all([
-      orderDays(ctx, frame),
-      repo.customerCounts(ctx, frame.shape.demo, frame.range),
-      earlier ? repo.customerCounts(ctx, frame.shape.demo, earlier) : Promise.resolve(none),
-    ]);
+    const days = await orderDays(ctx, frame);
+    const customers = await repo.customerCounts(ctx, frame.shape.demo, frame.window);
+    const earlierCustomers = earlier
+      ? await repo.customerCounts(ctx, frame.shape.demo, earlier)
+      : none;
     return ordersSection(frame, { ...days, customers, earlierCustomers });
   },
   refunds: async (ctx, frame) => {
-    const [days, cancelReasons] = await Promise.all([
-      orderDays(ctx, frame),
-      repo.cancelReasons(ctx, frame.shape.demo, frame.range),
-    ]);
+    const days = await orderDays(ctx, frame);
+    const cancelReasons = await repo.cancelReasons(ctx, frame.shape.demo, frame.window);
     return refundsSection(frame, { ...days, cancelReasons });
   },
   codes: async (ctx, frame) => {
-    const earlier = earlierWindow(frame);
-    const [days, codes, earlierCodes] = await Promise.all([
-      orderDays(ctx, frame),
-      repo.codeFacts(ctx, frame.shape.demo, frame.range),
-      earlier ? repo.codeFacts(ctx, frame.shape.demo, earlier) : Promise.resolve([]),
-    ]);
+    const { earlier } = frame;
+    const days = await orderDays(ctx, frame);
+    const codes = await repo.codeFacts(ctx, frame.shape.demo, frame.window);
+    const earlierCodes = earlier ? await repo.codeFacts(ctx, frame.shape.demo, earlier) : [];
     return codesSection(frame, {
       codes,
       earlierCodes,
@@ -171,47 +186,37 @@ const BUILDERS: { [S in SectionId]: Builder<S> } = {
   },
   campaigns: async (ctx, frame) =>
     campaignsSection(frame, {
-      campaigns: await repo.campaignFacts(ctx, frame.shape.demo, frame.range),
+      campaigns: await repo.campaignFacts(ctx, frame.shape.demo, frame.window),
       today: frame.range.includesToday ? frame.range.to : '',
     }),
   dishes: async (ctx, frame, input) => {
     const query = dishesInput.parse(input);
     return dishesSection(frame, {
-      dishes: await repo.dishFacts(ctx, frame.shape.demo, frame.range),
+      dishes: await repo.dishFacts(ctx, frame.shape.demo, frame.window),
       query,
     });
   },
   delivery: async (ctx, frame) => {
-    const earlier = earlierWindow(frame);
-    const [days, minutes, earlierMinutes] = await Promise.all([
-      orderDays(ctx, frame),
-      repo.doorMinutes(ctx, frame.shape.demo, frame.range),
-      earlier ? repo.doorMinutes(ctx, frame.shape.demo, earlier) : Promise.resolve([]),
-    ]);
+    const { earlier } = frame;
+    const days = await orderDays(ctx, frame);
+    const minutes = await repo.doorMinutes(ctx, frame.shape.demo, frame.window);
+    const earlierMinutes = earlier ? await repo.doorMinutes(ctx, frame.shape.demo, earlier) : [];
     return deliverySection(frame, { ...days, minutes, earlierMinutes });
   },
   couriers: async (ctx, frame) => couriersSection(frame, await courierFigures(ctx, frame)),
 };
 
-/** Couriers in four reads over the range and its comparison together, split afterwards. */
-async function courierFigures(ctx: DbContext, frame: Frame & { now?: Date }) {
-  const earlier = earlierWindow(frame);
-  const from = earlier?.from ?? frame.range.from;
-  const [start, end, earlierStart, earlierEnd] = await repo.midnights(ctx, [
-    frame.range.from,
-    addDays(frame.range.to, 1),
-    earlier?.from ?? frame.range.from,
-    addDays(earlier?.to ?? frame.range.from, 1),
-  ]);
-  if (!start || !end || !earlierStart || !earlierEnd) throw new Error('store days unavailable');
-  const rows = await repo.courierRows(
-    ctx,
-    frame.shape.demo,
-    { from, to: frame.range.to },
-    { start: earlier ? earlierStart : start, end },
-  );
+/** Couriers in three reads over the range and its comparison together, split afterwards. */
+async function courierFigures(ctx: DbContext, frame: ReadFrame) {
+  const { earlier, window } = frame;
+  const rows = await repo.courierRows(ctx, frame.shape.demo, {
+    from: earlier?.from ?? window.from,
+    to: window.to,
+    start: earlier?.start ?? window.start,
+    end: window.end,
+  });
   const now = new Date(frame.asOf);
-  const build = (window: repo.Window, bounds: { start: Date; end: Date }): CourierFacts[] => {
+  const build = (part: repo.Window): CourierFacts[] => {
     const byId = new Map<string, CourierFacts>();
     const courier = (id: string, name: string) => {
       const found = byId.get(id);
@@ -233,16 +238,16 @@ async function courierFigures(ctx: DbContext, frame: Frame & { now?: Date }) {
       sessionsBy.set(session.partnerId, [...(sessionsBy.get(session.partnerId) ?? []), session]);
     }
     for (const [id, sessions] of sessionsBy) {
-      courier(id, '').onlineSeconds = onlineSecondsWithin(sessions, bounds.start, bounds.end, now);
+      courier(id, '').onlineSeconds = onlineSecondsWithin(sessions, part.start, part.end, now);
     }
     for (const delivery of rows.deliveries) {
-      if (delivery.day < window.from || delivery.day > window.to) continue;
+      if (delivery.day < part.from || delivery.day > part.to) continue;
       const row = courier(delivery.partnerId, delivery.name);
       row.deliveries += 1;
       if (delivery.roadSeconds !== null) row.roadSeconds.push(delivery.roadSeconds);
     }
     for (const day of rows.ledger) {
-      if (day.day < window.from || day.day > window.to) continue;
+      if (day.day < part.from || day.day > part.to) continue;
       // F9's own figure: delivery pay + tips + adjustments, never worked out again (C 172).
       courier(day.partnerId, day.name).earned += reportFigures(
         {
@@ -259,13 +264,13 @@ async function courierFigures(ctx: DbContext, frame: Frame & { now?: Date }) {
     }
     return [...byId.values()];
   };
-  const inWindow = (window: repo.Window) =>
-    rows.deliveries.filter((d) => d.day >= window.from && d.day <= window.to);
+  const inPart = (part: repo.Window) =>
+    rows.deliveries.filter((d) => d.day >= part.from && d.day <= part.to);
   return {
-    couriers: build(frame.range, { start, end }),
-    earlierCouriers: earlier ? build(earlier, { start: earlierStart, end: earlierEnd }) : [],
-    deliveryDays: inWindow(frame.range),
-    earlierDeliveryDays: earlier ? inWindow(earlier) : [],
+    couriers: build(window),
+    earlierCouriers: earlier ? build(earlier) : [],
+    deliveryDays: inPart(window),
+    earlierDeliveryDays: earlier ? inPart(earlier) : [],
   };
 }
 
@@ -297,12 +302,22 @@ export async function overviewToday(actor: UserActor): Promise<TodaySoFar> {
     const compareDay = addDays(clock.today, -7);
     const moved = addStoreDays(clock.today, wall.time, -7, clock.zone, 'first');
     const until = moved.ok ? moved.at : new Date(clock.now.getTime() - 7 * 86_400_000);
-    const today = { from: clock.today, to: clock.today };
-    const [days, earlier, minutes] = await Promise.all([
-      repo.dayFacts(ctx, shape.demo, today),
-      repo.dayFacts(ctx, shape.demo, { from: compareDay, to: compareDay, until }),
-      repo.doorMinutes(ctx, shape.demo, today),
+    const [start, end, earlierStart, earlierEnd] = await repo.midnights(ctx, [
+      clock.today,
+      addDays(clock.today, 1),
+      compareDay,
+      addDays(compareDay, 1),
     ]);
+    if (!start || !end || !earlierStart || !earlierEnd) throw new Error('store days unavailable');
+    const today = { from: clock.today, to: clock.today, start, end };
+    const days = await repo.dayFacts(ctx, shape.demo, today);
+    const earlier = await repo.dayFacts(ctx, shape.demo, {
+      from: compareDay,
+      to: compareDay,
+      start: earlierStart,
+      end: until < earlierEnd ? until : earlierEnd,
+    });
+    const minutes = await repo.doorMinutes(ctx, shape.demo, today);
     return todaySoFar({
       day: clock.today,
       asOf: clock.now.toISOString(),
@@ -328,8 +343,8 @@ export async function exportOverviewFile(actor: UserActor, input: unknown): Prom
   const csv = await read(async (ctx) => {
     const frame = await frameFor(ctx, shape, query);
     return overviewCsv(body.file, frame, {
-      days: () => repo.dayFacts(ctx, shape.demo, frame.range),
-      minutes: () => repo.doorMinutes(ctx, shape.demo, frame.range),
+      days: () => repo.dayFacts(ctx, shape.demo, frame.window),
+      minutes: () => repo.doorMinutes(ctx, shape.demo, frame.window),
       section: (section, extra) => BUILDERS[section](ctx, frame, { ...query, ...extra }),
     });
   });

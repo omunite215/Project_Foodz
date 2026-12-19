@@ -585,6 +585,10 @@ export function dishesSection(
   });
   const rest = ranked.slice(TOP_DISHES);
   const restSold = rest.reduce((total, dish) => total + dish.sold, 0);
+  // The sum is a count too: from fewer than 5 orders (at most the rows' orders together, and
+  // at most the dishes sold) it is hidden like any other.
+  const restOrders = rest.reduce((total, dish) => total + dish.orders, 0);
+  const restHidden = sumHidden || tooFewOrders(Math.min(restOrders, restSold), exact);
   const restSales = rest.reduce((total, dish) => total + dish.itemSales, 0);
   const totalSold = filtered.reduce((total, dish) => total + dish.sold, 0);
   const totalSales = filtered.reduce((total, dish) => total + dish.itemSales, 0);
@@ -598,7 +602,7 @@ export function dishesSection(
       rest.length > 0
         ? {
             dishes: rest.length,
-            sold: sumHidden ? SUPPRESSED : figure(restSold, null, 'count', 'off'),
+            sold: restHidden ? SUPPRESSED : figure(restSold, null, 'count', 'off'),
             ...(money && { itemSales: figure(restSales, null, 'money', 'off') }),
           }
         : null,
