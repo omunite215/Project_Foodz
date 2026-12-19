@@ -14,7 +14,7 @@ describe('the staff shell with campaigns and coupons (F12 §15)', () => {
   it('sends a content editor to campaigns, with a sidebar, and no coupons', () => {
     expect(staffShellOf(facts('content_editor'), null, now)).toMatchObject({
       kind: 'staff',
-      screens: ['campaigns'],
+      screens: ['overview', 'campaigns'],
       home: '/admin/campaigns',
       sidebar: true,
     });
@@ -31,5 +31,26 @@ describe('the staff shell with campaigns and coupons (F12 §15)', () => {
     expect(admin).toMatchObject({ home: '/admin/orders' });
     const kitchen = staffShellOf(facts('kitchen'), null, now);
     expect(kitchen).toMatchObject({ screens: ['orderBoard'], sidebar: false });
+  });
+});
+
+describe('the overview in the staff shell (F16 A214.1)', () => {
+  it('lists the overview first for admin, the demo admin, support and the content editor', () => {
+    for (const [role, isDemo] of [
+      ['admin', false],
+      ['admin', true],
+      ['support', false],
+      ['content_editor', false],
+    ] as const) {
+      const shell = staffShellOf(facts(role, isDemo), null, now);
+      expect(shell.kind === 'staff' && shell.screens[0]).toBe('overview');
+    }
+  });
+
+  it('never lists it for the kitchen, and keeps every home as it was', () => {
+    const kitchen = staffShellOf(facts('kitchen'), null, now);
+    expect(kitchen.kind === 'staff' && kitchen.screens).not.toContain('overview');
+    expect(staffShellOf(facts('admin'), null, now)).toMatchObject({ home: '/admin/orders' });
+    expect(staffShellOf(facts('support'), null, now)).toMatchObject({ home: '/admin/orders' });
   });
 });

@@ -68,6 +68,8 @@ export const STAFF_ROLE_LABELS: Record<StaffRole, string> = {
  * SUPPORT, ADMIN and the demo admin (A18.1); its badge comes from `partnerBadgeAction`.
  */
 export type StaffScreen =
+  // F16 A214.1: the overview, first, for every role that reads analytics (not KITCHEN).
+  | 'overview'
   | 'orderBoard'
   | 'support'
   | 'users'

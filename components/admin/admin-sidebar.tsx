@@ -2,6 +2,7 @@
 
 import {
   Bike,
+  ChartColumn,
   LogOut,
   Map as MapIcon,
   Megaphone,
@@ -58,6 +59,7 @@ import { roleLabel, useStaffShell } from './staff-shell-context';
  */
 
 const SCREENS = {
+  overview: { label: 'Overview', href: '/admin/overview' satisfies Route, icon: ChartColumn },
   orderBoard: { label: 'Order board', href: '/admin/orders' satisfies Route, icon: SquareKanban },
   support: { label: 'Support', href: '/admin/support' satisfies Route, icon: LifeBuoy },
   // F11 1.1: no count badge (nothing on the list needs action).

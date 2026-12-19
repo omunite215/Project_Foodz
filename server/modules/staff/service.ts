@@ -80,7 +80,10 @@ export function staffShellOf(
   // ADMIN and the demo admin.
   const campaigns = can(role, { campaign: ['read'] });
   const coupons = can(role, { coupon: ['read'] });
+  // F16 A214.1: the overview for ADMIN, the demo admin, SUPPORT and CONTENT_EDITOR.
+  const overview = can(role, { analytics: ['read'] });
   const screens: StaffScreen[] = [
+    ...(overview ? (['overview'] as const) : []),
     ...(board ? (['orderBoard'] as const) : []),
     ...(support ? (['support'] as const) : []),
     ...(users ? (['users'] as const) : []),
