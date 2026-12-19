@@ -138,15 +138,25 @@ async function orderDays(ctx: DbContext, frame: ReadFrame) {
   return { days, earlier: earlierDays };
 }
 
-const read = <T>(work: (ctx: DbContext) => Promise<T>) =>
-  runAsSystem(
-    'analytics-read',
-    async (ctx) => {
-      await repo.skipJit(ctx);
-      return work(ctx);
-    },
-    { timeoutMs: 20_000 },
-  );
+const readTooSlow = () =>
+  new AppError('READ_TOO_SLOW', 'That took too long to add up. Try a shorter range.', 503);
+
+/** Every overview read: as the platform, JIT off, each statement cancelled after 5 s. */
+export async function analyticsRead<T>(work: (ctx: DbContext) => Promise<T>): Promise<T> {
+  try {
+    return await runAsSystem(
+      'analytics-read',
+      async (ctx) => {
+        await repo.limitRead(ctx);
+        return work(ctx);
+      },
+      { timeoutMs: 20_000 },
+    );
+  } catch (error) {
+    if (repo.cancelledByTimeout(error)) throw readTooSlow();
+    throw error;
+  }
+}
 
 type Builder<S extends SectionId> = (
   ctx: DbContext,
@@ -283,7 +293,7 @@ export async function overviewSection<S extends SectionId>(
   requireSection(actor, section);
   const query = section === 'dishes' ? dishesInput.parse(input) : rangeInput.parse(input);
   const shape = shapeOf(actor.role, actor.isDemo);
-  return read(async (ctx) => {
+  return analyticsRead(async (ctx) => {
     const frame = await frameFor(ctx, shape, query);
     return BUILDERS[section](ctx, frame, query);
   });
@@ -296,7 +306,7 @@ export async function overviewSection<S extends SectionId>(
 export async function overviewToday(actor: UserActor): Promise<TodaySoFar> {
   if (!can(actor.role, { analytics: ['read-service'] })) throw sectionNotAllowed();
   const shape = shapeOf(actor.role, actor.isDemo);
-  return read(async (ctx) => {
+  return analyticsRead(async (ctx) => {
     const clock = await repo.storeClock(ctx);
     const wall = toStoreWall(clock.now, clock.zone);
     const compareDay = addDays(clock.today, -7);
@@ -340,7 +350,7 @@ export async function exportOverviewFile(actor: UserActor, input: unknown): Prom
   if (!canReadFile(actor.role, body.file)) throw sectionNotAllowed();
   const shape = shapeOf(actor.role, actor.isDemo);
   const query = { from: body.from, to: body.to, compare: 'none' as const };
-  const csv = await read(async (ctx) => {
+  const csv = await analyticsRead(async (ctx) => {
     const frame = await frameFor(ctx, shape, query);
     return overviewCsv(body.file, frame, {
       days: () => repo.dayFacts(ctx, shape.demo, frame.window),

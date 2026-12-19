@@ -129,6 +129,7 @@ export type AppErrorCode =
   | 'RANGE_TOO_LONG'
   | 'RANGE_BEFORE_FIGURES'
   | 'SECTION_NOT_ALLOWED'
+  | 'READ_TOO_SLOW'
   // Sign-in and account flows.
   | 'INVALID_CREDENTIALS'
   | 'ACCOUNT_SUSPENDED'

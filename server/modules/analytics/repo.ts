@@ -43,10 +43,25 @@ const poolScope = (demo: boolean, pool: Prisma.Sql, userId: Prisma.Sql) =>
 /**
  * The reads are small aggregates whose plans look costly to Postgres (the view's per-order
  * subqueries), so it would compile them with JIT first: hundreds of milliseconds for a query
- * that runs in tens. Off for this transaction only.
+ * that runs in tens. Off for this transaction only. Each statement also stops after 5 s on the
+ * server (security M1): the transaction's own timeout only abandons it on the client side, and
+ * the statement would keep a pooled connection busy.
  */
-export async function skipJit(ctx: DbContext) {
-  await db(ctx).$queryRaw`SELECT set_config('jit', 'off', true)`;
+export async function limitRead(ctx: DbContext) {
+  await db(ctx).$queryRaw`
+    SELECT set_config('jit', 'off', true), set_config('statement_timeout', '5s', true)`;
+}
+
+/** Postgres cancelled the statement at `statement_timeout` (SQLSTATE 57014). */
+export function cancelledByTimeout(error: unknown, depth = 0): boolean {
+  if (!error || typeof error !== 'object' || depth > 5) return false;
+  const field = (key: string): unknown => Reflect.get(error, key);
+  if (field('code') === '57014' || field('originalCode') === '57014') return true;
+  const message = field('message');
+  if (typeof message === 'string' && message.includes('statement timeout')) return true;
+  return ['cause', 'meta', 'driverAdapterError'].some((key) =>
+    cancelledByTimeout(field(key), depth + 1),
+  );
 }
 
 export async function storeClock(ctx: DbContext) {
