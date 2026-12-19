@@ -110,11 +110,14 @@ export function kitchenOfflineLine(store: KitchenMoment): string {
     : 'Foodz Kitchen is closed';
 }
 
-/** The idle screen's line (P10.6): "Foodz Kitchen is closed. Orders start when it opens at 11 am." */
+/**
+ * The idle screen's line (P10.6, P112.4), naming the opening's day as the chip does: "Foodz
+ * Kitchen is closed. Orders start when it opens at 11 am tomorrow."
+ */
 export function kitchenOnlineLine(store: KitchenMoment): string {
   if (store.isOpen) return kitchenOfflineLine(store);
   return store.opensAt
-    ? `Foodz Kitchen is closed. Orders start when it opens at ${formatClock(store.opensAt.time)}.`
+    ? `Foodz Kitchen is closed. Orders start when it opens at ${openingPhrase(store.opensAt)}.`
     : 'Foodz Kitchen is closed.';
 }
 
