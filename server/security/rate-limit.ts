@@ -516,6 +516,8 @@ const POLICIES = {
     message: "You've switched a lot of coupons on or off this hour. Try again at {at}.",
   },
   'coupon.suggest': { points: 30, duration: 600 },
+  // F16: the overview's section reads; nine sections a page, each read again on every range.
+  'analytics.read': { points: 300, duration: 60 },
   search: { points: 60, duration: 60, message: "You're searching very fast. Try again in {wait}." },
   'action.default': { points: 60, duration: 60 },
 } as const satisfies Record<string, Policy>;

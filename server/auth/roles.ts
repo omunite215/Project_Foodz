@@ -83,7 +83,8 @@ export const statements = {
   // F9: a partner reads his own ledger; SUPPORT reads ledgers and records cash; ADMIN adjusts,
   // records payouts (both with step-up) and runs the report and its CSVs.
   earnings: ['read-own', 'read', 'record-cash', 'adjust', 'payout', 'report'],
-  analytics: ['read'],
+  // F16: `read` opens the overview; each section needs its own read; `export` its CSVs.
+  analytics: ['read', 'read-sales', 'read-service', 'read-campaigns', 'read-couriers', 'export'],
   audit: ['read'],
   staff: ['assign-role'],
   // Self-service on one's own account and address book.
@@ -143,6 +144,8 @@ const support = ac.newRole({
   earnings: ['read', 'record-cash'],
   // F12: support looks codes and their uses up; only an admin changes them (A118.2).
   coupon: ['read', 'read-uses'],
+  // F16: the overview's service figures and their CSVs, never money or couriers.
+  analytics: ['read', 'read-service', 'export'],
 });
 
 const contentEditor = ac.newRole({
@@ -153,6 +156,8 @@ const contentEditor = ac.newRole({
   coupon: ['pick'],
   blog: ['create', 'update', 'publish', 'delete'],
   content: ['update', 'publish'],
+  // F16: campaigns and dishes on the overview, with small counts hidden.
+  analytics: ['read', 'read-campaigns'],
 });
 
 // Admins get Better Auth's user management, except impersonation.
@@ -196,7 +201,7 @@ const admin = ac.newRole({
   contact: ['read', 'update'],
   review: ['moderate'],
   earnings: ['read', 'record-cash', 'adjust', 'payout', 'report'],
-  analytics: ['read'],
+  analytics: ['read', 'read-sales', 'read-service', 'read-campaigns', 'read-couriers', 'export'],
   audit: ['read'],
   staff: ['assign-role'],
 });

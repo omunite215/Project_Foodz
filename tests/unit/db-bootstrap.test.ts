@@ -29,6 +29,17 @@ describe('bootstrapStatements', () => {
     expect(sql).toContain('REVOKE CREATE ON SCHEMA public FROM PUBLIC');
   });
 
+  it('gives the read-only role CONNECT and USAGE only (F16 §16.5)', () => {
+    const readonlyGrants = bootstrapStatements('foodz', passwords).filter(
+      (statement) => /\bGRANT\b/.test(statement) && /foodz_readonly/.test(statement),
+    );
+    expect(readonlyGrants).toEqual([
+      'GRANT CONNECT ON DATABASE foodz TO foodz_migrator, foodz_app, foodz_readonly',
+      'GRANT USAGE ON SCHEMA public TO foodz_app, foodz_readonly',
+    ]);
+    expect(sql).not.toMatch(/DEFAULT PRIVILEGES[^\n]*foodz_readonly/);
+  });
+
   it('escapes quotes in passwords', () => {
     const quoted = bootstrapStatements('foodz', { ...passwords, app: "a'b" }).join('\n');
     expect(quoted).toContain("PASSWORD 'a''b'");

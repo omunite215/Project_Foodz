@@ -124,6 +124,11 @@ export type AppErrorCode =
   | 'COUPON_IN_USE'
   | 'COUPON_ENDED'
   | 'STORE_CREDIT_READ_ONLY'
+  // F16: the overview. `details`: RangeRefusal in lib/analytics/sections.ts.
+  | 'RANGE_INVALID'
+  | 'RANGE_TOO_LONG'
+  | 'RANGE_BEFORE_FIGURES'
+  | 'SECTION_NOT_ALLOWED'
   // Sign-in and account flows.
   | 'INVALID_CREDENTIALS'
   | 'ACCOUNT_SUSPENDED'
