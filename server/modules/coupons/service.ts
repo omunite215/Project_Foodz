@@ -276,11 +276,13 @@ const MAX_GENERATED_TRIES = 5;
 export async function createCoupon(
   actor: UserActor,
   input: unknown,
-  now = new Date(),
+  appNow = new Date(),
 ): Promise<CouponWriteResult> {
   const parsed = createCouponInput.parse(input);
   requireWrite(actor, 'create');
-  const zone = await zoneAt(now);
+  const zone = await zoneAt(appNow);
+  // "Now" is the database's clock, which reads the code's status: on as soon as it is saved.
+  const now = await runAs(actor, (ctx) => repo.databaseNow(ctx));
   const { terms, problems } = termsFromInput(parsed.terms, null, now, zone);
   if (problems.length > 0 || !terms) {
     throw invalidProblems(
@@ -384,12 +386,16 @@ async function insertCoupon(
 export async function updateCoupon(
   actor: UserActor,
   input: unknown,
-  now = new Date(),
+  appNow = new Date(),
 ): Promise<CouponWriteResult> {
   const parsed = updateCouponInput.parse(input);
   requireWrite(actor, 'update');
-  const zone = await zoneAt(now);
-  const stored = await runAs(actor, (ctx) => repo.findCoupon(ctx, parsed.couponId));
+  const zone = await zoneAt(appNow);
+  // The code's start and end are read against the database's clock, read with the row.
+  const { stored, now } = await runAs(actor, async (ctx) => ({
+    now: await repo.databaseNow(ctx),
+    stored: await repo.findCoupon(ctx, parsed.couponId),
+  }));
   if (!stored) throw notFound('That coupon');
   if (!isPublic(stored)) throw refusal('STORE_CREDIT_READ_ONLY', COUPON_REFUSALS.storeCredit);
   if (stored.version !== parsed.expectedVersion) {
@@ -494,12 +500,15 @@ async function announceToCampaigns(actor: UserActor, couponId: string, now: Date
 export async function switchCoupon(
   actor: UserActor,
   input: unknown,
-  now = new Date(),
+  appNow = new Date(),
 ): Promise<CouponSwitchResult> {
   const parsed = switchCouponInput.parse(input);
   requireWrite(actor, 'update');
-  const zone = await zoneAt(now);
-  const stored = await runAs(actor, (ctx) => repo.findCoupon(ctx, parsed.couponId));
+  const zone = await zoneAt(appNow);
+  const { stored, now } = await runAs(actor, async (ctx) => ({
+    now: await repo.databaseNow(ctx),
+    stored: await repo.findCoupon(ctx, parsed.couponId),
+  }));
   if (!stored) throw notFound('That coupon');
   if (!isPublic(stored)) throw refusal('STORE_CREDIT_READ_ONLY', COUPON_REFUSALS.storeCredit);
   if (parsed.on && stored.endsAt && stored.endsAt <= now) {

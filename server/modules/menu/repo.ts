@@ -2,7 +2,7 @@ import 'server-only';
 import { db } from '@/server/db/client';
 import type { DbContext } from '@/server/db/context';
 import type { CampaignPlacement, Cuisine } from '@/server/db/enums';
-import { liveCampaignWhere, snapshotCampaignWhere } from '@/server/modules/campaigns/live-filter';
+import { liveCampaignWhere } from '@/server/modules/campaigns/live-filter';
 
 /*
  * The menu, campaigns and store settings are public catalog data: these tables have no
@@ -151,10 +151,16 @@ export function findSnapshotDishes(ctx: DbContext) {
   });
 }
 
+/** The database's clock, as row-level security reads it for the rest of this transaction. */
+export async function databaseNow(ctx: DbContext): Promise<Date> {
+  const rows = await db(ctx).$queryRaw<{ now: Date }[]>`SELECT app_now() AS "now"`;
+  return rows[0]?.now ?? new Date();
+}
+
 /** Campaigns showing at `at`, with their public code and their dishes by name. */
 export function findSnapshotCampaigns(ctx: DbContext, at: Date) {
   return db(ctx).campaign.findMany({
-    where: snapshotCampaignWhere(at),
+    where: liveCampaignWhere(at),
     orderBy: [{ priority: 'desc' }, { endsAt: 'asc' }, { id: 'asc' }],
     take: 100,
     select: {

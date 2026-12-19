@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { CatalogSnapshot, SnapshotCampaign, SnapshotDish } from './catalog';
+import {
+  type CatalogSnapshot,
+  catalogNow,
+  type SnapshotCampaign,
+  type SnapshotDish,
+} from './catalog';
 import { campaignFrom, dishFrom, storefrontPromotions } from './service';
 
 /*
@@ -63,6 +68,7 @@ const campaign = (id: string, over: Partial<SnapshotCampaign> = {}): SnapshotCam
 
 const snapshot = (campaigns: SnapshotCampaign[], dishes: SnapshotDish[] = []): CatalogSnapshot => ({
   readAt: T.toISOString(),
+  clockOffsetMs: 0,
   settings: {
     storeName: 'Foodz',
     addressText: '',
@@ -168,5 +174,30 @@ describe('the dish page’s campaign', () => {
     const off = campaign('kbbq', { coupon: coupon('KBBQ5', { isActive: false }) });
     expect(campaignFrom(snapshot([off]), 'kbbq', T)).toBeNull();
     expect(campaignFrom(snapshot([kbbq]), 'kbbq', new Date('2027-01-04T00:00:00Z'))).toBeNull();
+  });
+});
+
+describe('the database’s clock on a cached snapshot', () => {
+  it('is this server’s clock moved by the offset read with the rows', () => {
+    const ahead = { ...snapshot([]), clockOffsetMs: 1_500 };
+    expect(catalogNow(ahead, T).getTime()).toBe(T.getTime() + 1_500);
+    const behind = { ...snapshot([]), clockOffsetMs: -2_000 };
+    expect(catalogNow(behind, T).getTime()).toBe(T.getTime() - 2_000);
+  });
+
+  it('runs a campaign the database just started while this server’s clock is 2 s behind', () => {
+    const started = campaign('started', { startsAt: T.toISOString() });
+    const catalog = { ...snapshot([started]), clockOffsetMs: 2_000 };
+    const appNow = new Date(T.getTime() - 1_500);
+    expect(campaignFrom(catalog, 'started', appNow)).toBeNull();
+    expect(campaignFrom(catalog, 'started', catalogNow(catalog, appNow))?.id).toBe('started');
+  });
+
+  it('keeps a campaign the database hasn’t ended while this server’s clock is 2 s ahead', () => {
+    const ending = campaign('ending', { endsAt: T.toISOString() });
+    const catalog = { ...snapshot([ending]), clockOffsetMs: -2_000 };
+    const appNow = new Date(T.getTime() + 1_500);
+    expect(campaignFrom(catalog, 'ending', appNow)).toBeNull();
+    expect(campaignFrom(catalog, 'ending', catalogNow(catalog, appNow))?.id).toBe('ending');
   });
 });

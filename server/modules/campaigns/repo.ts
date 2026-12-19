@@ -24,6 +24,15 @@ const withDbNow = (rows: { r: Outcome | null; at: string | null }[]): Outcome =>
   return at ? { ...outcome, dbNow: at } : outcome;
 };
 
+/**
+ * The database's clock, constant for the rest of this transaction. Starts, pauses and ends are
+ * stamped by it, so every status is decided at it, never at this server's clock (which drifts).
+ */
+export async function databaseNow(ctx: DbContext): Promise<Date> {
+  const rows = await db(ctx).$queryRaw<{ now: Date }[]>`SELECT app_now() AS "now"`;
+  return rows[0]?.now ?? new Date();
+}
+
 /** The database's clock in the functions' ISO format (`app_iso`'s). */
 const DB_NOW = Prisma.sql`to_char(app_now(), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 

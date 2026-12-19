@@ -6,7 +6,11 @@ import { getActor, getSession } from '@/server/auth/session';
 import { logger } from '@/server/logger';
 import { getMyFavoriteIds } from '@/server/modules/favorites/service';
 import { CATALOG_CACHE_TAG, catalogEpoch, MENU_CACHE_TAG } from '@/server/modules/menu/cache';
-import { type CatalogSnapshot, readCatalogSnapshot } from '@/server/modules/menu/catalog';
+import {
+  type CatalogSnapshot,
+  catalogNow,
+  readCatalogSnapshot,
+} from '@/server/modules/menu/catalog';
 import {
   campaignFrom,
   getDishBySlug,
@@ -82,14 +86,14 @@ async function closedBarIds(): Promise<string[]> {
 }
 
 /**
- * What each storefront page shows in the bar, on Home and at the top of the menu, decided at the
- * server's clock per request (never cached), with that clock for the countdowns (S2.5). Null when
- * the catalog can't be read.
+ * What each storefront page shows in the bar, on Home and at the top of the menu, decided per
+ * request (never cached) at the database's clock, with that clock for the countdowns (S2.5). Null
+ * when the catalog can't be read.
  */
 export const loadStorefrontPromotions = cache(async (): Promise<StorefrontPromotions | null> => {
   try {
-    const now = new Date();
     const snapshot = await loadCatalog();
+    const now = catalogNow(snapshot);
     return {
       serverNow: now.toISOString(),
       timeZone: snapshot.settings.timezone,
@@ -134,7 +138,8 @@ export function storePhone(status: StoreStatus | null): { display: string; tel: 
  */
 export const loadCampaign = cache(async (campaignId: string): Promise<CampaignBanner | null> => {
   try {
-    return campaignFrom(await loadCatalog(), campaignId, new Date());
+    const snapshot = await loadCatalog();
+    return campaignFrom(snapshot, campaignId, catalogNow(snapshot));
   } catch (error) {
     logger.error({ err: error }, 'campaign unavailable');
     return null;

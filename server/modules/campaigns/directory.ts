@@ -324,12 +324,13 @@ async function rowFacts(
 export async function getCampaignRows(
   actor: UserActor,
   ids: readonly string[],
-  now = new Date(),
+  appNow = new Date(),
 ): Promise<CampaignRow[]> {
   requireRead(actor);
   const viewer = viewerOf(actor);
-  const { zone } = await storeClock(now);
+  const { zone } = await storeClock(appNow);
   return runAs(actor, async (ctx) => {
+    const now = await repo.databaseNow(ctx);
     const records = await repo.findCampaigns(ctx, ids);
     const facts = await rowFacts(ctx, records, viewer, now);
     const byId = new Map(records.map((r) => [r.id, r]));
@@ -371,16 +372,17 @@ const codeOf = (q: string) =>
 export async function getCampaignsPage(
   actor: UserActor,
   input: unknown,
-  now = new Date(),
+  appNow = new Date(),
 ): Promise<CampaignsPage> {
   requireRead(actor);
   const query = campaignsQueryInput.parse(input);
   const viewer = viewerOf(actor);
-  const { zone } = await storeClock(now);
+  const { zone } = await storeClock(appNow);
   const sort = query.sort ?? DEFAULT_SORT[query.tab].sort;
   const dir = query.dir ?? (query.sort ? 'asc' : DEFAULT_SORT[query.tab].dir);
   const pageSize = 50;
   return runAs(actor, async (ctx) => {
+    const now = await repo.databaseNow(ctx);
     const code = codeOf(query.q);
     const page = await repo.findListPage(ctx, {
       tab: query.tab,
@@ -435,12 +437,22 @@ export async function getCampaignsPage(
 
 // ------------------------------------------------------------------ on the site now (§6.2)
 
-export async function getPlacementsNow(actor: UserActor, now = new Date()): Promise<PlacementsNow> {
+export async function getPlacementsNow(
+  actor: UserActor,
+  appNow = new Date(),
+): Promise<PlacementsNow> {
   requireRead(actor);
-  const { zone } = await storeClock(now);
-  const rows = await runAs(actor, (ctx) =>
-    repo.findCandidates(ctx, { from: now, to: new Date(now.getTime() + 400 * 86_400_000) }),
-  );
+  const { zone } = await storeClock(appNow);
+  const { now, rows } = await runAs(actor, async (ctx) => {
+    const at = await repo.databaseNow(ctx);
+    return {
+      now: at,
+      rows: await repo.findCandidates(ctx, {
+        from: at,
+        to: new Date(at.getTime() + 400 * 86_400_000),
+      }),
+    };
+  });
   const candidates = rows.flatMap((r) => candidateOf(r, now) ?? []);
   const byId = new Map(rows.map((r) => [r.id, r]));
   const cards: PlacementCard[] = CAMPAIGN_PLACEMENTS.map((placement) => {
@@ -530,12 +542,12 @@ const addStoreDays = (date: string, days: number) =>
 export async function getTimeline(
   actor: UserActor,
   input: unknown,
-  now = new Date(),
+  appNow = new Date(),
 ): Promise<Timeline> {
   requireRead(actor);
   const parsed = timelineInput.parse(input);
-  const { zone } = await storeClock(now);
-  const today = toStoreWall(now, zone).date;
+  const { zone } = await storeClock(appNow);
+  const today = toStoreWall(appNow, zone).date;
   const fromDate = parsed.from && parsed.from > today ? parsed.from : today;
   const from = new Date(`${fromDate}T00:00:00Z`);
   const fromAt = new Date(from.getTime() - 14 * 3_600_000);
@@ -546,9 +558,10 @@ export async function getTimeline(
     parsed.placement && parsed.placement !== 'all'
       ? [PLACEMENT_FILTER[parsed.placement]]
       : [...CAMPAIGN_PLACEMENTS];
-  const rows = await runAs(actor, (ctx) =>
-    repo.findCandidates(ctx, { placements, from: fromAt, to: toAt }),
-  );
+  const { now, rows } = await runAs(actor, async (ctx) => ({
+    now: await repo.databaseNow(ctx),
+    rows: await repo.findCandidates(ctx, { placements, from: fromAt, to: toAt }),
+  }));
   const candidates = rows
     .flatMap((r) => candidateOf(r, now) ?? [])
     .filter((c) => c.status !== 'ended');
@@ -687,13 +700,14 @@ const wall = (at: Date | null, zone: string) => {
 export async function getCampaignView(
   actor: UserActor,
   campaignId: string,
-  now = new Date(),
+  appNow = new Date(),
 ): Promise<CampaignView> {
   requireRead(actor);
   const viewer = viewerOf(actor);
-  const clock = await storeClock(now);
+  const clock = await storeClock(appNow);
   const zone = clock.zone;
   return runAs(actor, async (ctx) => {
+    const now = await repo.databaseNow(ctx);
     const record = await repo.findCampaign(ctx, campaignId);
     if (!record) throw notFound('That campaign');
     const facts = await rowFacts(ctx, [record], viewer, now);
@@ -940,11 +954,11 @@ const linkOf = (href: string) => {
 export async function getCampaignVersion(
   actor: UserActor,
   input: unknown,
-  now = new Date(),
 ): Promise<CampaignVersionView> {
   requireRead(actor);
   const parsed = campaignVersionInput.parse(input);
   return runAs(actor, async (ctx) => {
+    const now = await repo.databaseNow(ctx);
     const record = await repo.findCampaign(ctx, parsed.campaignId);
     if (!record) throw notFound('That campaign');
     const version = await repo.findVersion(ctx, parsed.campaignId, parsed.version);

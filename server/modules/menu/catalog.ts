@@ -5,6 +5,7 @@ import type { CampaignPlacement, CouponType, Cuisine } from '@/server/db/enums';
 import { logger } from '@/server/logger';
 import { publicUrl } from '@/server/storage/s3';
 import {
+  databaseNow,
   findBestSellerIds,
   findCampaignPictureKeys,
   findSnapshotCampaigns,
@@ -18,7 +19,7 @@ import { dishSlugSchema } from './schema';
  * storefront render, read in one anonymous transaction. It holds nothing personal: campaign codes
  * are public, personal and store-credit codes can't be attached (and row-level security hides
  * them from a visitor anyway), and quotes are never part of it. Whether a campaign shows is
- * decided outside the cache, from its instants and the server's clock.
+ * decided outside the cache, from its instants and the database's clock (`catalogNow`).
  */
 
 /** A dish with its card and page fields (plain values, so the cache can keep it). */
@@ -58,6 +59,8 @@ export interface SnapshotCampaign {
 export interface CatalogSnapshot {
   /** When it was read; never shown as "now". */
   readAt: string;
+  /** The database's clock minus this server's at the read (`catalogNow`). */
+  clockOffsetMs: number;
   settings: {
     storeName: string;
     addressText: string;
@@ -158,20 +161,36 @@ function toSnapshotCampaign(row: CampaignRow, keys: Map<string, string>): Snapsh
   ];
 }
 
+/**
+ * The instant a snapshot's campaigns and codes are decided at: this server's clock moved by the
+ * offset read with the rows. Starts, pauses and ends are stamped by the database's clock, which
+ * drifts from this server's, so a campaign the database has just started (or not yet ended)
+ * reads that way here too, however long the snapshot stays cached.
+ */
+export function catalogNow(snapshot: CatalogSnapshot, appNow = new Date()): Date {
+  const offset = snapshot.clockOffsetMs;
+  // A snapshot cached before the offset was kept has none.
+  return new Date(appNow.getTime() + (Number.isFinite(offset) ? offset : 0));
+}
+
 /** The uncached core: one anonymous transaction, its queries one after another. */
 export function readCatalogSnapshot(at = new Date()): Promise<CatalogSnapshot> {
   return runAs({ kind: 'anonymous' }, async (ctx) => {
+    // The instant row-level security holds a visitor to for this whole transaction.
+    const dbNow = await databaseNow(ctx);
+    const clockOffsetMs = dbNow.getTime() - Date.now();
     const settings = await findStoreSettings(ctx);
     if (!settings) throw new Error('Store settings are missing. Run the seed.');
     const dishes = await findSnapshotDishes(ctx);
     const bestSellerIds = await findBestSellerIds(ctx);
-    const campaigns = await findSnapshotCampaigns(ctx, at);
+    const campaigns = await findSnapshotCampaigns(ctx, dbNow);
     const keys = await findCampaignPictureKeys(
       ctx,
       campaigns.filter((row) => row.imageUploadId).map((row) => row.id),
     );
     return {
       readAt: at.toISOString(),
+      clockOffsetMs,
       settings: {
         storeName: settings.storeName,
         addressText: settings.addressText,

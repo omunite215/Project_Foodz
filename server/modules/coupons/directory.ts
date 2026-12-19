@@ -233,21 +233,21 @@ const TYPE_FILTER = { percent: 'PERCENT', amount: 'FIXED', freeDelivery: 'FREE_D
 export async function getCouponsPage(
   actor: UserActor,
   input: unknown,
-  now = new Date(),
+  appNow = new Date(),
 ): Promise<CouponsPage> {
   requireCouponRead(actor);
   const query = couponsQueryInput.parse(input);
   const viewer = couponViewerOf(actor);
-  const zone = await zoneAt(now);
+  const zone = await zoneAt(appNow);
   const pageSize = 50;
   if (query.tab === 'credit') {
-    const credit = await getStoreCredit(actor, { q: query.q, page: query.page }, now);
+    const credit = await getStoreCredit(actor, { q: query.q, page: query.page }, appNow);
     const { counts, credits } = await runAs(actor, async (ctx) => ({
       counts: await repo.countByStatus(ctx),
       credits: await repo.countCredits(ctx),
     }));
     return {
-      serverNow: now.toISOString(),
+      serverNow: appNow.toISOString(),
       query,
       rows: [],
       total: credit.total,
@@ -262,6 +262,7 @@ export async function getCouponsPage(
   }
   const tab = query.tab;
   return runAs(actor, async (ctx) => {
+    const now = await repo.databaseNow(ctx);
     const code = normalizeCode(query.q);
     const page = await repo.findListPage(ctx, {
       tab,
@@ -308,12 +309,13 @@ export async function getCouponsPage(
 export async function getCouponRows(
   actor: UserActor,
   ids: readonly string[],
-  now = new Date(),
+  appNow = new Date(),
 ): Promise<CouponRow[]> {
   requireCouponRead(actor);
   const viewer = couponViewerOf(actor);
-  const zone = await zoneAt(now);
+  const zone = await zoneAt(appNow);
   return runAs(actor, async (ctx) => {
+    const now = await repo.databaseNow(ctx);
     const rows = await repo.findCoupons(ctx, ids);
     const context = await rowContext(ctx, rows, viewer, now);
     const byId = new Map(rows.map((r) => [r.id, r]));
@@ -339,13 +341,14 @@ function countsOf(counts: Map<string, number>, credit: number): CouponsPage['cou
 export async function getCouponView(
   actor: UserActor,
   couponId: string,
-  now = new Date(),
+  appNow = new Date(),
 ): Promise<CouponView> {
   requireCouponRead(actor);
   const viewer = couponViewerOf(actor);
-  const zone = await zoneAt(now);
-  const fresh = viewer.canWrite ? await stepUpFreshUntilFor(actor, now) : null;
+  const zone = await zoneAt(appNow);
+  const fresh = viewer.canWrite ? await stepUpFreshUntilFor(actor, appNow) : null;
   return runAs(actor, async (ctx) => {
+    const now = await repo.databaseNow(ctx);
     const row = await repo.findCoupon(ctx, couponId);
     if (!row || !isPublic(row)) throw notFound('That coupon');
     const context = await rowContext(ctx, [row], viewer, now);
@@ -534,11 +537,14 @@ function summaryOfCreated(changes: readonly Change[], zone: string, now: Date): 
 
 export async function getPickableCoupons(
   actor: UserActor,
-  now = new Date(),
+  appNow = new Date(),
 ): Promise<PickableCoupon[]> {
   requireCouponRead(actor, 'pick');
-  const zone = await zoneAt(now);
-  const rows = await runAs(actor, (ctx) => repo.pickable(ctx, now));
+  const zone = await zoneAt(appNow);
+  const { now, rows } = await runAs(actor, async (ctx) => {
+    const at = await repo.databaseNow(ctx);
+    return { now: at, rows: await repo.pickable(ctx, at) };
+  });
   return rows.flatMap((row) => {
     const status = couponStatusOf(row, now);
     if (status !== 'on' && status !== 'scheduled') return [];
@@ -593,18 +599,18 @@ function previewTerms(
 export async function previewCustomerWords(
   actor: UserActor,
   input: unknown,
-  now = new Date(),
+  appNow = new Date(),
 ): Promise<CustomerWordsPreview> {
   requireCouponRead(actor);
   const parsed = previewCustomerWordsInput.parse(input);
-  const zone = await zoneAt(now);
-  const stored = parsed.couponId
-    ? await runAs(actor, async (ctx) => {
-        const row = await repo.findCoupon(ctx, parsed.couponId ?? '');
-        if (!row || !isPublic(row)) throw notFound('That coupon');
-        return termsOf(row);
-      })
-    : null;
+  const zone = await zoneAt(appNow);
+  const { stored, now } = await runAs(actor, async (ctx) => {
+    const at = await repo.databaseNow(ctx);
+    if (!parsed.couponId) return { stored: null, now: at };
+    const row = await repo.findCoupon(ctx, parsed.couponId);
+    if (!row || !isPublic(row)) throw notFound('That coupon');
+    return { stored: termsOf(row), now: at };
+  });
   const terms = previewTerms(parsed.terms, stored, now, zone);
   const empty: CustomerWordsPreview = {
     serverNow: now.toISOString(),
@@ -700,13 +706,14 @@ export async function previewCustomerWords(
 export async function previewCouponChange(
   actor: UserActor,
   input: unknown,
-  now = new Date(),
+  appNow = new Date(),
 ): Promise<CouponChangePreview> {
   requireCouponRead(actor);
   const parsed = previewCouponChangeInput.parse(input);
-  const zone = await zoneAt(now);
-  const fresh = await stepUpFreshUntilFor(actor, now);
+  const zone = await zoneAt(appNow);
+  const fresh = await stepUpFreshUntilFor(actor, appNow);
   return runAs(actor, async (ctx) => {
+    const now = await repo.databaseNow(ctx);
     const row = parsed.couponId ? await repo.findCoupon(ctx, parsed.couponId) : null;
     if (parsed.couponId && (!row || !isPublic(row))) throw notFound('That coupon');
     const stored = row ? termsOf(row) : null;
@@ -779,11 +786,11 @@ const flat = (terms: CouponTerms): Record<string, unknown> => ({
 export async function previewSwitchOff(
   actor: UserActor,
   input: unknown,
-  now = new Date(),
 ): Promise<{ lines: string[] }> {
   requireCouponRead(actor);
   const parsed = previewSwitchOffInput.parse(input);
   return runAs(actor, async (ctx) => {
+    const now = await repo.databaseNow(ctx);
     const row = await repo.findCoupon(ctx, parsed.couponId);
     if (!row || !isPublic(row)) throw notFound('That coupon');
     const campaigns = await repo.campaignsShowing(ctx, [row.id], now);

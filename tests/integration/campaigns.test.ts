@@ -1,8 +1,18 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { v7 as uuid } from 'uuid';
-import { afterAll, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  inject,
+  it,
+  vi,
+} from 'vitest';
 import { toStoreWall } from '@/lib/store-time';
-import { PrismaClient } from '@/server/db/generated/client';
+import { Prisma, PrismaClient } from '@/server/db/generated/client';
 import { seedCatalog } from '../../prisma/seeding';
 import { nextHeaders, switchBrowser } from './support/browser';
 import { campaignIdsNow, clearCampaignsSince } from './support/campaigns';
@@ -45,9 +55,11 @@ vi.mock('@/server/security/turnstile', async (importOriginal) => ({
 }));
 
 const actions = await import('@/server/modules/campaigns/actions');
+const directory = await import('@/server/modules/campaigns/directory');
 const schedule = await import('@/server/modules/campaigns/schedule');
 const service = await import('@/server/modules/campaigns/service');
-const { readCatalogSnapshot } = await import('@/server/modules/menu/catalog');
+const { catalogNow, readCatalogSnapshot } = await import('@/server/modules/menu/catalog');
+const { campaignFrom } = await import('@/server/modules/menu/service');
 const { catalogEpoch, expireCatalog } = await import('@/server/modules/menu/cache');
 const { promotionsTimings } = await import('@/server/modules/promotions/timings');
 
@@ -849,5 +861,85 @@ describe('the storefront catalog (§8)', () => {
       expect(Number(epoch)).toBeGreaterThan(Number(seen.at(-1)));
       seen.push(epoch);
     }
+  });
+});
+
+// ------------------------------------------------------------------ the database's clock
+
+/** Holds this server's clock `ms` off the database's (a container's clock drifts). */
+async function skewAppClock(ms: number) {
+  const [read] = await migrator.$queryRaw<{ now: Date }[]>`SELECT app_now() AS now`;
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(read!.now.getTime() + ms);
+}
+
+/** A campaign's start or end `ms` from the database's now. */
+async function moveFromDbNow(campaignId: string, field: 'starts_at' | 'ends_at', ms: number) {
+  const at = Prisma.sql`app_now() + make_interval(secs => ${ms / 1000}::double precision)`;
+  if (field === 'starts_at') {
+    await migrator.$executeRaw`UPDATE campaigns SET starts_at = ${at} WHERE id = ${campaignId}::uuid`;
+  } else {
+    // A window is at least 15 minutes long.
+    await migrator.$executeRaw`UPDATE campaigns SET starts_at = app_now() - interval '1 hour', ends_at = ${at} WHERE id = ${campaignId}::uuid`;
+  }
+}
+
+describe('the database’s clock decides at a period edge', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('reads a campaign that just went live as live when this server’s clock is 2 s behind', async () => {
+    await skewAppClock(-2_000);
+    const campaign = await live(taylor);
+    expect(campaign.status).toBe('live');
+    const [row] = await directory.getCampaignRows(taylor.actor, [campaign.id]);
+    expect(row?.status).toBe('live');
+    switchBrowser(taylor.browser);
+    const paused = await actions.pauseCampaignAction({
+      campaignId: campaign.id,
+      idempotencyKey: uuid(),
+    });
+    expect(paused?.data?.campaign?.status).toBe('paused');
+    switchBrowser(taylor.browser);
+    const resumed = await actions.resumeCampaignAction({
+      campaignId: campaign.id,
+      idempotencyKey: uuid(),
+    });
+    expect(resumed?.data?.campaign?.status).toBe('live');
+    const now = await directory.getPlacementsNow(taylor.actor);
+    expect(JSON.stringify(now)).toContain(campaign.id);
+  });
+
+  it('reads a start the database hasn’t reached as scheduled when this server’s clock is 2 s ahead', async () => {
+    const campaign = await scheduled(taylor);
+    await skewAppClock(2_000);
+    await moveFromDbNow(campaign.id, 'starts_at', 1_000);
+    const view = await directory.getCampaignView(taylor.actor, campaign.id);
+    expect(view.status).toBe('scheduled');
+    const [row] = await directory.getCampaignRows(taylor.actor, [campaign.id]);
+    expect(row?.status).toBe('scheduled');
+  });
+
+  it('reads an end the database hasn’t reached as live when this server’s clock is 2 s ahead', async () => {
+    const campaign = await live(taylor);
+    await skewAppClock(2_000);
+    await moveFromDbNow(campaign.id, 'ends_at', 1_000);
+    const [row] = await directory.getCampaignRows(taylor.actor, [campaign.id]);
+    expect(row?.status).toBe('live');
+  });
+
+  it('shows on the storefront what the database has live, whichever way this server’s clock is off', async () => {
+    await skewAppClock(-2_000);
+    const started = await live(taylor, { content: content({ title: 'Just started' }) });
+    const behind = await readCatalogSnapshot();
+    expect(campaignFrom(behind, started.id, catalogNow(behind))?.id).toBe(started.id);
+
+    vi.useRealTimers();
+    const ending = await live(taylor, { content: content({ title: 'Nearly over' }) });
+    await skewAppClock(2_000);
+    await moveFromDbNow(ending.id, 'ends_at', 1_000);
+    const ahead = await readCatalogSnapshot();
+    expect(campaignFrom(ahead, ending.id, catalogNow(ahead))?.id).toBe(ending.id);
   });
 });

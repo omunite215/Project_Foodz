@@ -11,6 +11,7 @@ import {
 } from '@/server/modules/campaigns/rules';
 import {
   type CatalogSnapshot,
+  catalogNow,
   readCatalogSnapshot,
   type SnapshotCampaign,
   type SnapshotCoupon,
@@ -268,17 +269,19 @@ export function cuisineCountsFrom(snapshot: CatalogSnapshot): CuisineCounts {
 }
 
 /** Every dish of a cuisine, sold-out ones last (flagged, not hidden). */
-export async function listDishesByCuisine(cuisine: Cuisine, at = new Date()): Promise<DishCard[]> {
+export async function listDishesByCuisine(cuisine: Cuisine, at?: Date): Promise<DishCard[]> {
   const parsed = cuisineSchema.parse(cuisine);
-  return menuFrom(await readCatalogSnapshot(at), at, { cuisine: parsed });
+  const snapshot = await readCatalogSnapshot(at);
+  return menuFrom(snapshot, at ?? catalogNow(snapshot), { cuisine: parsed });
 }
 
 /**
  * The whole menu for one render of the menu page: Korean, Thai, then Vietnamese; within each,
  * available dishes first, then sold-out ones.
  */
-export async function listMenu(at = new Date()): Promise<DishCard[]> {
-  return menuFrom(await readCatalogSnapshot(at), at);
+export async function listMenu(at?: Date): Promise<DishCard[]> {
+  const snapshot = await readCatalogSnapshot(at);
+  return menuFrom(snapshot, at ?? catalogNow(snapshot));
 }
 
 /** How many dishes each cuisine tab holds, sold-out ones included. */
@@ -287,43 +290,49 @@ export async function countDishesByCuisine(): Promise<CuisineCounts> {
 }
 
 /** Dishes that can be ordered now, grouped by cuisine (Korean, Thai, Vietnamese). */
-export async function listAvailableDishes(at = new Date()): Promise<DishCard[]> {
-  return menuFrom(await readCatalogSnapshot(at), at, { availableOnly: true });
+export async function listAvailableDishes(at?: Date): Promise<DishCard[]> {
+  const snapshot = await readCatalogSnapshot(at);
+  return menuFrom(snapshot, at ?? catalogNow(snapshot), { availableOnly: true });
 }
 
 /** Special dishes that can be ordered now, the featured one first and the rest by name. */
-export async function listSpecials(at = new Date()): Promise<DishCard[]> {
-  return specialsFrom(await readCatalogSnapshot(at), at);
+export async function listSpecials(at?: Date): Promise<DishCard[]> {
+  const snapshot = await readCatalogSnapshot(at);
+  return specialsFrom(snapshot, at ?? catalogNow(snapshot));
 }
 
 /** A dish page, or null for a slug that is unknown or not in canonical form. */
-export async function getDishBySlug(slug: string, at = new Date()): Promise<DishDetail | null> {
+export async function getDishBySlug(slug: string, at?: Date): Promise<DishDetail | null> {
   if (!dishSlugSchema.safeParse(slug).success) return null;
-  return dishFrom(await readCatalogSnapshot(at), slug, at);
+  const snapshot = await readCatalogSnapshot(at);
+  return dishFrom(snapshot, slug, at ?? catalogNow(snapshot));
 }
 
 /** Other available dishes of the same cuisine to suggest, for example when one is sold out. */
 export async function listDishSuggestions(
   input: DishSuggestionsInput,
-  at = new Date(),
+  at?: Date,
 ): Promise<DishCard[]> {
   const { id, cuisine, limit } = dishSuggestionsInput.parse(input);
-  return suggestionsFrom(await readCatalogSnapshot(at), { id, cuisine }, limit, at);
+  const snapshot = await readCatalogSnapshot(at);
+  return suggestionsFrom(snapshot, { id, cuisine }, limit, at ?? catalogNow(snapshot));
 }
 
 /** Current price and availability of the given dishes. Ids that match no dish are left out. */
-export async function listDishesByIds(input: DishIdsInput, at = new Date()): Promise<DishCard[]> {
+export async function listDishesByIds(input: DishIdsInput, at?: Date): Promise<DishCard[]> {
   const { ids } = dishIdsInput.parse(input);
-  return menuFrom(await readCatalogSnapshot(at), at, { ids });
+  const snapshot = await readCatalogSnapshot(at);
+  return menuFrom(snapshot, at ?? catalogNow(snapshot), { ids });
 }
 
 /**
  * Dish cards for ids the server already holds (a customer's favorites), without the 50-id cap
  * of the browser-facing check. Unknown ids are left out; the caller orders the result.
  */
-export async function listDishCards(ids: readonly string[], at = new Date()): Promise<DishCard[]> {
+export async function listDishCards(ids: readonly string[], at?: Date): Promise<DishCard[]> {
   if (ids.length === 0) return [];
-  return menuFrom(await readCatalogSnapshot(at), at, { ids });
+  const snapshot = await readCatalogSnapshot(at);
+  return menuFrom(snapshot, at ?? catalogNow(snapshot), { ids });
 }
 
 // ------------------------------------------------------------------ search (F3 S6)
@@ -447,10 +456,11 @@ export function campaignFrom(
 /** The campaigns a placement shows at an instant, first first. */
 export async function listActiveCampaigns(
   placement: CampaignPlacement,
-  at = new Date(),
+  at?: Date,
 ): Promise<CampaignBanner[]> {
   const parsed = placementSchema.parse(placement);
-  return shownIn(await readCatalogSnapshot(at), parsed, at);
+  const snapshot = await readCatalogSnapshot(at);
+  return shownIn(snapshot, parsed, at ?? catalogNow(snapshot));
 }
 
 // ------------------------------------------------------------------ store
