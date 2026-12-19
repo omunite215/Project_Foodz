@@ -255,11 +255,22 @@ function Editor({
   const [saved, setSaved] = useState<DishValues>(initialValues);
   const form = useForm({ defaultValues: initialValues });
   const values = useStore(form.store, (state) => state.values);
-  const set = (patch: Partial<DishValues>) =>
-    form.reset({ ...form.state.values, ...patch }, { keepDefaultValues: true });
-  const replaceValues = (next: DishValues) => form.reset(next, { keepDefaultValues: true });
-
   const [problems, setProblems] = useState<FormProblem[] | null>(null);
+  /** A field's problem goes once she changes that field; the rest stay until the next save. */
+  const settle = (keys: readonly string[]) =>
+    setProblems((list) => {
+      if (!list) return list;
+      const left = list.filter(
+        (problem) =>
+          !keys.some((key) => problem.field === key || problem.field.startsWith(`${key}.`)),
+      );
+      return left.length === list.length ? list : left;
+    });
+  const set = (patch: Partial<DishValues>) => {
+    settle(Object.keys(patch));
+    form.reset({ ...form.state.values, ...patch }, { keepDefaultValues: true });
+  };
+  const replaceValues = (next: DishValues) => form.reset(next, { keepDefaultValues: true });
   const [problemsFor, setProblemsFor] = useState<'save' | 'put-on'>('save');
   const [formAlert, setFormAlert] = useState<string | null>(null);
   const [conflict, setConflict] = useState<{ words: string; version: number | null } | null>(null);
@@ -613,7 +624,10 @@ function Editor({
           value={values.title}
           readOnly={readOnly}
           autoComplete="off"
-          onChange={(event) => replaceValues(withTitle(values, event.target.value, isNew))}
+          onChange={(event) => {
+            settle(['title', 'slug']);
+            replaceValues(withTitle(values, event.target.value, isNew));
+          }}
           aria-invalid={nameError || problemsOfCheck(nameCheck) ? true : undefined}
           aria-describedby={describedBy(
             nameError && `${id}-title-error`,
@@ -852,7 +866,7 @@ function Editor({
       {priceInForm ? (
         <div data-field="price">
           <label htmlFor={`${id}-price-input`} className={LABEL}>
-            Price<span className="sr-only">, before tax</span>
+            Price
           </label>
           <div className="mt-2 flex h-12 w-48 items-stretch">
             <span
@@ -1261,12 +1275,7 @@ function Editor({
             ? " · It's hidden, so customers see changes when it's put back."
             : ''}
       </p>
-      <div
-        className={cn(
-          'ml-auto grid w-full gap-2 md:flex md:w-auto',
-          twoButtons ? 'grid-cols-2' : 'grid-cols-1',
-        )}
-      >
+      <div className="ml-auto grid w-full grid-cols-1 gap-2 md:flex md:w-auto">
         {twoButtons ? (
           <SubmitButton
             type="button"
@@ -1365,8 +1374,14 @@ function Editor({
       {item.label}
     </Button>
   );
+  // The chip says the state; the line under it says only what the chip can't (since when, by whom).
+  const CHIP_WORDS = { on: 'On the menu', hidden: 'Hidden', draft: 'Draft' } as const;
+  const stateLine = current
+    ? (current.hidden?.words ??
+      (current.stateWords === CHIP_WORDS[current.state] ? null : current.stateWords))
+    : null;
   const header = (
-    <header className="mt-4 flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
+    <header className="mt-4 space-y-4">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <h1
@@ -1377,7 +1392,7 @@ function Editor({
             {current ? current.title : 'New dish'}
           </h1>
           {current ? (
-            <span aria-hidden className="flex flex-wrap gap-2">
+            <span className="flex flex-wrap gap-2">
               <DishStateChip state={current.state} />
               {current.soldOut ? <SoldOutChip /> : null}
             </span>
@@ -1386,13 +1401,16 @@ function Editor({
         {current ? (
           <>
             <div className="mt-2 space-y-1 text-body-5 text-neutral-1">
-              <p className="[overflow-wrap:anywhere]">{current.stateWords}</p>
-              {current.soldOut && current.state === 'on' ? (
+              {stateLine ? <p className="[overflow-wrap:anywhere]">{stateLine}</p> : null}
+              {current.soldOut ? (
                 <p className="[overflow-wrap:anywhere]">{current.soldOut.words}</p>
               ) : null}
               {current.soldOutNote ? <p>{current.soldOutNote}</p> : null}
             </div>
-            <FlagLines flags={current.flags} className="mt-2" />
+            <FlagLines
+              flags={current.flags.filter((flag) => flag.kind !== 'oldSoldOut')}
+              className="mt-2"
+            />
             <p className="mt-1 text-body-5 text-neutral-3 [overflow-wrap:anywhere]">
               {current.headerLine}
             </p>
@@ -1401,7 +1419,7 @@ function Editor({
       </div>
       {current && headerActions.length > 0 ? (
         <div className="space-y-2">
-          <div className="hidden flex-wrap gap-2 md:flex xl:flex-nowrap xl:justify-end">
+          <div className="hidden flex-wrap gap-2 md:flex">
             {headerActions.map((item, index) => actionButton(item, index))}
             {current.actions.viewOnSite ? (
               <Button asChild variant="ghost" size="kitchen">
@@ -1430,9 +1448,7 @@ function Editor({
               />
             ) : null}
           </div>
-          {readOnly ? (
-            <p className="text-body-5 text-neutral-3 xl:text-right">{READ_ONLY_WORDS}</p>
-          ) : null}
+          {readOnly ? <p className="text-body-5 text-neutral-3">{READ_ONLY_WORDS}</p> : null}
         </div>
       ) : null}
     </header>
