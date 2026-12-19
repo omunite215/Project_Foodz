@@ -49,7 +49,8 @@ test('Taylor saves a new dish as a draft', async ({ page }) => {
 test('Taylor hides a dish from its row and brings it back with Undo', async ({
   page,
 }, testInfo) => {
-  await signInStaff(page, STAFF.editor, '/admin/menu?q=simple%20noodles');
+  await signInStaff(page, STAFF.editor, '/admin/menu');
+  await open(page, '/admin/menu?q=simple+noodles');
   await hydrated(page);
   const row = dishItem(page, testInfo, 'Simple Noodles');
   await expect(row).toBeVisible();
@@ -70,14 +71,16 @@ test('Taylor hides a dish from its row and brings it back with Undo', async ({
   await undo.click();
   await expect(page.getByRole('button', { name: /^Undo/ })).toHaveCount(0, { timeout: 15_000 });
 
-  await open(page, '/admin/menu?q=simple%20noodles');
+  await open(page, '/admin/menu?q=simple+noodles');
   await hydrated(page);
   await expect(dishItem(page, testInfo, 'Simple Noodles')).toBeVisible();
 });
 
 test('an admin marks a dish sold out and puts it back on the menu', async ({ page }) => {
   const secret = skipWithoutAdmin();
-  await signInAdmin(page, secret, '/admin/menu?q=simple%20noodles');
+  await signInAdmin(page, secret, '/admin/menu');
+  await open(page, '/admin/menu?q=simple+noodles');
+  await hydrated(page);
   await page.getByRole('link', { name: 'Simple Noodles', exact: true }).first().click();
   await expect(page.getByRole('heading', { level: 1, name: 'Simple Noodles' })).toBeVisible();
   await hydrated(page);

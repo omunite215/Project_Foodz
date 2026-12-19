@@ -18,12 +18,18 @@ test('Taylor reads the menu by state, with what needs fixing', async ({ page }, 
       'page',
     );
   }
-  // The first tab is current, named with its count (A140.2).
-  await expect(page.getByRole('link', { name: /^On the menu, \d+ dish(es)?$/ })).toHaveAttribute(
-    'aria-current',
-    'page',
-  );
-  await expect(page.getByRole('link', { name: /^Sold out today, \d+ dish(es)?$/ })).toBeVisible();
+  // The first tab is current, named with its count (A140.2); phones pick the tab from a menu.
+  if (isPhone(testInfo)) {
+    await expect(
+      page.getByRole('button', { name: /^Dish state: On the menu, \d+ dish(es)?$/ }),
+    ).toBeVisible();
+  } else {
+    await expect(page.getByRole('link', { name: /^On the menu, \d+ dish(es)?$/ })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    await expect(page.getByRole('link', { name: /^Sold out today, \d+ dish(es)?$/ })).toBeVisible();
+  }
   // Naengmyeon has been sold out for days: on the menu, sold out in words, not by colour alone.
   const naengmyeon = dishItem(page, testInfo, 'Naengmyeon');
   await expect(naengmyeon).toBeVisible();
