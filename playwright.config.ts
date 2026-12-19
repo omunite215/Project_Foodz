@@ -299,6 +299,40 @@ export default defineConfig({
           },
         ]
       : []),
+    // F12.5: the menu admin. `menu-setup` puts the menu fixtures back once
+    // (`npm run seed:menu-admin`); the read-only specs run at the design's three widths, then the
+    // flows that change dishes (and put them back) at 1440.
+    ...(process.env.E2E_ADMIN === '1'
+      ? [
+          {
+            name: 'menu-setup',
+            testMatch: /e2e\/menu-admin\/setup\.ts/,
+            timeout: 180_000,
+          },
+          ...[
+            { width: 375, height: 812, name: 'menu-375', phone: true },
+            { width: 1024, height: 768, name: 'menu-1024', phone: false },
+            { width: 1440, height: 900, name: 'menu-1440', phone: false },
+          ].map(({ width, height, name, phone }) => ({
+            name,
+            testMatch: /e2e\/menu-admin\/.*\.spec\.ts/,
+            dependencies: ['menu-setup'],
+            timeout: 120_000,
+            use: {
+              ...devices['Desktop Chrome'],
+              viewport: { width, height },
+              ...(phone ? { isMobile: true, hasTouch: true } : {}),
+            },
+          })),
+          {
+            name: 'menu-flows-1440',
+            testMatch: /e2e\/menu-admin-flows\/.*\.spec\.ts/,
+            dependencies: ['menu-375', 'menu-1024', 'menu-1440'],
+            timeout: 180_000,
+            use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+          },
+        ]
+      : []),
   ],
   // Tests run against a production build, the same thing users get.
   webServer: process.env.E2E_BASE_URL
