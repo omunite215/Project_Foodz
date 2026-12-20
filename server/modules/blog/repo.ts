@@ -153,13 +153,25 @@ export function findPosts(ctx: DbContext, ids: readonly string[]) {
 // ------------------------------------------------------------------ holders
 
 /** Another post (not deleted) whose title reads the same without case or accents. */
+/**
+ * The post that holds this title ahead of `exceptId` (A147.1): one not deleted, with the same
+ * title ignoring case and accents, that went public, or was made first while neither did. So of
+ * two drafts with one title the older one may publish, and the newer one is told to change.
+ */
 export async function titleHolder(ctx: DbContext, title: string, exceptId: string | null) {
   const rows = await db(ctx).$queryRaw<{ id: string }[]>`
-    SELECT id::text AS id FROM blog_posts
-    WHERE deleted_at IS NULL AND title IS NOT NULL
-      AND lower(foodz_unaccent(title)) = lower(foodz_unaccent(${title}))
-      AND (${exceptId}::uuid IS NULL OR id <> ${exceptId}::uuid)
-    ORDER BY first_published_at NULLS LAST, created_at
+    SELECT h.id::text AS id FROM blog_posts h
+    WHERE h.deleted_at IS NULL AND h.title IS NOT NULL
+      AND lower(foodz_unaccent(h.title)) = lower(foodz_unaccent(${title}))
+      AND (${exceptId}::uuid IS NULL OR h.id <> ${exceptId}::uuid)
+      AND (
+        ${exceptId}::uuid IS NULL
+        OR h.first_published_at IS NOT NULL
+        OR NOT EXISTS (
+          SELECT 1 FROM blog_posts s
+          WHERE s.id = ${exceptId}::uuid
+            AND (s.first_published_at IS NOT NULL OR (s.created_at, s.id) < (h.created_at, h.id))))
+    ORDER BY h.first_published_at NULLS LAST, h.created_at
     LIMIT 1`;
   const id = rows[0]?.id;
   return id ? findPost(ctx, id) : null;
@@ -218,6 +230,11 @@ export async function updatePost(
     data: { ...data, version: { increment: 1 } },
   });
   return count === 1;
+}
+
+/** When the post's edits were last audited; bookkeeping, so the version stays. */
+export async function markAudited(ctx: DbContext, id: string, at: Date) {
+  await db(ctx).blogPost.update({ where: { id }, data: { auditedAt: at }, select: { id: true } });
 }
 
 export async function setPostTags(ctx: DbContext, postId: string, tagIds: readonly string[]) {

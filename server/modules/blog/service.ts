@@ -683,7 +683,7 @@ export async function savePost(
           targetId: postId,
           data: { fields: changed, version: after.version },
         });
-        await repo.updatePost(ctx, postId, after.version, { auditedAt: now });
+        await repo.markAudited(ctx, postId, now);
       }
     }
     const final = (await repo.findPost(ctx, postId)) ?? after;
