@@ -4,7 +4,8 @@ import { defineConfig } from 'vitest/config';
 const root = import.meta.dirname;
 
 // Production and CI run in UTC; a machine in another zone would hide code that reads the
-// process's zone instead of the store's. Set before the workers start, so they inherit it.
+// process's zone instead of the store's. Set before the workers start, so they inherit it, and
+// again in each project's `env`, which reaches the workers on every Vitest version.
 process.env.TZ = 'UTC';
 
 const resolve = {
@@ -29,6 +30,7 @@ export default defineConfig({
         resolve,
         test: {
           name: 'unit',
+          env: { TZ: 'UTC' },
           environment: 'node',
           include: ['server/**/*.test.ts', 'lib/**/*.test.ts', 'tests/unit/**/*.test.ts'],
         },
@@ -37,6 +39,7 @@ export default defineConfig({
         resolve,
         test: {
           name: 'integration',
+          env: { TZ: 'UTC' },
           environment: 'node',
           include: ['tests/integration/**/*.test.ts'],
           globalSetup: ['tests/integration/global-setup.ts'],

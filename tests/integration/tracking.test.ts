@@ -414,7 +414,7 @@ describe('door problems and staff (P43, A50)', () => {
       where: { id: order.id },
       data: {
         paymentStatus: 'PAID',
-        stripePaymentIntentId: `pi_unreachable_${order.id.slice(0, 8)}`,
+        stripePaymentIntentId: `pi_unreachable_${order.id.slice(-8)}`,
       },
     });
     await tracking.pickUp(luis.actor, deliveryId, {});
