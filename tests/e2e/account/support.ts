@@ -107,9 +107,7 @@ export async function signUp(
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Create account' }).click();
-  await expect(page.getByRole('button', { name: /^Account menu for / })).toBeVisible({
-    timeout: 30_000,
-  });
+  await expect(signedInHeader(page)).toBeAttached({ timeout: 30_000 });
   return { name, email, password };
 }
 
@@ -119,9 +117,15 @@ export async function signIn(page: Page, email: string, password: string, path =
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('button', { name: /^Account menu for / })).toBeVisible({
-    timeout: 30_000,
-  });
+  await expect(signedInHeader(page)).toBeAttached({ timeout: 30_000 });
+}
+
+/**
+ * The header's account button, there once signed in. Below 375 px it moves into the menu (F17
+ * design 1.3), so it is in the page but not on screen.
+ */
+function signedInHeader(page: Page) {
+  return page.getByRole('button', { name: /^Account menu for /, includeHidden: true });
 }
 
 /**

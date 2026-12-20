@@ -244,24 +244,38 @@ test.describe('the staff board while it reconnects', () => {
     test.skip(!checksWidths(testInfo), 'Widths are checked in the 375 px project.');
     test.skip(!DEMO_PASSWORD, 'DEMO_PASSWORD is not set (the demo accounts sign in with it).');
     // The board goes live, then the socket is cut and every new one refused, so it keeps trying.
-    // Its own "Live" is the signal: another channel (the bell's) can subscribe before the board's,
-    // and a board that was never live says "Not live" instead.
+    // The signal is the board's own channel (private-ops) subscribing on the page's latest socket:
+    // the bell's channel can subscribe first, the chip says "Live" for the first 10 s before
+    // anything connects, and the landing can open a second socket; a board that never connected
+    // says "Not live" instead.
     let cut = false;
     const sockets: WebSocketRoute[] = [];
+    const subscribed = new Set<WebSocketRoute>();
     await page.routeWebSocket(/.*/, (socket) => {
       if (cut) {
         void socket.close();
         return;
       }
       const server = socket.connectToServer();
-      server.onMessage((message) => socket.send(message));
+      server.onMessage((message) => {
+        const text = String(message);
+        if (text.includes('subscription_succeeded') && text.includes('"channel":"private-ops.')) {
+          subscribed.add(socket);
+        }
+        socket.send(message);
+      });
       sockets.push(socket);
     });
+    const boardLive = () => {
+      const latest = sockets.at(-1);
+      return latest !== undefined && subscribed.has(latest);
+    };
     await signInDemoAdmin(page);
     await page.setViewportSize({ width: 320, height: 720 });
-    await expect(page.getByRole('banner').getByText('Live', { exact: true })).toBeVisible({
-      timeout: 30_000,
-    });
+    await expect.poll(boardLive, { timeout: 30_000 }).toBe(true);
+    await page.waitForLoadState('networkidle');
+    await expect.poll(boardLive, { timeout: 30_000 }).toBe(true);
+    await expect(page.getByRole('banner').getByText('Live', { exact: true })).toBeVisible();
     cut = true;
     for (const socket of sockets) await socket.close();
     await expect(page.getByText('Reconnecting…').first()).toBeVisible({ timeout: 30_000 });
