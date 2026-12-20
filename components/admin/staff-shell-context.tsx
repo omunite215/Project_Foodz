@@ -27,6 +27,8 @@ export interface StaffShellValue {
   /** Sign-in plus 12 hours; null on the two-factor gate. */
   sessionExpiresAt: string | null;
   timeZone: string;
+  /** F17 design 7.1: the bell, for staff with an inbox (never KITCHEN or the gate). */
+  bell?: { userId: string; count: number | null } | null;
 }
 
 const StaffShellContext = createContext<StaffShellValue | null>(null);

@@ -17,6 +17,12 @@ const DESKTOP = '(min-width: 1024px)';
  * moves focus to the first link. It closes on Escape (focus back on the button), on a link, on a
  * route change, when focus or a click lands outside the header, and at the desktop width.
  */
+const ACCOUNT_LINKS = [
+  { href: '/account', label: 'Account' },
+  { href: '/account/orders', label: 'Orders' },
+  { href: '/account/notifications', label: 'Notifications' },
+] as const;
+
 export function MobileNav({ signedIn }: { signedIn: boolean }) {
   // The page the menu was opened on: navigating anywhere else closes it.
   const [openOn, setOpenOn] = useState<string | null>(null);
@@ -122,6 +128,31 @@ export function MobileNav({ signedIn }: { signedIn: boolean }) {
             })}
           </ul>
         </nav>
+        {signedIn ? (
+          // F17 design 1.4: below 375 px the account button lives here.
+          <nav aria-labelledby="mobile-account-heading" className="min-[375px]:hidden">
+            <h2 id="mobile-account-heading" className="sr-only">
+              Your account
+            </h2>
+            <ul className="border-t border-neutral-6 py-2">
+              {ACCOUNT_LINKS.map((link) => (
+                <li key={link.href}>
+                  <Link
+                    href={link.href}
+                    aria-current={pathname === link.href ? 'page' : undefined}
+                    onClick={close}
+                    className={cn(
+                      'flex h-12 items-center border-l-4 border-transparent px-6 text-body-3 font-medium text-neutral-2 hover:bg-neutral-7 focus-visible:-outline-offset-2',
+                      pathname === link.href && 'border-brand-strong text-brand-strong',
+                    )}
+                  >
+                    {link.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        ) : null}
         <div className="flex flex-col gap-3 px-6 pt-2 pb-6">
           <Button asChild size="touch" className="w-full uppercase">
             <Link href="/menu" onClick={close}>

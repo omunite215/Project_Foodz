@@ -533,7 +533,7 @@ const POLICIES = {
     points: 20,
     duration: 600,
     failClosed: true,
-    message: "Too many links that don't work. Try again in {wait}.",
+    message: 'Too many tries. Try again at {at}.',
   },
   // Every request to the unsubscribe page and route; open, so an outage never stops one.
   'unsubscribe.ceiling': { points: 300, duration: 60 },

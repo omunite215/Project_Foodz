@@ -865,6 +865,7 @@ export function PartnerHome({
         <PartnerFrame
           header={
             <StatusHeader
+              userId={userId}
               online={online || holds}
               name={state.partner.name}
               photoUrl={state.partner.photo?.url ?? null}
