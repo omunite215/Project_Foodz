@@ -1367,9 +1367,11 @@ model CaseEvent {
   actorName   String?     @map("actor_name")
   data        Json        @default("{}")
   createdAt   DateTime    @map("created_at")
+  /// Insert order: breaks the tie between two steps one write records at the same instant.
+  seq         BigInt      @default(autoincrement())
   supportCase SupportCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
 
-  @@index([caseId, createdAt])
+  @@index([caseId, createdAt, seq], map: "case_events_case_idx")
   @@map("case_events")
 }
 
@@ -1858,6 +1860,8 @@ model ReviewEvent {
   shareVersionAfter Int      @map("share_version_after")
   idempotencyKey    String?  @map("idempotency_key") @db.Uuid
   createdAt         DateTime @default(now()) @map("created_at")
+  /// Insert order: breaks the tie between two steps one write records at the same instant.
+  seq               BigInt   @default(autoincrement())
   review            Review   @relation(fields: [reviewId], references: [id], onDelete: Cascade)
 
   @@map("review_events")

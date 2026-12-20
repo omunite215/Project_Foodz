@@ -335,6 +335,31 @@ describe('moderation', () => {
   });
 });
 
+describe('the newest step', () => {
+  it('is the last one recorded when two share an instant, whatever their ids', async () => {
+    const reviewId = await reviewed(author);
+    const at = new Date(Date.now() - 60_000);
+    // Ids that sort the other way round, so only the insert order can name the right step.
+    const ids = [`ffffffff-${reviewId.slice(9)}`, `00000000-${reviewId.slice(9)}`];
+    for (const [index, kind] of ['shared', 'published'].entries()) {
+      await migrator.reviewEvent.create({
+        data: {
+          id: ids[index],
+          reviewId,
+          kind,
+          actorKind: kind === 'shared' ? 'author' : 'staff',
+          actorName: kind === 'shared' ? 'Priya S.' : 'Sam Rivera',
+          shareVersionAfter: 1,
+          createdAt: at,
+        },
+      });
+    }
+    const [row] = await migrator.$queryRaw<{ r: { step: string; by: string } }[]>`
+      SELECT app_review_stale(${reviewId}::uuid, 1) AS r`;
+    expect(row?.r).toMatchObject({ step: 'published', by: 'Sam Rivera' });
+  });
+});
+
 describe('the tables', () => {
   it('give the app role reads only, and the read-only role nothing', async () => {
     const grants = await migrator.$queryRaw<{ privilege_type: string }[]>`
