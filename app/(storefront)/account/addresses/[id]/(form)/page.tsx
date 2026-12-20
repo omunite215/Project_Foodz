@@ -11,10 +11,8 @@ import { loadAddress } from '../load-address';
 export default async function EditAddressPage({ params }: { params: Promise<{ id: string }> }) {
   const actor = await getActor();
   if (actor.kind !== 'user') return null;
-  const [address, book] = await Promise.all([
-    loadAddress((await params).id),
-    getAddressBook(actor),
-  ]);
+  const { id } = await params;
+  const [address, book] = await Promise.all([loadAddress(id), getAddressBook(actor)]);
   if (!address) notFound();
 
   return (
