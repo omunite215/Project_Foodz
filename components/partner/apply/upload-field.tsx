@@ -95,10 +95,10 @@ export function UploadField({
   const takeRef = useRef<HTMLInputElement>(null);
   const chooseRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
-  const retryRef = useRef<File | null>(null);
   const [phase, setPhase] = useState<Phase>(() => phaseOf(value));
   const [stillChecking, setStillChecking] = useState(false);
-  const [canRetry, setCanRetry] = useState(false);
+  // The file "Try again" sends again, once an upload of it stopped.
+  const [retryFile, setRetryFile] = useState<File | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const desktop = useMediaQuery('(hover: hover) and (pointer: fine)');
   const legend = uploadLegend(kind, documentType);
@@ -154,7 +154,7 @@ export function UploadField({
       clearTimeout(timer);
     };
     // The poll restarts only when a new upload starts checking.
-    // oxlint-disable-next-line react/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps, react/exhaustive-effect-dependencies
   }, [phase.kind, uploadId]);
 
   // A ready draft upload: confirm it is still there and get a fresh link (design 4.2).
@@ -179,7 +179,7 @@ export function UploadField({
       cancelled = true;
     };
     // Once, for the draft's upload.
-    // oxlint-disable-next-line react/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps, react/exhaustive-effect-dependencies
   }, []);
 
   useEffect(() => () => abortRef.current?.abort(), []);
@@ -197,9 +197,8 @@ export function UploadField({
       return;
     }
     onError(null);
-    setCanRetry(false);
+    setRetryFile(null);
     setStillChecking(false);
-    retryRef.current = file;
     setPhase({ kind: 'uploading', percent: 0 });
     announce(uploadingAnnouncement(kind, documentType));
 
@@ -214,7 +213,7 @@ export function UploadField({
     if (!asked.ok) {
       const sizeError = asked.error.fieldErrors?.sizeBytes?.[0];
       if (asked.error.code === 'OFFLINE' || asked.error.code === 'TIMEOUT') {
-        setCanRetry(true);
+        setRetryFile(file);
         fail(UPLOAD_ERRORS.stopped);
       } else {
         fail(sizeError ?? asked.error.message);
@@ -239,7 +238,7 @@ export function UploadField({
       return;
     }
     if (put === 'failed') {
-      setCanRetry(true);
+      setRetryFile(file);
       fail(UPLOAD_ERRORS.stopped);
       return;
     }
@@ -247,7 +246,7 @@ export function UploadField({
       confirmUploadAction({ uploadId: asked.data.uploadId }),
     );
     if (!confirmed.ok) {
-      setCanRetry(true);
+      setRetryFile(file);
       fail(UPLOAD_ERRORS.stopped);
       return;
     }
@@ -423,13 +422,13 @@ export function UploadField({
           Cancel
         </Button>
       ) : null}
-      {phase.kind === 'empty' && canRetry && retryRef.current ? (
+      {phase.kind === 'empty' && retryFile ? (
         <Button
           type="button"
           size="kitchen"
           className="mt-4 w-full"
           onClick={() => {
-            if (retryRef.current) void upload(retryRef.current);
+            void upload(retryFile);
           }}
         >
           Try again

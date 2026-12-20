@@ -168,6 +168,9 @@ export function usePartnerSession(
   const online = sharing.phase === 'online';
   const lastOfflineAt = state.lastOffline?.at ?? null;
 
+  // Re-adopt when the server's state itself changes (a refresh after being taken offline), not
+  // for every fresh copy of it.
+  // oxlint-disable react/exhaustive-deps, react/exhaustive-effect-dependencies
   useEffect(() => {
     if (reloadForLocation()) return;
     adoptDispatch({
@@ -187,9 +190,8 @@ export function usePartnerSession(
       lastOffline: state.lastOffline,
       asOf,
     });
-    // Re-adopt when the server's state itself changes (a refresh after being taken offline).
-    // oxlint-disable-next-line react/exhaustive-deps
   }, [state.partner.id, state.availability.online, lastOfflineAt]);
+  // oxlint-enable react/exhaustive-deps, react/exhaustive-effect-dependencies
 
   const channel = channels.partner(state.partner.id);
   useChannelEvent(channel, 'partner.availability-changed', (event) => {

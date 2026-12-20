@@ -249,14 +249,12 @@ function Asked({ card, context }: { card: RequestCardDTO; context: CardContext }
 function Thread({ card, context }: { card: RequestCardDTO; context: CardContext }) {
   if (card.messages.length === 0) return null;
   // Her photos are numbered across the request and her messages, in order.
-  const firsts = card.messages.reduce<number[]>(
-    (list, message, index) => [
-      ...list,
-      (list[index - 1] ?? card.photos.length + 1) +
-        (index > 0 ? (card.messages[index - 1]?.photos.length ?? 0) : 0),
-    ],
-    [],
-  );
+  const firsts: number[] = [];
+  let next = card.photos.length + 1;
+  for (const message of card.messages) {
+    firsts.push(next);
+    next += message.photos.length;
+  }
   const photoTotal =
     card.photos.length + card.messages.reduce((sum, message) => sum + message.photos.length, 0);
   return (

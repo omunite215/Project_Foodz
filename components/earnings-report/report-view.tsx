@@ -230,7 +230,7 @@ function CustomRangeForm({
   useEffect(() => {
     dates.fromRef.current?.focus();
     // Focus moves to "From" once, when the dates open.
-    // oxlint-disable-next-line react/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps, react/exhaustive-effect-dependencies
   }, []);
   return (
     <form

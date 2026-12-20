@@ -124,14 +124,13 @@ export function CasePage({ initial }: { initial: CasePageView }) {
       if (event.caseId === caseId) void read();
     },
   );
+  // The read lives in a ref, so the listener is added once.
   useEffect(() => {
     const onVisible = () => {
-      if (document.visibilityState === 'visible') void read();
+      if (document.visibilityState === 'visible') void readOnceRef.current();
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
-    // The read lives in a ref.
-    // oxlint-disable-next-line react/exhaustive-deps
   }, []);
 
   return (

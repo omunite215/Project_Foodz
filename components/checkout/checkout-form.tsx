@@ -317,6 +317,8 @@ export function Checkout({
         }
       : null;
   const offeredGuestStart = useRef(false);
+  /** What opened the address dialog, for focus when it closes. */
+  const dialogOpener = useRef<HTMLElement | null>(null);
   const hasGuestStart = guestStart !== null;
   useEffect(() => {
     if (!hasGuestStart || offeredGuestStart.current) return;
@@ -363,7 +365,6 @@ export function Checkout({
   const editCartRef = useRef<HTMLButtonElement>(null);
   const undoRef = useRef<HTMLButtonElement>(null);
   const removeRefs = useRef(new Map<string, HTMLButtonElement>());
-  const dialogOpener = useRef<HTMLElement | null>(null);
   /** An address just saved or edited: focus its radio once the refreshed list shows it (2.8). */
   const focusSaved = useRef<string | null>(null);
   useEffect(() => {
@@ -391,6 +392,8 @@ export function Checkout({
   // This tab's choices come back after a reload (S7.2), and the order it just placed (S1.6).
   useEffect(() => {
     const saved = readChoices();
+    // This tab's storage exists only once the page has hydrated: read here, once.
+    // oxlint-disable-next-line react/set-state-in-effect
     setTile(saved.tip);
     setOtherText(saved.otherText);
     const amount = parseTipAmount(saved.otherText);
@@ -420,7 +423,7 @@ export function Checkout({
       })();
     }
     // Once, on arrival.
-    // oxlint-disable-next-line react/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps, react/exhaustive-effect-dependencies
   }, []);
 
   // Back here while a card payment this tab made is still being confirmed: ask until the server
@@ -466,7 +469,7 @@ export function Checkout({
       document.removeEventListener('visibilitychange', onVisible);
     };
     // `cart` is a fresh object each render; the effect is about the order only.
-    // oxlint-disable-next-line react/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps, react/exhaustive-effect-dependencies
   }, [confirmingId]);
 
   useEffect(() => {
@@ -555,6 +558,8 @@ export function Checkout({
   const cashAllowed = quote?.cashAllowed ?? true;
   useEffect(() => {
     if (cashAllowed || method !== 'cash' || cardBlocked) return;
+    // The quote's answer decides it, and the switch is said aloud, which render can't do.
+    // oxlint-disable-next-line react/set-state-in-effect
     setMethod('card');
     setPaymentAlert({ key: 'switched', variant: 'info', icon: Info, text: SWITCHED_TO_CARD });
     announce(SWITCHED_TO_CARD);
@@ -569,13 +574,11 @@ export function Checkout({
 
   // ---------------------------------------------------------------- lines
   const rows = sortLines([...lines, ...(undo ? [undo.line] : [])]);
-  let soldOutCount = 0;
   const summaryLines: SummaryLineView[] = rows.map((line) => {
     const answer = quoted.get(line.key);
     const cached = dishes.get(line.menuItemId);
     const nowCents = answer?.unitPriceCents ?? null;
     const soldOut = answer?.status === 'soldOut';
-    if (soldOut && undo?.line.key !== line.key) soldOutCount += 1;
     return {
       key: line.key,
       title: answer?.dish?.title ?? cached?.title ?? null,
@@ -593,6 +596,10 @@ export function Checkout({
       droppedFlavors: answer?.droppedFlavors ?? [],
     };
   });
+  // The line waiting on Undo isn't counted.
+  const soldOutCount = summaryLines.filter(
+    (line) => line.soldOut && line.key !== undo?.line.key,
+  ).length;
   const titleOf = (line: CartLine) =>
     quoted.get(line.key)?.dish?.title ?? dishes.get(line.menuItemId)?.title ?? 'This dish';
 
@@ -976,7 +983,7 @@ export function Checkout({
     focusSoon(statusRef.current);
     announce(online ? SLOW_PRESS : SLOW_PRESS_OFFLINE);
     // Announced once when it appears.
-    // oxlint-disable-next-line react/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps, react/exhaustive-effect-dependencies
   }, [press]);
   const checkRef = useRef(checkAttempt);
   useEffect(() => {
@@ -986,11 +993,11 @@ export function Checkout({
     if (press !== 'slow' || !online) return undefined;
     const timer = setInterval(() => void checkRef.current(), 10_000);
     return () => clearInterval(timer);
-  }, [press, online]);
+  }, [press, online, checkRef]);
   useEffect(() => {
     if (press === 'slow' && online) void checkRef.current();
     // Only on coming back online.
-    // oxlint-disable-next-line react/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps, react/exhaustive-effect-dependencies
   }, [online]);
 
   /** Refusals at the press: each shows where it belongs (design 2.19). */

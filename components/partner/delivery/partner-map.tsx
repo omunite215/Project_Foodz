@@ -2,7 +2,7 @@
 
 import type { GeoJSONSource } from 'maplibre-gl';
 import { LocateFixed, MapPinOff } from 'lucide-react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { PartnerDeliveryF8 } from '@/server/modules/tracking/schema';
 import { MapAttribution, MapFrame, type MapHandle } from '@/components/map/map-frame';
 import {
@@ -163,8 +163,9 @@ function PartnerLayers({
     }
   }, [map, moving]);
 
-  // His dot glides to each fix; the camera follows unless he panned.
-  useEffect(() => {
+  // His dot glides to each fix; the camera follows unless he panned. A new fix is a new fix time,
+  // so a fresh copy of the same fix doesn't move the camera again.
+  const placeDot = useEffectEvent((followNow: boolean) => {
     if (!fix) return;
     if (!dot.current) {
       const mounted = mountMarker(handle, fix, <YouDot palette={palette} stale={stale} />);
@@ -177,9 +178,12 @@ function PartnerLayers({
       dot.current.glider.to(fix, { reduced: prefersReducedMotion() });
     }
     void map.getSource<GeoJSONSource>('accuracy')?.setData(circle(fix, fix.accuracy ?? 0));
-    if (following) follow(handle, fix, stop);
-    // oxlint-disable-next-line react/exhaustive-deps
-  }, [fix?.at, following]);
+    if (followNow) follow(handle, fix, stop);
+  });
+  const fixAt = fix?.at ?? null;
+  useEffect(() => {
+    if (fixAt !== null) placeDot(following);
+  }, [fixAt, following]);
 
   useEffect(() => {
     dot.current?.render(<YouDot palette={palette} stale={stale} />);

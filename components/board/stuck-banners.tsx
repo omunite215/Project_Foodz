@@ -105,15 +105,14 @@ export function StuckBanners({
 /** A49.1: F7's chime once for each new stuck case, only with the board's sound on. */
 export function useStuckChime(items: readonly AttentionItem[], soundOn: boolean) {
   const heard = useRef<Set<string>>(new Set());
+  // Keyed by the set of cases, not the array: a fresh array of the same cases changes nothing.
   const key = items.map(attentionKey).join(',');
   useEffect(() => {
-    const now = new Set(items.map(attentionKey));
+    const now = new Set(key ? key.split(',') : []);
     const before = heard.current;
     heard.current = now;
     if (!soundOn || ![...now].some((item) => !before.has(item))) return;
     const context = audioContext();
     if (context?.state === 'running') playNoCourierChime(context);
-    // Keyed by the set of cases, not the array.
-    // oxlint-disable-next-line react/exhaustive-deps
   }, [key, soundOn]);
 }

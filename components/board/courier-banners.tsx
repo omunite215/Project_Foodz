@@ -77,17 +77,17 @@ export function NobodyOnlineBanner() {
  */
 export function useNoCourierChime(escalatedIds: readonly string[], soundOn: boolean) {
   const heard = useRef<Set<string>>(new Set());
+  // Keyed by the set of orders, not the array: a fresh array of the same orders changes nothing.
   const key = escalatedIds.join(',');
   const any = escalatedIds.length > 0;
 
   useEffect(() => {
-    const fresh = escalatedIds.filter((id) => !heard.current.has(id));
-    heard.current = new Set(escalatedIds);
+    const ids = key ? key.split(',') : [];
+    const fresh = ids.filter((id) => !heard.current.has(id));
+    heard.current = new Set(ids);
     if (!soundOn || fresh.length === 0) return;
     const context = audioContext();
     if (context?.state === 'running') playNoCourierChime(context);
-    // Keyed by the set of orders, not the array.
-    // oxlint-disable-next-line react/exhaustive-deps
   }, [key, soundOn]);
 
   useEffect(() => {

@@ -337,7 +337,7 @@ export function ApplyForm(props: ApplyFormProps) {
     if (!draftChecked || step === requested) return;
     window.history.replaceState(null, '', stepHref(step));
     // stepHref reads the current address; only the steps matter here.
-    // oxlint-disable-next-line react/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps, react/exhaustive-effect-dependencies
   }, [draftChecked, step, requested]);
 
   const shownStep = useRef(step);

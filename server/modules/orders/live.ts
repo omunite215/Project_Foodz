@@ -51,7 +51,7 @@ export async function publishOrderChange(note: OrderChangeNote) {
     publish(channels.order(order.id), 'order.status-changed', event),
     publish(channels.user(order.userId), 'order.status-changed', event),
     ...(concernsBoard(order.status, note.fromStatus)
-      ? [publish(await staffChannelOf(order.id), 'order.board-changed', event)]
+      ? [staffChannelOf(order.id).then((channel) => publish(channel, 'order.board-changed', event))]
       : []),
   ]);
   // F10: support cases the database moved with this change (dispute, the order moving on).

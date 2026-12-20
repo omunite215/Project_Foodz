@@ -100,19 +100,26 @@ type ImpactState =
   | { kind: 'ready'; impact: DishImpact }
   | { kind: 'failed'; text: string };
 
+/** The changes a dialog asks about before it opens; the price dialog reads its own. */
+type DialogChange = Extract<DishChange, { kind: 'put-on' | 'hide' | 'put-back' | 'delete' }>;
+
 /** The impact read for a dialog: "Checking what this changes…" after 150 ms. */
-function useImpact(dishId: string, change: DishChange | null) {
+function useImpact(dishId: string, kind: DialogChange['kind']) {
   const [state, setState] = useState<ImpactState>({ kind: 'loading' });
   const [slow, setSlow] = useState(false);
-  const changeKey = change ? JSON.stringify(change) : null;
-  useEffect(() => {
-    if (!change) return undefined;
-    let live = true;
+  // Another dish or change starts from "loading" again.
+  const readKey = `${dishId}:${kind}`;
+  const [lastReadKey, setLastReadKey] = useState(readKey);
+  if (readKey !== lastReadKey) {
+    setLastReadKey(readKey);
     setState({ kind: 'loading' });
     setSlow(false);
+  }
+  useEffect(() => {
+    let live = true;
     const timer = setTimeout(() => setSlow(true), 150);
     const read = async () => {
-      const outcome = await readImpact(dishId, change);
+      const outcome = await readImpact(dishId, { kind });
       if (!live) return;
       clearTimeout(timer);
       setState(
@@ -126,9 +133,7 @@ function useImpact(dishId: string, change: DishChange | null) {
       live = false;
       clearTimeout(timer);
     };
-    // The change is read again only when it's another change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dishId, changeKey]);
+  }, [dishId, kind]);
   return {
     state,
     slow,
@@ -255,7 +260,7 @@ function RefusalDialog({
 }
 
 function PutOnDialog({ dish, onPage, onClose, onDone, onCloseFocus }: DialogProps) {
-  const { state, slow } = useImpact(dish.id, { kind: 'put-on' });
+  const { state, slow } = useImpact(dish.id, 'put-on');
   const [pending, setPending] = useState(false);
   const [refusal, setRefusal] = useState<{ text: string; missing: string[] } | null>(null);
   const impact = state.kind === 'ready' ? state.impact : null;
@@ -334,7 +339,7 @@ function PutOnDialog({ dish, onPage, onClose, onDone, onCloseFocus }: DialogProp
 
 function HideDialog({ dish, dirty, onClose, onDone, onCloseFocus }: DialogProps) {
   const id = useId();
-  const { state, slow, replace } = useImpact(dish.id, { kind: 'hide' });
+  const { state, slow, replace } = useImpact(dish.id, 'hide');
   const [pending, setPending] = useState(false);
   const [reason, setReason] = useState('');
   const [kitchen, setKitchen] = useState<'yes' | 'no' | null>(null);
@@ -514,7 +519,7 @@ function HideDialog({ dish, dirty, onClose, onDone, onCloseFocus }: DialogProps)
 }
 
 function PutBackDialog({ dish, onClose, onDone, onCloseFocus }: DialogProps) {
-  const { state, slow } = useImpact(dish.id, { kind: 'put-back' });
+  const { state, slow } = useImpact(dish.id, 'put-back');
   const [pending, setPending] = useState(false);
   const [asked, setAsked] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -589,7 +594,7 @@ function PutBackDialog({ dish, onClose, onDone, onCloseFocus }: DialogProps) {
 }
 
 function DeleteDialog({ dish, onClose, onDeleted, onSwitch, onCloseFocus }: DialogProps) {
-  const { state, slow } = useImpact(dish.id, { kind: 'delete' });
+  const { state, slow } = useImpact(dish.id, 'delete');
   const [pending, setPending] = useState(false);
   const [refusal, setRefusal] = useState<{ code: string; text: string } | null>(null);
   const impact = state.kind === 'ready' ? state.impact : null;

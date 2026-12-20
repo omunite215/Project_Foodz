@@ -733,7 +733,7 @@ function MoneyForm({
   useEffect(() => {
     if (sendOnOpen) void form.handleSubmit();
     // Once, as it opens.
-    // oxlint-disable-next-line react/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps, react/exhaustive-effect-dependencies
   }, []);
 
   const values = useStore(form.store, (state) => state.values);

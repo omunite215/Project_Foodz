@@ -420,7 +420,6 @@ export async function getCurrentDeliveryF8(actor: UserActor): Promise<PartnerDel
     t.noAnswerSeconds,
   );
   const { dropoff: _f7, ...rest } = base;
-  void _f7;
   return {
     ...rest,
     stage,

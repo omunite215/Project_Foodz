@@ -3,7 +3,7 @@
 import { useSelector } from '@tanstack/react-store';
 import { gsap } from 'gsap';
 import { CircleAlert, WifiOff } from 'lucide-react';
-import { type Ref, useEffect, useId, useRef, useState } from 'react';
+import { type Ref, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import { FormAlert } from '@/components/forms/form-alert';
 import { SubmitButton } from '@/components/forms/submit-button';
 import { SuccessMark } from '@/components/orders/success-mark';
@@ -151,17 +151,16 @@ export function CodeSheet({
   const deliveryId = delivery?.deliveryId ?? null;
 
   // A new delivery starts clean; nothing of the last customer stays (P41.3).
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDigits('');
-      setCash(false);
-      setCashError(false);
-      setMessage(null);
-      setWaiting(false);
-      setFarConfirmed(false);
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [deliveryId]);
+  const [lastDeliveryId, setLastDeliveryId] = useState(deliveryId);
+  if (deliveryId !== lastDeliveryId) {
+    setLastDeliveryId(deliveryId);
+    setDigits('');
+    setCash(false);
+    setCashError(false);
+    setMessage(null);
+    setWaiting(false);
+    setFarConfirmed(false);
+  }
 
   useEffect(
     () => () => {
@@ -170,19 +169,21 @@ export function CodeSheet({
     [],
   );
 
-  // Delivered: read once; the sheet closes by itself after 8 s.
-  const deliveredKey = delivered ? `${delivered.orderNumber}-${delivered.pay}` : null;
+  // Delivered: read once per order and pay (not per copy of them); the sheet closes by itself
+  // after 8 s.
+  const deliveredNumber = delivered?.orderNumber ?? null;
+  const deliveredPay = delivered?.pay ?? null;
+  const closeDelivered = useEffectEvent(() => {
+    clearDelivered();
+    onOpenChange(false);
+  });
   useEffect(() => {
-    if (!delivered) return undefined;
-    announce(deliveredAnnouncement(delivered.orderNumber, delivered.pay));
+    if (deliveredNumber === null || deliveredPay === null) return undefined;
+    announce(deliveredAnnouncement(deliveredNumber, deliveredPay));
     requestAnimationFrame(() => backRef.current?.focus());
-    const timer = setTimeout(() => {
-      clearDelivered();
-      onOpenChange(false);
-    }, CLOSE_AFTER_MS);
+    const timer = setTimeout(() => closeDelivered(), CLOSE_AFTER_MS);
     return () => clearTimeout(timer);
-    // oxlint-disable-next-line react/exhaustive-deps
-  }, [deliveredKey]);
+  }, [deliveredNumber, deliveredPay]);
 
   const locked = Boolean(delivery?.otp.locked);
   const cashOrder = delivery?.payment.kind === 'cash';

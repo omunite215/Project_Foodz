@@ -159,6 +159,8 @@ export function OrderPage({ view: initial, payment }: OrderPageProps) {
   useEffect(() => {
     const isFresh = takeArrival(initial.id);
     const waiting = initial.status === 'PENDING_PAYMENT' && isConfirming(initial.id);
+    // What this tab saw lives in session storage, which exists only once the page has hydrated.
+    // oxlint-disable-next-line react/set-state-in-effect
     setFresh(isFresh);
     if (waiting) {
       setConfirming(true);
@@ -173,7 +175,7 @@ export function OrderPage({ view: initial, payment }: OrderPageProps) {
     if (isFresh) arrived(initial);
     setArrivalChecked(true);
     // Once, on arrival.
-    // oxlint-disable-next-line react/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps, react/exhaustive-effect-dependencies
   }, []);
 
   /** The order as the server sees it now. */
@@ -223,7 +225,7 @@ export function OrderPage({ view: initial, payment }: OrderPageProps) {
       clearTimeout(slowTimer);
     };
     // `settle` reads the newest state through refs.
-    // oxlint-disable-next-line react/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps, react/exhaustive-effect-dependencies
   }, [confirming, confirmingSince]);
 
   const [signedOut, setSignedOut] = useState(false);
@@ -275,7 +277,7 @@ export function OrderPage({ view: initial, payment }: OrderPageProps) {
       void ask();
     }, 3000);
     return () => clearInterval(timer);
-  }, [refunding]);
+  }, [refunding, latest]);
 
   async function cancel() {
     if (cancelling) return;
@@ -417,12 +419,11 @@ export function OrderPage({ view: initial, payment }: OrderPageProps) {
     });
   }, [kitchenHas, storeCancelled]);
   // Cancelled by the store while the cancel dialog was open: it closes, focus to the h1 (6.7).
+  const dialogOpen = cancelOpen && !storeCancelled;
+  const closedByStore = cancelOpen && storeCancelled;
   useEffect(() => {
-    if (storeCancelled && cancelOpen) {
-      setCancelOpen(false);
-      requestAnimationFrame(() => headingRef.current?.focus());
-    }
-  }, [storeCancelled, cancelOpen]);
+    if (closedByStore) requestAnimationFrame(() => headingRef.current?.focus());
+  }, [closedByStore]);
 
   const notices = moneyNotices(view, state).filter(
     (notice) => !storeCancelled || (notice.key !== 'refunding' && notice.key !== 'refunded'),
@@ -430,7 +431,7 @@ export function OrderPage({ view: initial, payment }: OrderPageProps) {
   const showDetails = state !== 'failed' && state !== 'mismatch';
   const canCancel = view.cancellable && !cancelRefusal?.kitchen && state !== 'confirming';
   // The cancel dialog's order was accepted meanwhile: "Too late to cancel" (design 6.7).
-  const tooLate = cancelOpen && !view.cancellable && !cancelling;
+  const tooLate = dialogOpen && !view.cancellable && !cancelling;
   useEffect(() => {
     if (!tooLate) return;
     requestAnimationFrame(() => {
@@ -734,7 +735,7 @@ export function OrderPage({ view: initial, payment }: OrderPageProps) {
       ) : null}
 
       <AlertDialog
-        open={cancelOpen}
+        open={dialogOpen}
         onOpenChange={(open) => {
           if (!open && !cancelling) setCancelOpen(false);
         }}

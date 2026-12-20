@@ -193,7 +193,7 @@ export function CancelDialog({
       cancelled = true;
     };
     // Runs when the board's copy of the order moves past the version this dialog describes.
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps, react/exhaustive-effect-dependencies
   }, [liveVersion, left]);
 
   const schema = refuse ? refuseOrderInput : staffCancelInput;

@@ -19,7 +19,7 @@ import {
 import type { Route } from 'next';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import type { Cuisine } from '@/server/db/enums';
 import { saveDishAction } from '@/server/modules/dishes/actions';
 import {
@@ -302,11 +302,12 @@ function Editor({
     words: MENU_PHOTO_WORDS,
   });
   // A checked cut-out joins the photos as a card; a cropped circle waits for "Use the circle".
-  useEffect(() => {
+  // Only new tiles matter here; the photos already placed are read as they are.
+  const placeReadyTiles = useEffectEvent((tiles: readonly PhotoTile[]) => {
     const placed = new Set(
       values.photos.flatMap((photo) => (photo.tileKey ? [photo.tileKey] : [])),
     );
-    const fresh = uploads.tiles.filter(
+    const fresh = tiles.filter(
       (tile) =>
         tile.state.kind === 'ready' &&
         !tile.state.croppedFrom &&
@@ -327,8 +328,11 @@ function Editor({
         ),
       ],
     });
-    // Only new tiles matter here.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  });
+  useEffect(() => {
+    // The upload queue is a store outside React: a tile turning ready is only seen here.
+    // oxlint-disable-next-line react/set-state-in-effect
+    placeReadyTiles(uploads.tiles);
   }, [uploads.tiles]);
   const useCircle = (tile: PhotoTile) => {
     if (tile.state.kind !== 'ready' || !tile.uploadId) return;
@@ -347,11 +351,10 @@ function Editor({
     announce('The circle is added to the photos.');
   };
   const waitingPhotos = uploads.pendingCount;
+  // Nothing waiting: the next wait starts its 30 s again.
+  if (waitingPhotos === 0 && waitedLong) setWaitedLong(false);
   useEffect(() => {
-    if (waitingPhotos === 0) {
-      setWaitedLong(false);
-      return undefined;
-    }
+    if (waitingPhotos === 0) return undefined;
     const timer = setTimeout(() => setWaitedLong(true), 30_000);
     return () => clearTimeout(timer);
   }, [waitingPhotos]);
@@ -376,20 +379,22 @@ function Editor({
   // ---------------------------------------------------------------- a fresh read of the dish
   // After her own action (hide, put back, a price change) the header follows and the saved
   // version moves with it; a form with nothing typed takes the fresh values too.
+  // Only a new read matters; whether she has typed is read as it is then.
   const lastSeen = useRef(current);
-  useEffect(() => {
-    if (!current || current === lastSeen.current) return;
-    lastSeen.current = current;
+  const takeFreshRead = useEffectEvent((fresh: DishEditorView) => {
     if (!ownChange.current) return;
     ownChange.current = false;
-    setVersion(current.version);
+    setVersion(fresh.version);
     if (!dirty) {
-      const next = valuesOf(current);
+      const next = valuesOf(fresh);
       replaceValues(next);
       setSaved(next);
     }
-    // Only a new read matters.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  });
+  useEffect(() => {
+    if (!current || current === lastSeen.current) return;
+    lastSeen.current = current;
+    takeFreshRead(current);
   }, [current]);
 
   // ---------------------------------------------------------------- leaving (A123.5)

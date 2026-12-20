@@ -259,12 +259,11 @@ export async function getSupportQueue(
 }
 
 /** A70.1, A70.6: the sidebar count and the urgent cases nobody has taken yet. */
-export async function getSupportBadge(actor: UserActor, now = new Date()): Promise<SupportBadge> {
+export async function getSupportBadge(actor: UserActor, _now = new Date()): Promise<SupportBadge> {
   const viewer = await requirePermission(READ_CASE, { write: false });
   const rows = await runAs(actor, (ctx) =>
     repo.queueRows(ctx, actor.userId, supportQueueInput.parse({}), 'open', 500, 0),
   );
-  void now;
   const counted = rows.filter(
     (row) =>
       ['SENT', 'IN_REVIEW'].includes(row.status) &&

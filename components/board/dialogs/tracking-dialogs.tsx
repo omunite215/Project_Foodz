@@ -89,7 +89,6 @@ const cashCentsOf = (card: BoardCard) =>
 
 export function ConfirmHandoverDialog({
   card,
-  timeZone,
   offline,
   readOnly = false,
   onClose,
@@ -105,7 +104,6 @@ export function ConfirmHandoverDialog({
   const cashCents = cashCentsOf(card);
   const courierFirst = firstOfShort(card.courier?.shortName);
   const version = card.courier?.deliveryVersion ?? 0;
-  void timeZone;
 
   const form = useForm({
     defaultValues: { reason: '', note: '', cashCollected: false },

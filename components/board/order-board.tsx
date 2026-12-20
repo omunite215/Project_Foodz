@@ -257,19 +257,25 @@ export function OrderBoard({ initial }: { initial: BoardSnapshot }) {
       observer.disconnect();
     };
   }, []);
-  const collapsed = (column: Column) =>
-    !isPhone && isCollapsed(column, collapsedPrefs, narrow && meta.view === 'full');
-  const toggleColumn = (column: Column) => {
-    const next = toggleCollapsed(column, collapsedPrefs, narrow && meta.view === 'full');
-    setCollapsedPrefs(next);
-    writeCollapsed(next);
-    requestAnimationFrame(() => {
-      const target = isCollapsed(column, next, narrow)
-        ? document.querySelector<HTMLElement>(`#column-${column} button[aria-expanded]`)
-        : document.querySelector<HTMLElement>(`#column-${column} header button[aria-expanded]`);
-      target?.focus();
-    });
-  };
+  const collapsed = useCallback(
+    (column: Column) =>
+      !isPhone && isCollapsed(column, collapsedPrefs, narrow && meta.view === 'full'),
+    [isPhone, collapsedPrefs, narrow, meta.view],
+  );
+  const toggleColumn = useCallback(
+    (column: Column) => {
+      const next = toggleCollapsed(column, collapsedPrefs, narrow && meta.view === 'full');
+      setCollapsedPrefs(next);
+      writeCollapsed(next);
+      requestAnimationFrame(() => {
+        const target = isCollapsed(column, next, narrow)
+          ? document.querySelector<HTMLElement>(`#column-${column} button[aria-expanded]`)
+          : document.querySelector<HTMLElement>(`#column-${column} header button[aria-expanded]`);
+        target?.focus();
+      });
+    },
+    [collapsedPrefs, narrow, meta.view],
+  );
 
   const grouped = useMemo(() => groupByColumn(cards, meta.columns), [cards, meta.columns]);
   const lateIds = useMemo(
@@ -607,9 +613,7 @@ export function OrderBoard({ initial }: { initial: BoardSnapshot }) {
         focusCardOrColumn(card.id, column);
       });
     },
-    // `collapsed` and `toggleColumn` read the current preferences.
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-    [filtered, filters, lateIds, highlight, selectTab, setFilters],
+    [filtered, filters, lateIds, collapsed, toggleColumn, highlight, selectTab, setFilters],
   );
 
   const onFind = useCallback(
@@ -789,11 +793,12 @@ export function OrderBoard({ initial }: { initial: BoardSnapshot }) {
     const card = cards.find((item) => item.id === id);
     return card && !shown(card);
   });
-  const filterKey = filtersQuery(filters);
-  useEffect(() => {
-    const timer = setTimeout(() => setHiddenNew([]), 0);
-    return () => clearTimeout(timer);
-  }, [filterKey]);
+  // New orders hidden by the old filters are no longer news under new ones.
+  const [lastFiltersKey, setLastFiltersKey] = useState(filtersKey);
+  if (filtersKey !== lastFiltersKey) {
+    setLastFiltersKey(filtersKey);
+    setHiddenNew([]);
+  }
 
   // F7 (A39): orders with no courier after 5 minutes, and nobody online at all.
   const noCourier = noCourierOrders(cards);

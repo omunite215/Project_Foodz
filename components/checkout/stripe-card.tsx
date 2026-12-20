@@ -10,7 +10,7 @@ import type {
 } from '@stripe/stripe-js';
 import { loadStripe } from '@stripe/stripe-js/pure';
 import { CircleExclamationPoint } from 'lucide-react';
-import { type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { type Ref, useEffect, useEffectEvent, useImperativeHandle, useRef, useState } from 'react';
 import { announce } from '@/lib/announce';
 import {
   CARD_FIELD_LABELS,
@@ -127,15 +127,19 @@ export interface StripeCardFieldsProps {
   idPrefix?: string;
 }
 
-export function StripeCardFields({
+export function StripeCardFields({ attempt, ...props }: StripeCardFieldsProps) {
+  // "Try again" (a new attempt) or another key mounts the fields again from scratch, state and all.
+  return <CardFields key={`${props.publishableKey}:${attempt}`} {...props} />;
+}
+
+function CardFields({
   publishableKey,
   disabled = false,
-  attempt,
   onStatus,
   onFocusChange,
   handleRef,
   idPrefix = 'card',
-}: StripeCardFieldsProps) {
+}: Omit<StripeCardFieldsProps, 'attempt'>) {
   const [status, setStatus] = useState<CardFormStatus>('loading');
   const [fields, setFields] = useState<Record<CardField, FieldState>>({
     cardNumber: EMPTY_FIELD,
@@ -168,8 +172,8 @@ export function StripeCardFields({
     });
   };
 
-  const onFocus = () => callbacks.current.onFocusChange?.(true);
-  const onBlur = (field: CardField) => () => {
+  const onFocus = useEffectEvent(() => callbacks.current.onFocusChange?.(true));
+  const onBlur = useEffectEvent((field: CardField) => {
     callbacks.current.onFocusChange?.(false);
     update(field, (current) => {
       if (current.empty && !current.live) return current;
@@ -177,8 +181,8 @@ export function StripeCardFields({
       const shown = code ? cardErrorText(field, code, brandRef.current) : null;
       return { ...current, shown, live: current.live || shown !== null };
     });
-  };
-  const onChange = (field: CardField, event: StripeElementChangeEvent) => {
+  });
+  const onChange = useEffectEvent((field: CardField, event: StripeElementChangeEvent) => {
     update(field, (current) => {
       const next = {
         ...current,
@@ -190,15 +194,13 @@ export function StripeCardFields({
       const code = codeOf(field, next);
       return { ...next, shown: code ? cardErrorText(field, code, brandRef.current) : null };
     });
-  };
+  });
 
   useEffect(() => {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const ready = new Set<CardField>();
-    setStatus('loading');
     callbacks.current.onStatus('loading');
-    setFields({ cardNumber: EMPTY_FIELD, cardExpiry: EMPTY_FIELD, cardCvc: EMPTY_FIELD });
 
     const fail = () => {
       if (cancelled) return;
@@ -254,8 +256,8 @@ export function StripeCardFields({
 
         const number = created.cardNumber;
         number.on('ready', onReady('cardNumber'));
-        number.on('focus', onFocus);
-        number.on('blur', onBlur('cardNumber'));
+        number.on('focus', () => onFocus());
+        number.on('blur', () => onBlur('cardNumber'));
         number.on('change', (event) => {
           brandRef.current = event.brand;
           setBrand(event.brand);
@@ -263,13 +265,13 @@ export function StripeCardFields({
         });
         const expiry = created.cardExpiry;
         expiry.on('ready', onReady('cardExpiry'));
-        expiry.on('focus', onFocus);
-        expiry.on('blur', onBlur('cardExpiry'));
+        expiry.on('focus', () => onFocus());
+        expiry.on('blur', () => onBlur('cardExpiry'));
         expiry.on('change', (event) => onChange('cardExpiry', event));
         const cvc = created.cardCvc;
         cvc.on('ready', onReady('cardCvc'));
-        cvc.on('focus', onFocus);
-        cvc.on('blur', onBlur('cardCvc'));
+        cvc.on('focus', () => onFocus());
+        cvc.on('blur', () => onBlur('cardCvc'));
         cvc.on('change', (event) => onChange('cardCvc', event));
 
         const { cardNumber: numberAt, cardExpiry: expiryAt, cardCvc: cvcAt } = mounts.current;
@@ -287,9 +289,7 @@ export function StripeCardFields({
       elementsRef.current = null;
       if (created) for (const field of FIELDS) created[field].destroy();
     };
-    // `disabled` is fixed for the page (the demo account); remounting on it isn't needed.
-    // oxlint-disable-next-line react/exhaustive-deps
-  }, [publishableKey, attempt]);
+  }, [publishableKey, disabled]);
 
   useImperativeHandle(handleRef, () => ({
     check() {

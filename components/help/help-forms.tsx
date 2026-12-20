@@ -16,7 +16,15 @@ import {
   Replace,
   Snowflake,
 } from 'lucide-react';
-import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 import { z } from 'zod';
 import {
   askToCancelAction,
@@ -149,11 +157,12 @@ function useSend(send: (withPhotos: boolean) => Promise<string | null>, pendingP
       requestAnimationFrame(() => failureRef.current?.focus());
     }
   };
-  // Photos finished while she waited: the request goes by itself (S2.9).
+  // Photos finished while she waited: the request goes by itself (S2.9), with the newest values.
+  const sendNow = useEffectEvent(() => void run(true));
   useEffect(() => {
-    if (waiting && pendingPhotos === 0 && !sending) void run(true);
-    // `run` reads the newest form values each render.
-    // oxlint-disable-next-line react/exhaustive-deps
+    // The last photo finishing is what sends, and no handler of this form sees that moment.
+    // oxlint-disable-next-line react/set-state-in-effect
+    if (waiting && pendingPhotos === 0 && !sending) sendNow();
   }, [waiting, pendingPhotos, sending]);
   return {
     sending,
@@ -251,7 +260,9 @@ export function FoodForm({
     problem: (item: string) => `${id}-problem-${item}`,
     note: `${id}-note`,
   };
-  const [key, setKey] = useState(() => crypto.randomUUID());
+  // The request's idempotency key; a restored draft brings its own back. Never drawn: a ref.
+  const [firstKey] = useState(() => crypto.randomUUID());
+  const keyRef = useRef(firstKey);
   const initial: FoodDraft = prefill
     ? {
         note: prefill.note,
@@ -283,20 +294,22 @@ export function FoodForm({
   // S2.10: her ticks, counts, note and checked photos come back after a reload or Back. Read
   // after the page drew (the server has no session storage) and left in place until she sends.
   const restoredFor = useRef<string | null>(null);
-  useEffect(() => {
-    if (prefill || restoredFor.current === orderId) return;
-    restoredFor.current = orderId;
-    const saved = peekDraft(draftPath(orderId), userId, draftSchema, {
+  const restoreDraft = useEffectEvent((forOrder: string) => {
+    if (prefill || restoredFor.current === forOrder) return;
+    restoredFor.current = forOrder;
+    const saved = peekDraft(draftPath(forOrder), userId, draftSchema, {
       lifetimeMs: DRAFT_DAY_MS,
     });
     if (!saved) return;
-    setKey(saved.key);
+    keyRef.current = saved.key;
     readyRef.current = saved.uploads;
     // Kept defaults: otherwise the next render's defaults (empty) would undo the restore.
     form.reset({ dishes: saved.dishes, note: saved.note }, { keepDefaultValues: true });
     if (saved.uploads.length > 0) uploads.keep(saved.uploads.map((uploadId) => ({ uploadId })));
-    // Once per order, on arrival.
-    // oxlint-disable-next-line react/exhaustive-deps
+  });
+  // Once per order, on arrival.
+  useEffect(() => {
+    restoreDraft(orderId);
   }, [orderId]);
   const dishOf = (item: string, quantity: number): DishDraft =>
     values.dishes[item] ?? { ticked: false, problem: null, count: quantity, gotInstead: '' };
@@ -306,7 +319,11 @@ export function FoodForm({
     remember({ ...values, dishes: next });
   };
   const remember = (next: FoodDraft) =>
-    saveDraft(draftPath(orderId), userId, { key, ...next, uploads: readyRef.current });
+    saveDraft(draftPath(orderId), userId, {
+      key: keyRef.current,
+      ...next,
+      uploads: readyRef.current,
+    });
 
   const lines = help.dishes.flatMap((dish) => {
     const draft = values.dishes[dish.orderItemId];
@@ -327,7 +344,7 @@ export function FoodForm({
     const payload = {
       kind: 'food' as const,
       orderId,
-      idempotencyKey: key,
+      idempotencyKey: keyRef.current,
       dishes: lines,
       note: help.demo || values.note.trim() === '' ? undefined : values.note,
       uploadIds: help.demo || !withPhotos ? [] : uploads.readyIds,
