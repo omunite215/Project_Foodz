@@ -389,7 +389,8 @@ describe('rate limits', () => {
       const body = (await response.json()) as { code: string; retryAfterSeconds: number };
       expect(body.code).toBe('RATE_LIMITED');
       expect(Number(response.headers.get('retry-after'))).toBeGreaterThan(0);
-      expect(Number(response.headers.get('retry-after'))).toBeLessThanOrEqual(30);
+      // Redis's clock can run a second or two ahead of ours on a laptop's Docker VM.
+      expect(Number(response.headers.get('retry-after'))).toBeLessThanOrEqual(32);
       // The Server Action reads from the same count.
       const action = await campaignActions.campaignsListAction({});
       expect(action?.serverError?.code).toBe('RATE_LIMITED');

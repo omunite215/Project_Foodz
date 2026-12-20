@@ -73,7 +73,8 @@ async function refusedBy(
   const refused = (await run())?.serverError;
   expect(refused?.code).toBe('RATE_LIMITED');
   expect(refused?.retryAfterSeconds).toBeGreaterThan(0);
-  expect(refused?.retryAfterSeconds).toBeLessThanOrEqual(seconds);
+  // Redis's clock can run a second or two ahead of ours on a laptop's Docker VM.
+  expect(refused?.retryAfterSeconds).toBeLessThanOrEqual(seconds + 2);
   await redis.del(`rl:${policy}:user:${admin.userId}`);
   return refused!;
 }
