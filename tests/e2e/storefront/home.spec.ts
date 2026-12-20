@@ -15,7 +15,8 @@ test.describe('Home', () => {
   }) => {
     await open(page, '/');
 
-    await expect(page).toHaveTitle('Foodz');
+    // F15: the home page's title is the published search title.
+    await expect(page).toHaveTitle('Foodz: Korean, Thai and Vietnamese food, delivered');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(
       "You've Got Questions.We've Got Taste.",
     );
