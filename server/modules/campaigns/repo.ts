@@ -420,7 +420,8 @@ export function eventsPage(ctx: DbContext, campaignId: string, before: Date | nu
 export function latestEvent(ctx: DbContext, campaignId: string) {
   return db(ctx).campaignEvent.findFirst({
     where: { campaignId },
-    orderBy: [{ at: 'desc' }, { id: 'desc' }],
+    // Insertion order: ids are random, and the database clock can step back.
+    orderBy: { seq: 'desc' },
     select: eventFields,
   });
 }

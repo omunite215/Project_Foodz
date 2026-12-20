@@ -263,3 +263,38 @@ CREATE OR REPLACE FUNCTION app_contact_stale(target uuid, current_version intege
     FROM contact_events e WHERE e.message_id = target
     ORDER BY e.seq DESC LIMIT 1
   $$;
+
+-- The campaigns' and the coupons' newest step (a refused quick action's and a stale form's
+-- words) by insert order as well: their ids are random, and their time can step back.
+ALTER TABLE "campaign_events" ADD COLUMN "seq" BIGSERIAL NOT NULL;
+ALTER TABLE "coupon_events" ADD COLUMN "seq" BIGSERIAL NOT NULL;
+
+-- As 20261130120000_f12_promotions, with the newest step picked by seq alone.
+CREATE OR REPLACE FUNCTION app_campaign_latest(target uuid) RETURNS jsonb
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
+  AS $$
+    SELECT jsonb_build_object('kind', e.kind, 'actorId', e.actor_id, 'actorName', e.actor_name,
+      'actorRole', e.actor_role, 'actorKind', e.actor_kind, 'at', app_iso(e.at), 'data', e.data)
+    FROM campaign_events e WHERE e.campaign_id = target ORDER BY e.seq DESC LIMIT 1
+  $$;
+
+-- As 20261130120000_f12_promotions, with the newest step picked by seq alone.
+CREATE OR REPLACE FUNCTION app_coupon_latest(target uuid) RETURNS jsonb
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
+  AS $$
+    SELECT jsonb_build_object('kind', e.kind, 'actorId', e.actor_id, 'actorName', e.actor_name,
+      'actorRole', e.actor_role, 'actorKind', e.actor_kind, 'at', app_iso(e.at), 'changes', e.changes,
+      'version', e.version)
+    FROM coupon_events e WHERE e.coupon_id = target ORDER BY e.seq DESC LIMIT 1
+  $$;
+
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'foodz_app') THEN
+    REVOKE ALL ON SEQUENCE "campaign_events_seq_seq", "coupon_events_seq_seq" FROM foodz_app;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'foodz_readonly') THEN
+    REVOKE ALL ON SEQUENCE "campaign_events_seq_seq", "coupon_events_seq_seq" FROM foodz_readonly;
+  END IF;
+END
+$$;

@@ -1156,6 +1156,7 @@ model CampaignEvent {
   undoOf          String?        @unique @map("undo_of") @db.Uuid
   idempotencyKey  String?        @unique @map("idempotency_key") @db.Uuid
   at              DateTime
+  seq             BigInt         @default(autoincrement())
   campaign        Campaign       @relation(fields: [campaignId], references: [id], onDelete: Cascade)
   undoes          CampaignEvent? @relation("CampaignEventUndo", fields: [undoOf], references: [id], onDelete: Cascade)
   undoneBy        CampaignEvent? @relation("CampaignEventUndo")
@@ -1180,6 +1181,7 @@ model CouponEvent {
   undoOf         String?      @unique @map("undo_of") @db.Uuid
   idempotencyKey String?      @unique @map("idempotency_key") @db.Uuid
   at             DateTime
+  seq            BigInt       @default(autoincrement())
   coupon         Coupon       @relation(fields: [couponId], references: [id], onDelete: Cascade)
   undoes         CouponEvent? @relation("CouponEventUndo", fields: [undoOf], references: [id], onDelete: Cascade)
   undoneBy       CouponEvent? @relation("CouponEventUndo")
