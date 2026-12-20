@@ -57,15 +57,21 @@ test.describe('who may enter /admin (A1.2 to A1.5)', () => {
     page,
   }, testInfo) => {
     await signInStaff(page, STAFF.editor);
-    // F12 B3: with no board, the editor's home is the campaigns list; F16 adds the overview and
-    // F12.5 the menu.
+    // F12 B3: with no board, the editor's home is the campaigns list; F16 adds the overview,
+    // F12.5 the menu, F13 the blog and F15 the site content.
     await expect(page).toHaveURL(/\/admin\/campaigns$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Campaigns' })).toBeVisible();
     if (isPhone(testInfo)) {
       await page.getByRole('button', { name: 'Open menu' }).click();
     }
     const nav = page.getByRole('navigation', { name: 'Staff' });
-    await expect(nav.getByRole('link')).toHaveText([/^Overview/, /^Menu/, /^Campaigns/]);
+    await expect(nav.getByRole('link')).toHaveText([
+      /^Overview/,
+      /^Menu/,
+      /^Campaigns/,
+      /^Blog/,
+      /^Site content/,
+    ]);
     await expect(nav.getByRole('link', { name: /^Campaigns/ })).toHaveAttribute(
       'aria-current',
       'page',
@@ -132,12 +138,14 @@ test.describe('frames (A1.6, A16.1)', () => {
       await page.getByRole('button', { name: 'Open menu' }).click();
     }
     const nav = page.getByRole('navigation', { name: 'Staff' });
-    // F16's overview first; then the day's work: the board, F10's support queue, F11's users,
-    // F8's live map and F6's partners; F12's coupons after the separator.
+    // F16's overview first; then the day's work: the board, F10's support queue, F14's messages
+    // and reviews, F11's users, F8's live map and F6's partners; F12's coupons after the separator.
     await expect(nav.getByRole('link')).toHaveText([
       /^Overview/,
       /^Order board/,
       /^Support/,
+      /^Messages/,
+      /^Reviews/,
       /^Users/,
       /^Live map/,
       /^Partners/,
