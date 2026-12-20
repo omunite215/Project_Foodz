@@ -177,7 +177,7 @@ export interface CardsFetch {
 const confirmedVersions = new WeakMap<DbClient, Map<string, number>>();
 
 function writer(client: DbClient, queryClient: QueryClient) {
-  const collection = () => client.collection(boardCardsCollection);
+  const collection = () => client.collection<BoardCard>(boardCardsCollection);
   let ownVersions = confirmedVersions.get(client);
   if (!ownVersions) {
     ownVersions = new Map();

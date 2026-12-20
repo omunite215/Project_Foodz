@@ -459,7 +459,7 @@ export async function updateCoupon(
       },
     });
   });
-  const outcome = box.outcome ?? { outcome: 'not-found' };
+  const outcome: repo.Outcome = box.outcome ?? { outcome: 'not-found' };
   if (outcome.outcome === 'done' && outcome.unchanged !== true) {
     await announceCoupon({
       id: stored.id,
@@ -540,7 +540,7 @@ export async function switchCoupon(
       data: { code: stored.code, version: num(outcome.version), stepUp },
     });
   });
-  const outcome = box.outcome ?? { outcome: 'not-found' };
+  const outcome: repo.Outcome = box.outcome ?? { outcome: 'not-found' };
   if (outcome.outcome === 'done') {
     await announceCoupon({
       id: stored.id,
@@ -598,8 +598,8 @@ export async function undoCouponSwitch(
       data: { code: text(outcome.code), version: num(outcome.version), undo: true },
     });
   });
-  const outcome = box.outcome ?? { outcome: 'not-found' };
-  const couponId = String(outcome.couponId ?? '');
+  const outcome: repo.Outcome = box.outcome ?? { outcome: 'not-found' };
+  const couponId = text(outcome.couponId) ?? '';
   if (outcome.outcome === 'done') {
     await announceCoupon({ id: couponId, kind: 'switched', version: num(outcome.version) ?? 1 });
     await announceToCampaigns(actor, couponId, now);

@@ -582,8 +582,8 @@ export async function saveCampaign(
     });
   });
 
-  const outcome = box.outcome ?? { outcome: 'not-found' };
-  const campaignId = String(outcome.campaignId ?? parsed.campaignId ?? '');
+  const outcome: repo.Outcome = box.outcome ?? { outcome: 'not-found' };
+  const campaignId = text(outcome.campaignId) ?? parsed.campaignId ?? '';
   if (outcome.outcome === 'done' && outcome.unchanged !== true) {
     const scheduleMoved = outcome.scheduleMoved === true;
     const statusAfter = text(outcome.status) ?? 'draft';
@@ -782,7 +782,7 @@ async function quick(
       },
     });
   });
-  const outcome = box.outcome ?? { outcome: 'not-found' };
+  const outcome: repo.Outcome = box.outcome ?? { outcome: 'not-found' };
   const replayed = outcome.outcome === 'replayed';
   if (!replayed) {
     await announceCampaign({
@@ -892,8 +892,8 @@ export async function undoCampaign(
       data: { step: text(outcome.step), scheduleVersion: num(outcome.scheduleVersion) },
     });
   });
-  const outcome = box.outcome ?? { outcome: 'not-found' };
-  const campaignId = String(outcome.campaignId ?? '');
+  const outcome: repo.Outcome = box.outcome ?? { outcome: 'not-found' };
+  const campaignId = text(outcome.campaignId) ?? '';
   const [row] = await getCampaignRows(actor, [campaignId], now);
   if (outcome.outcome === 'done') {
     await announceCampaign({ id: campaignId, kind: 'resumed', version: row?.version ?? 1 });

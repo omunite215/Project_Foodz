@@ -829,7 +829,7 @@ export async function banUser(
     });
   });
 
-  const outcome = box.outcome ?? { outcome: 'not-found' };
+  const outcome: repo.Outcome = box.outcome ?? { outcome: 'not-found' };
   const banId = String(outcome.banId);
   const version = typeof outcome.version === 'number' ? outcome.version : 0;
   const undoUntil = new Date(now.getTime() + timings.undoMinutes * 60_000).toISOString();
