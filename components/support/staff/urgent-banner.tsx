@@ -4,6 +4,7 @@ import { Siren } from 'lucide-react';
 import type { Route } from 'next';
 import Link from 'next/link';
 import { useEffect, useRef } from 'react';
+import type { SupportBadge } from '@/server/modules/support/schema';
 import { Banner } from '@/components/admin/banners';
 import { Button } from '@/components/ui/button';
 import { announce } from '@/lib/announce';
@@ -36,13 +37,15 @@ export function agoWords(at: string, now: number): string {
   return `${hours} h ago`;
 }
 
+const NO_URGENT: SupportBadge['urgent'] = [];
+
 export function UrgentCaseBanner() {
   const badge = useSupportBadge();
   const now = useMinuteClock();
-  const urgent = badge?.urgent ?? [];
+  const urgent = badge?.urgent ?? NO_URGENT;
   const heard = useRef(new Set<string>());
-  const newest = urgent.map((item) => item.caseId).join(',');
 
+  // Only a case not heard before speaks or chimes, so a fresh read of the same cases is quiet.
   useEffect(() => {
     const fresh = urgent.filter((item) => !heard.current.has(item.caseId));
     if (fresh.length === 0) return;
@@ -54,9 +57,7 @@ export function UrgentCaseBanner() {
       const context = audioContext();
       if (context) playChime(context);
     }
-    // Only a case not heard before speaks or chimes.
-    // oxlint-disable-next-line react/exhaustive-deps
-  }, [newest]);
+  }, [urgent]);
 
   if (urgent.length === 0) return null;
   const { shown, more } = urgentBannerRows(urgent);

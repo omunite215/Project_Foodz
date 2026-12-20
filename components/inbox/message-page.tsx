@@ -15,7 +15,7 @@ import {
   Undo2,
   UserRoundMinus,
 } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import {
   addNoteAction,
   closeMessageAction,
@@ -468,11 +468,13 @@ function Conversation({
     (entry) => entry.kind === 'reply' && (entry.state === 'QUEUED' || entry.state === 'SENDING'),
   );
   // While a reply is on its way, read the message again every few seconds to show it sent.
+  const reload = useEffectEvent(() => {
+    void onReload();
+  });
   useEffect(() => {
     if (!pending) return undefined;
-    const timer = setInterval(() => void onReload(), 4000);
+    const timer = setInterval(() => reload(), 4000);
     return () => clearInterval(timer);
-    // oxlint-disable-next-line react/exhaustive-deps
   }, [pending]);
 
   const undo = async (replyId: string) => {
