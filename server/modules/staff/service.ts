@@ -82,6 +82,9 @@ export function staffShellOf(
   const coupons = can(role, { coupon: ['read'] });
   // F16 A214.1: the overview for ADMIN, the demo admin, SUPPORT and CONTENT_EDITOR.
   const overview = can(role, { analytics: ['read'] });
+  // F18 §15: the audit log and the store settings for ADMIN and the demo admin.
+  const auditLog = can(role, { audit: ['read'] });
+  const storeSettings = can(role, { settings: ['read'] });
   const screens: StaffScreen[] = [
     ...(overview ? (['overview'] as const) : []),
     ...(board ? (['orderBoard'] as const) : []),
@@ -91,6 +94,8 @@ export function staffShellOf(
     ...(partners ? (['partners'] as const) : []),
     ...(campaigns ? (['campaigns'] as const) : []),
     ...(coupons ? (['coupons'] as const) : []),
+    ...(auditLog ? (['auditLog'] as const) : []),
+    ...(storeSettings ? (['storeSettings'] as const) : []),
   ];
   return {
     kind: 'staff',

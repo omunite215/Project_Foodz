@@ -77,7 +77,10 @@ export type StaffScreen =
   | 'partners'
   // F12: campaigns (CONTENT_EDITOR, ADMIN, the demo admin) and coupons (SUPPORT, ADMIN, the demo admin).
   | 'campaigns'
-  | 'coupons';
+  | 'coupons'
+  // F18: the audit log and the store settings, ADMIN and the demo admin only.
+  | 'auditLog'
+  | 'storeSettings';
 
 export interface StaffUser {
   name: string;

@@ -194,3 +194,38 @@ export async function usersPageMetadata(title: string): Promise<Metadata> {
   }
   return { title };
 }
+
+export type AdminOnlyAccess =
+  | { kind: 'allowed'; actor: UserActor; shell: Extract<StaffShell, { kind: 'staff' }> }
+  | { kind: 'handledByLayout' }
+  /** KITCHEN, SUPPORT and CONTENT_EDITOR at an ADMIN-only address (F18 C §15.1). */
+  | { kind: 'noAccess' };
+
+async function adminScreenAccess(screen: 'auditLog' | 'storeSettings'): Promise<AdminOnlyAccess> {
+  const shell = await loadStaffShell();
+  if (shell.kind !== 'staff') return { kind: 'handledByLayout' };
+  if (!shell.screens.includes(screen)) return { kind: 'noAccess' };
+  const actor = await getActor();
+  if (actor.kind !== 'user') return { kind: 'handledByLayout' };
+  return { kind: 'allowed', actor, shell };
+}
+
+/** May this request read the audit log? ADMIN and the demo admin (F18 §4.1). */
+export const auditAccess = () => adminScreenAccess('auditLog');
+
+/** May this request read the store settings? ADMIN and the demo admin (F18 §9). */
+export const settingsAccess = () => adminScreenAccess('storeSettings');
+
+/** An ADMIN-only page's tab title, or the gate's. */
+export async function adminOnlyPageMetadata(
+  screen: 'auditLog' | 'storeSettings',
+  title: string,
+): Promise<Metadata> {
+  const shell = await loadStaffShell();
+  if (shell.kind === 'notStaff') return STOREFRONT_NOT_FOUND;
+  if (shell.kind === 'twoFactorRequired') return { title: GATE_TAB_TITLES.twoFactor };
+  if (shell.kind === 'staff' && !shell.screens.includes(screen)) {
+    return { title: GATE_TAB_TITLES.adminOnlyNoAccess };
+  }
+  return { title };
+}
