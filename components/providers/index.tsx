@@ -5,6 +5,9 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import dynamic from 'next/dynamic';
 import { type ReactNode, useEffect } from 'react';
 import { getDataClients } from '@/lib/data/clients';
+import { skipZodEvalCheck } from '@/lib/zod-jitless';
+
+skipZodEvalCheck();
 
 // Development only: production builds drop this branch, so the devtools never ship.
 const Devtools =
