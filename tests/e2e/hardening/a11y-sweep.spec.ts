@@ -243,10 +243,10 @@ test.describe('the staff board while it reconnects', () => {
   }, testInfo) => {
     test.skip(!checksWidths(testInfo), 'Widths are checked in the 375 px project.');
     test.skip(!DEMO_PASSWORD, 'DEMO_PASSWORD is not set (the demo accounts sign in with it).');
-    // The board goes live (its channel subscribed), then the socket is cut and every new one
-    // refused, so it keeps trying.
+    // The board goes live, then the socket is cut and every new one refused, so it keeps trying.
+    // Its own "Live" is the signal: another channel (the bell's) can subscribe before the board's,
+    // and a board that was never live says "Not live" instead.
     let cut = false;
-    let subscribed = false;
     const sockets: WebSocketRoute[] = [];
     await page.routeWebSocket(/.*/, (socket) => {
       if (cut) {
@@ -254,15 +254,14 @@ test.describe('the staff board while it reconnects', () => {
         return;
       }
       const server = socket.connectToServer();
-      server.onMessage((message) => {
-        if (String(message).includes('subscription_succeeded')) subscribed = true;
-        socket.send(message);
-      });
+      server.onMessage((message) => socket.send(message));
       sockets.push(socket);
     });
     await signInDemoAdmin(page);
     await page.setViewportSize({ width: 320, height: 720 });
-    await expect.poll(() => subscribed, { timeout: 30_000 }).toBe(true);
+    await expect(page.getByRole('banner').getByText('Live', { exact: true })).toBeVisible({
+      timeout: 30_000,
+    });
     cut = true;
     for (const socket of sockets) await socket.close();
     await expect(page.getByText('Reconnecting…').first()).toBeVisible({ timeout: 30_000 });

@@ -53,16 +53,27 @@ test.describe('who may enter /admin (A1.2 to A1.5)', () => {
     await expect(page).toHaveTitle('Two-factor sign-in needed | Foodz Admin');
   });
 
-  test('a content editor has nothing yet, and no access to the board', async ({ page }) => {
+  test('a content editor lands on campaigns, with the menu, and no access to the board', async ({
+    page,
+  }, testInfo) => {
     await signInStaff(page, STAFF.editor);
-    await expect(page.getByRole('heading', { level: 1, name: 'Nothing here yet' })).toBeVisible();
-    await expect(page).toHaveTitle('Staff tools | Foodz Admin');
-    // No screens yet, so no sidebar and no menu button (D3).
-    await expect(page.getByRole('navigation', { name: 'Staff' })).toHaveCount(0);
-    await expect(
-      page.getByRole('button', { name: /^(Open menu|Collapse sidebar|Expand sidebar)$/ }),
-    ).toHaveCount(0);
-    await expect(page.getByRole('banner').getByRole('link', { name: 'Foodz home' })).toBeVisible();
+    // F12 B3: with no board, the editor's home is the campaigns list; F16 adds the overview and
+    // F12.5 the menu.
+    await expect(page).toHaveURL(/\/admin\/campaigns$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Campaigns' })).toBeVisible();
+    if (isPhone(testInfo)) {
+      await page.getByRole('button', { name: 'Open menu' }).click();
+    }
+    const nav = page.getByRole('navigation', { name: 'Staff' });
+    await expect(nav.getByRole('link')).toHaveText([/^Overview/, /^Menu/, /^Campaigns/]);
+    await expect(nav.getByRole('link', { name: /^Campaigns/ })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    if (isPhone(testInfo)) {
+      await page.keyboard.press('Escape');
+      await expect(nav).toHaveCount(0);
+    }
     await expectNoAxeViolations(page);
     await open(page, '/admin/orders');
     await expect(
@@ -113,7 +124,7 @@ test.describe('frames (A1.6, A16.1)', () => {
     }).toPass({ timeout: 15_000 });
   });
 
-  test('support gets the sidebar listing the order board, the live map and partners', async ({
+  test('support gets the sidebar listing its screens, the order board among them', async ({
     page,
   }, testInfo) => {
     await signInStaff(page, STAFF.support);
@@ -121,10 +132,17 @@ test.describe('frames (A1.6, A16.1)', () => {
       await page.getByRole('button', { name: 'Open menu' }).click();
     }
     const nav = page.getByRole('navigation', { name: 'Staff' });
-    // F6 A18.1: "Partners" joins the order board for SUPPORT and ADMIN; F8 A46.1: "Live map".
-    await expect(nav.getByRole('link')).toHaveCount(3);
-    await expect(nav.getByRole('link', { name: 'Live map' })).toBeVisible();
-    await expect(nav.getByRole('link', { name: /^Partners/ })).toBeVisible();
+    // F16's overview first; then the day's work: the board, F10's support queue, F11's users,
+    // F8's live map and F6's partners; F12's coupons after the separator.
+    await expect(nav.getByRole('link')).toHaveText([
+      /^Overview/,
+      /^Order board/,
+      /^Support/,
+      /^Users/,
+      /^Live map/,
+      /^Partners/,
+      /^Coupons/,
+    ]);
     await expect(nav.getByRole('link', { name: 'Order board' })).toHaveAttribute(
       'aria-current',
       'page',
