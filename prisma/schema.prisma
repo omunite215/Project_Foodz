@@ -1596,41 +1596,76 @@ model RefundPayment {
 
 // ------------------------------------------------------------------ content
 
-enum PostStatus {
-  DRAFT
-  PUBLISHED
-}
-
+/// F13 (brief §4): a post is edited in place. Its state is worked out from the columns
+/// (deleted, unpublished, scheduled, published, draft); the CHECKs, the triggers and the
+/// row-level security live in SQL. Visitors read the `blog_public_posts` view, never this table.
 model BlogPost {
-  id          String     @id @default(uuid(7)) @db.Uuid
-  slug        String     @unique
-  title       String
-  excerpt     String
-  coverKey    String?    @map("cover_key")
-  content     Json
-  contentHtml String     @map("content_html")
-  status      PostStatus @default(DRAFT)
-  featured    Boolean    @default(false)
-  views       Int        @default(0)
-  authorId    String     @map("author_id") @db.Uuid
-  publishedAt DateTime?  @map("published_at")
-  createdAt   DateTime   @default(now()) @map("created_at")
-  updatedAt   DateTime   @updatedAt @map("updated_at")
-  author      User       @relation(fields: [authorId], references: [id], onDelete: Restrict)
-  tags        Tag[]
+  id                String             @id @default(uuid(7)) @db.Uuid
+  slug              String?            @unique
+  title             String?
+  excerpt           String?
+  coverKey          String?            @map("cover_key")
+  content           Json               @default("{\"type\":\"doc\",\"content\":[]}")
+  contentHtml       String             @default("") @map("content_html")
+  wordCount         Int                @default(0) @map("word_count")
+  coverUploadId     String?            @map("cover_upload_id") @db.Uuid
+  coverAlt          String?            @map("cover_alt")
+  coverDecorative   Boolean            @default(true) @map("cover_decorative")
+  creditSource      PhotoCreditSource? @map("credit_source")
+  creditAuthor      String?            @map("credit_author")
+  creditAuthorUrl   String?            @map("credit_author_url")
+  creditOriginalUrl String?            @map("credit_original_url")
+  creditTitle       String?            @map("credit_title")
+  creditLicense     PhotoLicense?      @map("credit_license")
+  searchTitle       String?            @map("search_title")
+  searchDescription String?            @map("search_description")
+  featured          Boolean            @default(false)
+  views             Int                @default(0)
+  authorId          String             @map("author_id") @db.Uuid
+  firstPublishedAt  DateTime?          @map("first_published_at")
+  scheduledFor      DateTime?          @map("scheduled_for")
+  scheduledById     String?            @map("scheduled_by") @db.Uuid
+  unpublishedAt     DateTime?          @map("unpublished_at")
+  unpublishedById   String?            @map("unpublished_by") @db.Uuid
+  unpublishedReason String?            @map("unpublished_reason")
+  deletedAt         DateTime?          @map("deleted_at")
+  deletedById       String?            @map("deleted_by") @db.Uuid
+  updatedById       String?            @map("updated_by") @db.Uuid
+  editedAt          DateTime           @default(now()) @map("edited_at")
+  version           Int                @default(1)
+  lastSaveKey       String?            @map("last_save_key") @db.Uuid
+  createdKey        String?            @unique @map("created_key") @db.Uuid
+  auditedAt         DateTime?          @map("audited_at")
+  createdAt         DateTime           @default(now()) @map("created_at")
+  updatedAt         DateTime           @default(now()) @map("updated_at")
+  author            User               @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  coverUpload       Upload?            @relation(fields: [coverUploadId], references: [id], onDelete: Restrict)
+  tags              BlogPostTag[]
 
-  @@index([status, publishedAt(sort: Desc)])
   @@map("blog_posts")
 }
 
 model Tag {
-  id    String     @id @default(uuid(7)) @db.Uuid
-  name  String     @unique
-  slug  String     @unique
-  color Int        @default(1)
-  posts BlogPost[]
+  id    String        @id @default(uuid(7)) @db.Uuid
+  name  String        @unique
+  slug  String        @unique
+  color Int           @default(1)
+  posts BlogPostTag[]
 
   @@map("tags")
+}
+
+/// A post's tags in order (1–5); a tag in use can't be deleted (RESTRICT).
+model BlogPostTag {
+  postId   String   @map("post_id") @db.Uuid
+  tagId    String   @map("tag_id") @db.Uuid
+  position Int      @db.SmallInt
+  post     BlogPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  tag      Tag      @relation(fields: [tagId], references: [id], onDelete: Restrict)
+
+  @@id([postId, tagId])
+  @@index([tagId])
+  @@map("blog_post_tags")
 }
 
 enum MessageStatus {
@@ -1763,6 +1798,7 @@ model Upload {
   derivedFrom      Upload?           @relation("UploadCrop", fields: [derivedFromId], references: [id], onDelete: SetNull)
   croppedAs        Upload?           @relation("UploadCrop")
   menuPhotos       MenuItemPhoto[]
+  blogCovers       BlogPost[]
 
   @@index([ownerId, purpose])
   @@map("uploads")

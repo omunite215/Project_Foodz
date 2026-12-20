@@ -23,6 +23,7 @@ import {
   resetPartnerFixtures,
 } from './partners';
 import { menuItems, seedDishesOnMenu, seedPhotoCredits } from './menu';
+import { countWords, plainText } from '../../lib/content/document';
 import { escapeHtml } from './rich-text';
 
 /*
@@ -554,6 +555,10 @@ export async function seedDatabase(prisma: PrismaClient, config: SeedConfig): Pr
           select: { id: true },
         });
         if (existing) continue;
+        const tagRows = await tx.tag.findMany({
+          where: { slug: { in: post.tags } },
+          select: { id: true, slug: true },
+        });
         await tx.blogPost.create({
           data: {
             slug: post.slug,
@@ -561,12 +566,17 @@ export async function seedDatabase(prisma: PrismaClient, config: SeedConfig): Pr
             excerpt: post.excerpt,
             coverKey: '/Blog/blog1.png',
             content: post.body.json,
-            contentHtml: post.body.html,
-            status: 'PUBLISHED',
+            wordCount: countWords(plainText(post.body.json)),
             featured: post.featured,
             authorId: admin.id,
-            publishedAt: post.publishedAt,
-            tags: { connect: post.tags.map((slug) => ({ slug })) },
+            firstPublishedAt: post.publishedAt,
+            editedAt: post.publishedAt,
+            tags: {
+              create: post.tags.flatMap((slug, index) => {
+                const tag = tagRows.find((row) => row.slug === slug);
+                return tag ? [{ tagId: tag.id, position: index + 1 }] : [];
+              }),
+            },
           },
         });
         count('blogPosts', true);

@@ -146,3 +146,84 @@ export const dishNotFoundWords = (href: string) => `${href} isn't a dish on the 
 
 /** The picture refusal (design 3.6, IMAGE_LINK_INVALID). */
 export const PICTURE_LINK_WORDS = 'Pictures must be uploaded here or come from an https address.';
+
+// ------------------------------------------------------------------ blog links (F13 §2.2)
+
+/** Words the blog's own routes use; no post may take one as its address. */
+export const BLOG_RESERVED = ['tag', 'tags', 'page', 'feed', 'rss', 'search', 'preview'] as const;
+
+const POST_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const EXTERNAL_MAX = 2048;
+
+export type ContentLinkProblem = 'not-allowed' | 'post-slug-invalid' | SiteLinkProblem;
+
+export type ContentLink =
+  | SiteLink
+  | { kind: 'post'; slug: string }
+  | { kind: 'external'; href: string; host: string };
+
+/**
+ * A link in a post's body (U5, A149.2): a path on the storefront (a post at `/blog/<slug>`, a
+ * dish, the menu or a page), or a secure website: `https://`, a host with a dot, no user or
+ * password, nothing hidden, at most 2,048 characters. Everything else (`http:`, `javascript:`,
+ * `data:`, `//…`, `/\…`) is `not-allowed`. Pure, so the link dialog and the server agree.
+ */
+export function parseContentLink(
+  raw: string,
+): { ok: true; href: string; link: ContentLink } | { ok: false; problem: ContentLinkProblem } {
+  const href = raw.trim();
+  if (href.length === 0) return { ok: false, problem: 'not-allowed' };
+  if (href.startsWith('/')) {
+    if (href.startsWith('//') || href.startsWith('/\\'))
+      return { ok: false, problem: 'not-allowed' };
+    const site = parseSiteLink(href);
+    if (!site.ok) return { ok: false, problem: site.problem };
+    if (site.link.kind === 'page') {
+      const match = /^\/blog\/([^/?#]+)$/.exec(site.link.path);
+      const slug = match?.[1];
+      if (slug && href === site.link.path && !(BLOG_RESERVED as readonly string[]).includes(slug)) {
+        if (!POST_SLUG.test(slug) || slug.length < 3 || slug.length > 80) {
+          return { ok: false, problem: 'post-slug-invalid' };
+        }
+        return { ok: true, href, link: { kind: 'post', slug } };
+      }
+    }
+    return site;
+  }
+  if (href.length > EXTERNAL_MAX || HIDDEN_OR_SPACE.test(href)) {
+    return { ok: false, problem: 'not-allowed' };
+  }
+  if (!href.toLowerCase().startsWith('https://')) return { ok: false, problem: 'not-allowed' };
+  let url: URL;
+  try {
+    url = new URL(href);
+  } catch {
+    return { ok: false, problem: 'not-allowed' };
+  }
+  const host = url.hostname;
+  if (
+    url.protocol !== 'https:' ||
+    url.username !== '' ||
+    url.password !== '' ||
+    !host.includes('.') ||
+    host.startsWith('.') ||
+    host.endsWith('.')
+  ) {
+    return { ok: false, problem: 'not-allowed' };
+  }
+  return { ok: true, href, link: { kind: 'external', href, host } };
+}
+
+/** The link dialog's and the save's refusal words. */
+export const CONTENT_LINK_WORDS: Record<ContentLinkProblem, (href: string) => string> = {
+  ...SITE_LINK_WORDS,
+  'not-allowed': () =>
+    'Links must be a page on this site, starting with /, or a secure website starting with https://.',
+  'not-site-path': () =>
+    'Links must be a page on this site, starting with /, or a secure website starting with https://.',
+  'post-slug-invalid': () =>
+    'Post addresses use lowercase letters, numbers and hyphens, like /blog/thai-curries.',
+};
+
+/** "/blog/pho-102 isn't a post." */
+export const postNotFoundWords = (href: string) => `${href} isn't a post.`;

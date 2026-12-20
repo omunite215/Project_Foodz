@@ -24,6 +24,12 @@ import {
 } from '../../prisma/seeding/board';
 import { quoteCart } from '@/server/modules/cart/service';
 import { quote } from '@/server/modules/cart/pricing';
+
+const SEEDED_POST_SLUGS = [
+  'how-we-make-kimchi',
+  'a-short-guide-to-thai-curries',
+  'banh-khot-at-home',
+];
 import { currentTermsVersion, getLegalPage } from '@/server/modules/content/service';
 import { redis } from '@/server/redis';
 import {
@@ -134,11 +140,29 @@ describe('seed', () => {
     expect(carousel._count.menuItems).toBe(4);
 
     const posts = await migrator.blogPost.findMany({
-      where: { status: 'PUBLISHED' },
-      select: { _count: { select: { tags: true } } },
+      where: { firstPublishedAt: { not: null }, slug: { in: SEEDED_POST_SLUGS } },
+      select: { wordCount: true, _count: { select: { tags: true } } },
     });
     expect(posts).toHaveLength(3);
-    for (const post of posts) expect(post._count.tags).toBeGreaterThan(0);
+    for (const post of posts) {
+      expect(post._count.tags).toBeGreaterThan(0);
+      expect(post.wordCount).toBeGreaterThan(0);
+    }
+  });
+
+  it("keeps the seeded posts' tags in order and one featured post", async () => {
+    const kimchi = await migrator.blogPost.findUniqueOrThrow({
+      where: { slug: 'how-we-make-kimchi' },
+      select: {
+        featured: true,
+        tags: {
+          select: { position: true, tag: { select: { slug: true } } },
+          orderBy: { position: 'asc' },
+        },
+      },
+    });
+    expect(kimchi.featured).toBe(true);
+    expect(kimchi.tags.map((row) => row.tag.slug)).toEqual(['korean', 'behind-the-kitchen']);
   });
 
   it('creates the admin with a working password and two-factor secret', async () => {

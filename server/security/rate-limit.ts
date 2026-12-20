@@ -550,6 +550,44 @@ const POLICIES = {
     duration: 3600,
     message: "You've undone a lot of changes this hour. Try again at {at}.",
   },
+  // F13: the blog (contract §10). The per-post save key is `user:<id>:post:<id>`.
+  'blog.read': { points: 120, duration: 60 },
+  'blog.autosave': {
+    points: 1800,
+    duration: 3600,
+    message: "You've saved a lot this hour. Your changes are kept here; try again at {at}.",
+  },
+  'blog.autosave-post': {
+    points: 3,
+    duration: 6,
+    message: 'Saving too fast. Try again in {wait}.',
+  },
+  'blog.publish': {
+    points: 60,
+    duration: 3600,
+    message: "You've published a lot of posts this hour. Try again at {at}.",
+  },
+  'blog.write': {
+    points: 120,
+    duration: 3600,
+    message: "You've changed a lot of posts this hour. Try again at {at}.",
+  },
+  // An alert goes at the 5th unpublish in an hour.
+  'blog.unpublish': {
+    points: 30,
+    duration: 3600,
+    message: "You've unpublished 30 posts this hour. Try again at {at}, or ask another admin.",
+  },
+  'blog.delete': {
+    points: 30,
+    duration: 3600,
+    message: "You've deleted 30 drafts this hour. Try again at {at}.",
+  },
+  'blog.tag': {
+    points: 60,
+    duration: 3600,
+    message: "You've changed a lot of tags this hour. Try again at {at}.",
+  },
   search: { points: 60, duration: 60, message: "You're searching very fast. Try again in {wait}." },
   'action.default': { points: 60, duration: 60 },
 } as const satisfies Record<string, Policy>;

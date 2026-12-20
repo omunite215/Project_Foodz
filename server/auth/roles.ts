@@ -63,7 +63,8 @@ export const statements = {
   // F12: `read-uses` is the uses list and figures; `pick` is the campaign builder's code picker.
   coupon: ['read', 'read-uses', 'pick', 'create', 'update', 'delete'],
   campaign: ['read', 'create', 'update', 'delete'],
-  blog: ['create', 'update', 'publish', 'delete'],
+  // F13: `read` opens the blog's staff screens.
+  blog: ['read', 'create', 'update', 'publish', 'delete'],
   content: ['update', 'publish'],
   settings: ['update'],
   // F6: `reinstate` gives a suspended partner access back and reopens a rejection (U27, B24).
@@ -152,7 +153,7 @@ const contentEditor = ac.newRole({
   campaign: ['read', 'create', 'update', 'delete'],
   // F12 (A118.1): public codes that are on or scheduled, for the builder; nothing else of coupons.
   coupon: ['pick'],
-  blog: ['create', 'update', 'publish', 'delete'],
+  blog: ['read', 'create', 'update', 'publish', 'delete'],
   content: ['update', 'publish'],
 });
 
@@ -181,7 +182,7 @@ const admin = ac.newRole({
   menu: ['read', 'create', 'update', 'update-price', 'delete', 'update-availability'],
   coupon: ['read', 'read-uses', 'pick', 'create', 'update', 'delete'],
   campaign: ['read', 'create', 'update', 'delete'],
-  blog: ['create', 'update', 'publish', 'delete'],
+  blog: ['read', 'create', 'update', 'publish', 'delete'],
   content: ['update', 'publish'],
   settings: ['update'],
   partner: ['review-application', 'suspend', 'reinstate'],

@@ -137,6 +137,16 @@ export type AppErrorCode =
   | 'DISH_IN_CAMPAIGN'
   | 'DISH_NOT_ON_MENU'
   | 'MENU_FULL'
+  // F13: the blog.
+  | 'DOCUMENT_INVALID'
+  | 'DOCUMENT_TOO_LONG'
+  | 'LINK_NOT_ALLOWED'
+  | 'NOT_READY_TO_PUBLISH'
+  | 'POST_WAS_PUBLISHED'
+  | 'POST_NOT_PUBLISHED'
+  | 'TAG_LIMIT'
+  | 'TAG_LAST_ON_POST'
+  | 'RENAME_CONFIRM_NEEDED'
   // Sign-in and account flows.
   | 'INVALID_CREDENTIALS'
   | 'ACCOUNT_SUSPENDED'
