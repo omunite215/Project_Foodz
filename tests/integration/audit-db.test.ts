@@ -156,17 +156,18 @@ describe('who reads the log', () => {
 });
 
 describe('network details', () => {
-  it("nobody but a real admin reaches another person's entry, so its network address", async () => {
+  it("nobody but a real admin reaches another person's entry", async () => {
     for (const who of [customer, partner, kitchen, support, editor, demoAdmin]) {
       // oxlint-disable-next-line no-await-in-loop -- one role at a time
       const rows = await runAs(
         who.actor,
         (ctx) =>
-          db(ctx).$queryRaw<{ ip: string | null; action: string }[]>`
-          SELECT ip, action FROM audit_logs
+          db(ctx).$queryRaw<{ action: string }[]>`
+          SELECT action FROM audit_logs
           WHERE action LIKE ${`${tag}.%`} AND actor_id IS DISTINCT FROM ${who.id}::uuid`,
       );
-      // The demo admin's one other row is the entry about the sample account, by design.
+      // The demo admin's one other row is the entry about the sample account, by design (its
+      // network details stay out of reach: see the security review fixes below).
       const expected = who === demoAdmin ? [`${tag}.about-sample`] : [];
       expect(rows.map((row) => row.action)).toEqual(expected);
     }
@@ -384,5 +385,150 @@ describe('the lines and the cleanup (§1.6, §7.4)', () => {
         SELECT removed, cleared FROM app_audit_retention(now(), 5000)`,
     );
     expect(again[0]).toEqual({ removed: 0, cleared: 0 });
+  });
+});
+
+/** The newest entry of this file for an action, read as the owner. */
+const entry = (action: string) =>
+  migrator.auditLog.findFirstOrThrow({
+    where: { action: `${tag}.${action}` },
+    orderBy: { id: 'desc' },
+  });
+/** An entry's network details through the definer reader (security review L2). */
+const network = (who: Person, id: bigint) =>
+  runAs(
+    who.actor,
+    (ctx) =>
+      db(ctx).$queryRaw<{ ip: string | null; userAgent: string | null }[]>`
+      SELECT ip, user_agent AS "userAgent" FROM app_audit_network(${id})`,
+  );
+
+describe('security review fixes (F18 L2, L4, L5)', () => {
+  it('L2: no app session selects the address or the device, the demo logins included', async () => {
+    const demoCustomer = await person('customer', { demo: true });
+    for (const who of [demoAdmin, demoCustomer, customer, admin]) {
+      for (const column of ['ip', 'user_agent']) {
+        await expect(
+          // oxlint-disable-next-line no-await-in-loop -- one session at a time
+          runAs(who.actor, (ctx) =>
+            db(ctx).$queryRawUnsafe(`SELECT ${column} FROM audit_logs LIMIT 1`),
+          ),
+        ).rejects.toThrow(DENIED);
+      }
+    }
+    // The rest of the row, and counts, still read.
+    const rows = await runAs(
+      demoAdmin.actor,
+      (ctx) =>
+        db(ctx).$queryRaw<{ count: bigint }[]>`
+        SELECT count(*) AS count FROM audit_logs WHERE action = ${`${tag}.about-sample`}`,
+    );
+    expect(Number(rows[0]?.count)).toBe(1);
+  });
+
+  it('L2: a real admin reads a fresh entry’s network details through the function', async () => {
+    const row = await entry('about-sample');
+    expect(await network(admin, row.id)).toEqual([
+      { ip: '203.0.113.9', userAgent: 'Test browser' },
+    ]);
+  });
+
+  it('L2: nothing past the 90-day line, even for a real admin', async () => {
+    await migrator.$executeRawUnsafe(`
+      INSERT INTO audit_logs (actor_role, action, target_type, ip, user_agent, created_at)
+      VALUES ('system', '${tag}.network-old', 'test', '198.51.100.8', 'Old browser',
+        timezone('UTC', now()) - interval '100 days')`);
+    const row = await entry('network-old');
+    expect(row.ip).toBe('198.51.100.8');
+    expect(await network(admin, row.id)).toEqual([]);
+  });
+
+  it('L2: support, the demo admin and admins who are not active get nothing, own rows included', async () => {
+    const own = await migrator.auditLog.findFirstOrThrow({
+      where: { action: `${tag}.own`, actorId: support.id },
+    });
+    expect(await network(support, own.id)).toEqual([]);
+    const aboutSample = await entry('about-sample');
+    for (const who of [demoAdmin, bannedAdmin, noTwoFactorAdmin, customer]) {
+      // oxlint-disable-next-line no-await-in-loop -- one session at a time
+      expect(await network(who, aboutSample.id)).toEqual([]);
+    }
+  });
+
+  it('L4: a caller-named subject is replaced by the target, so the entry stays hidden from the demo', async () => {
+    await runAs(
+      admin.actor,
+      (ctx) =>
+        db(ctx).$executeRaw`
+        INSERT INTO audit_logs (actor_id, actor_role, action, target_type, target_id, subject_id)
+        VALUES (${admin.id}::uuid, 'admin', ${`${tag}.forged-subject`}, 'user', ${other.id}, ${sample.id}::uuid)`,
+    );
+    const row = await entry('forged-subject');
+    expect(row.subjectId).toBe(other.id);
+    expect(row.demoVisible).toBe(false);
+    const seen = await runAs(
+      demoAdmin.actor,
+      (ctx) =>
+        db(ctx).$queryRaw<{ action: string }[]>`
+        SELECT action FROM audit_logs WHERE action = ${`${tag}.forged-subject`}`,
+    );
+    expect(seen).toEqual([]);
+  });
+
+  it('L4: a caller-named id is replaced by the next one from the sequence', async () => {
+    const forged = 9_000_000_000_000n;
+    await runAs(
+      admin.actor,
+      (ctx) =>
+        db(ctx).$executeRaw`
+        INSERT INTO audit_logs (id, actor_id, actor_role, action, target_type)
+        VALUES (${forged}, ${admin.id}::uuid, 'admin', ${`${tag}.forged-id`}, 'test')`,
+    );
+    const row = await entry('forged-id');
+    expect(row.id).not.toBe(forged);
+    expect(row.id).toBeLessThan(forged);
+  });
+
+  it('L5: both checks are validated for every row', async () => {
+    const rows = await migrator.$queryRaw<{ conname: string; convalidated: boolean }[]>`
+      SELECT conname, convalidated FROM pg_constraint
+      WHERE conrelid = 'public.audit_logs'::regclass
+        AND conname IN ('audit_logs_ip_known', 'audit_logs_data_shape')
+      ORDER BY conname`;
+    expect(rows).toEqual([
+      { conname: 'audit_logs_data_shape', convalidated: true },
+      { conname: 'audit_logs_ip_known', convalidated: true },
+    ]);
+  });
+
+  it('L5: an entry over 8 KB is stored with its key names, and the action it records commits', async () => {
+    const { audit } = await import('@/server/modules/audit/service');
+    const note = `${tag}-note`;
+    await runAs(admin.actor, async (ctx) => {
+      await audit(ctx, {
+        action: `${tag}.oversized`,
+        targetType: 'user',
+        targetId: admin.id,
+        data: { note: 'x'.repeat(10_000), reason: 'test' },
+      });
+      // The action the entry records, in the same transaction.
+      await db(ctx).user.update({ where: { id: admin.id }, data: { name: note } });
+    });
+    const row = await entry('oversized');
+    expect(row.data).toEqual({ truncated: true, keys: ['note', 'reason'] });
+    expect((await migrator.user.findUniqueOrThrow({ where: { id: admin.id } })).name).toBe(note);
+  });
+
+  it('L5: the database still refuses data over 8 KB written past the app', async () => {
+    await expect(
+      runAs(
+        admin.actor,
+        (ctx) =>
+          db(ctx).$executeRaw`
+          INSERT INTO audit_logs (actor_id, actor_role, action, target_type, data)
+          VALUES (${admin.id}::uuid, 'admin', ${`${tag}.raw-big`}, 'test',
+            ${JSON.stringify({ note: 'x'.repeat(10_000) })}::jsonb)`,
+      ),
+    ).rejects.toThrow(/audit_logs_data_shape|check constraint/i);
   });
 });

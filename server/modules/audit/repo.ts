@@ -144,7 +144,10 @@ export async function countEntries(ctx: DbContext, filter: ListFilter, cap: numb
   return rows[0]?.count ?? 0;
 }
 
-/** One entry, with its network details only when newer than the network floor (§1.6). */
+/**
+ * One entry. Its network details come only through `app_audit_network` (security review L2):
+ * a real admin, inside the network floor (§1.6); `foodz_app` can't select the two columns.
+ */
 export async function findEntry(ctx: DbContext, id: bigint) {
   const rows = await db(ctx).$queryRaw<
     (AuditListRow & {
@@ -153,11 +156,10 @@ export async function findEntry(ctx: DbContext, id: bigint) {
       networkKept: boolean;
     })[]
   >`
-    SELECT ${LIST_COLUMNS},
-      CASE WHEN a.created_at >= app_audit_network_floor(now()) THEN a.ip END AS ip,
-      CASE WHEN a.created_at >= app_audit_network_floor(now()) THEN a.user_agent END AS "userAgent",
+    SELECT ${LIST_COLUMNS}, n.ip, n.user_agent AS "userAgent",
       a.created_at >= app_audit_network_floor(now()) AS "networkKept"
     FROM audit_logs a
+    LEFT JOIN LATERAL app_audit_network(a.id) n ON true
     WHERE a.id = ${id} AND a.created_at >= app_audit_floor(now())`;
   return rows[0] ?? null;
 }

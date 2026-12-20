@@ -1,6 +1,8 @@
 import 'server-only';
 import type { DbContext } from '@/server/db/context';
+import { logger } from '@/server/logger';
 import { requestInfo } from '@/server/request';
+import { fitAuditData } from './fit';
 import { type AuditEntry, hasAuditEntry, insertAuditEntry } from './repo';
 
 /**
@@ -15,7 +17,15 @@ export async function audit(ctx: DbContext, entry: Omit<AuditEntry, 'ip' | 'user
   } catch {
     // Background jobs have no request; the actor is enough.
   }
-  await insertAuditEntry(ctx, { ...entry, ip, userAgent });
+  // Over the database's 8 KB check, the entry keeps its key names, and the action still commits.
+  const fitted = fitAuditData(entry.data);
+  if (fitted.truncated) {
+    logger.warn(
+      { action: entry.action, bytes: fitted.bytes },
+      'audit data over 8 KB; stored truncated',
+    );
+  }
+  await insertAuditEntry(ctx, { ...entry, data: fitted.data, ip, userAgent });
 }
 
 /**

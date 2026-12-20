@@ -913,3 +913,125 @@ describe('security review fixes (F17 L1, L2, L3, L5)', () => {
     expect(asBob).toEqual({ logs: [], settings: [] });
   });
 });
+
+/** The customer offers email row, the one an offers link changes. */
+const offers = (row: { audience: string; category: string; channel: string }) =>
+  row.audience === 'customer' && row.category === 'offers' && row.channel === 'email';
+
+describe('security review fixes (F18 L3, F17 L5.2, L5.5)', () => {
+  it('L3: page loads past the press limit still leave a one-click POST its write', async () => {
+    const id = uuid();
+    await migrator.user.create({
+      data: { id, name: 'Sid', email: email('sid', id), emailVerified: true },
+    });
+    // Offers are opt-in: Sid turned them on.
+    await migrator.notificationSetting.create({
+      data: {
+        userId: id,
+        audience: 'customer',
+        category: 'offers',
+        channel: 'email',
+        on: true,
+        how: 'settings',
+      },
+    });
+    const token = makeUnsubscribeToken('offers', id);
+    // A mail scanner opens the link over and over in one minute.
+    for (let index = 0; index < 12; index += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one page load at a time
+      expect(await unsubscribeState(token, network())).toMatchObject({ state: 'ready' });
+    }
+    const response = await oneClick(token, network());
+    expect(response.status).toBe(200);
+    expect(await offersRow(id)).toMatchObject({ on: false, how: 'one-click' });
+  });
+
+  it('L3: page loads have their own limit, which a flood of them still meets', async () => {
+    const id = uuid();
+    await migrator.user.create({ data: { id, name: 'Flo', email: email('flo', id) } });
+    const token = makeUnsubscribeToken('offers', id);
+    for (let index = 0; index < 30; index += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one page load at a time
+      await unsubscribeState(token, network());
+    }
+    await expect(unsubscribeState(token, network())).rejects.toMatchObject({
+      code: 'RATE_LIMITED',
+    });
+    // The press is still there for the person.
+    expect((await oneClick(token, network())).status).toBe(200);
+    expect(await offersRow(id)).toMatchObject({ on: false });
+  });
+
+  it('L5.2: customers, support and admins can neither read nor add a bounced address', async () => {
+    const admin = uuid();
+    await migrator.user.create({
+      data: {
+        id: admin,
+        name: 'Ada',
+        email: email('ada', admin),
+        role: 'admin',
+        twoFactorEnabled: true,
+        emailVerified: true,
+      },
+    });
+    const people: UserActor[] = [
+      actor(ids.alice),
+      actor(ids.support, 'support'),
+      actor(admin, 'admin'),
+    ];
+    expect(await migrator.emailSuppression.count()).toBeGreaterThan(0);
+    for (const who of people) {
+      // oxlint-disable-next-line no-await-in-loop -- one person at a time
+      const seen = await runAs(who, (ctx) => db(ctx).emailSuppression.findMany());
+      expect(seen).toEqual([]);
+      await expect(
+        // oxlint-disable-next-line no-await-in-loop -- one person at a time
+        runAs(who, (ctx) =>
+          db(ctx).emailSuppression.create({
+            data: {
+              addressHash: new Uint8Array(emailAddressHash(email('x', uuid()))),
+              reason: 'hard-bounce',
+            },
+          }),
+        ),
+      ).rejects.toThrow(/row-level security|permission denied/i);
+    }
+  });
+
+  it("L5.5: an offers one-click for a partner's account changes no partner row, only that setting", async () => {
+    const partnerRow = () =>
+      migrator.deliveryPartner.findUniqueOrThrow({ where: { userId: ids.partner } });
+    const settings = () =>
+      migrator.notificationSetting.findMany({
+        where: { userId: ids.partner },
+        orderBy: [{ audience: 'asc' }, { category: 'asc' }, { channel: 'asc' }],
+      });
+    await migrator.notificationSetting.upsert({
+      where: {
+        userId_audience_category_channel: {
+          userId: ids.partner,
+          audience: 'partner',
+          category: 'weekly-statement',
+          channel: 'email',
+        },
+      },
+      create: {
+        userId: ids.partner,
+        audience: 'partner',
+        category: 'weekly-statement',
+        channel: 'email',
+        on: true,
+        how: 'settings',
+      },
+      update: {},
+    });
+    const partnerBefore = await partnerRow();
+    const before = await settings();
+    const response = await oneClick(makeUnsubscribeToken('offers', ids.partner), network());
+    expect(response.status).toBe(200);
+    expect(await partnerRow()).toEqual(partnerBefore);
+    const after = await settings();
+    expect(after.filter((row) => !offers(row))).toEqual(before.filter((row) => !offers(row)));
+    expect(after.find(offers)).toMatchObject({ on: false, how: 'one-click' });
+  });
+});

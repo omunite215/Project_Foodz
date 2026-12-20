@@ -537,9 +537,12 @@ const POLICIES = {
   },
   // Requests with a bad unsubscribe token, per network; open, so an outage never stops one.
   'unsubscribe.ceiling': { points: 300, duration: 60 },
-  // Security review L2: a valid token's reads and presses, per account. Open: a replay past it
-  // answers done and changes nothing, and an outage never stops an unsubscribe.
+  // F17 security review L2: a valid token's presses, per account. Open: a replay past it answers
+  // done and changes nothing, and an outage never stops an unsubscribe.
   'unsubscribe.user': { points: 10, duration: 60 },
+  // F18 security review L3: a valid token's page loads, per account, apart from the presses, so
+  // mail scanners opening the link can't spend the limit a real one-click POST needs.
+  'unsubscribe.page': { points: 30, duration: 60 },
   // F18 §16: the audit log viewer and the store settings, per staff account.
   'audit.read': {
     points: 120,

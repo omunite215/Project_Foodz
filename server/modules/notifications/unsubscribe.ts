@@ -15,7 +15,8 @@ import { readUnsubscribeToken } from './unsubscribe-token';
  * the network's `unsubscribe.ceiling` and `unsubscribe.bad` limits, so someone guessing can't
  * lock out a real link, and a mail provider's servers, which carry everyone's one-click POSTs,
  * are never throttled for valid ones (security review L2). A valid token can't be forged, so it
- * spends its own account's `unsubscribe.user` limit instead.
+ * spends its own account's limits instead: `unsubscribe.page` for page loads and `unsubscribe.user`
+ * for presses, apart, so scanners loading the page never cost a real press its write (F18 L3).
  */
 
 export type UnsubscribeState =
@@ -51,7 +52,7 @@ export async function unsubscribeState(token: string, network: string): Promise<
   if (!check.ok) return { state: 'bad' };
   const info = UNSUBSCRIBE_LISTS[check.list];
   if (info.test) return { state: 'test' };
-  await enforceRateLimit('unsubscribe.user', `user:${check.userId}`);
+  await enforceRateLimit('unsubscribe.page', `user:${check.userId}`);
   return runAsSystem('unsubscribe page', async (ctx) => {
     const user = await repo.userExists(ctx, check.userId);
     if (!user || user.deletedAt) return { state: 'done', list: check.list, words: info.done };

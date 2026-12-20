@@ -99,10 +99,9 @@ async function namesFor(ctx: DbContext, rows: RowFacts[]) {
   }
   const uuid = /^[0-9a-f-]{36}$/i;
   const keep = (set: Set<string>) => [...set].filter((id) => uuid.test(id));
-  const [people, about] = await Promise.all([
-    repo.findPeople(ctx, keep(ids)),
-    repo.findAboutFacts(ctx, keep(orderIds), keep(caseIds)),
-  ]);
+  // One transaction runs one query at a time: await each in turn.
+  const people = await repo.findPeople(ctx, keep(ids));
+  const about = await repo.findAboutFacts(ctx, keep(orderIds), keep(caseIds));
   const names: AboutNames = {
     orders: new Map(about.orders.map((o) => [o.id, o.number])),
     cases: new Map(about.cases.map((c) => [c.id, c.number.toString()])),
@@ -116,10 +115,8 @@ export async function auditEntries(actor: UserActor, rawInput: unknown): Promise
   const input = auditEntriesInput.parse(rawInput);
   return runAs(actor, async (ctx) => {
     const filter = await filterFor(ctx, input.view, input.before);
-    const [rows, count] = await Promise.all([
-      repo.listEntries(ctx, filter, PAGE_SIZE + 1),
-      repo.countEntries(ctx, { ...filter, before: null }, COUNT_CAP),
-    ]);
+    const rows = await repo.listEntries(ctx, filter, PAGE_SIZE + 1);
+    const count = await repo.countEntries(ctx, { ...filter, before: null }, COUNT_CAP);
     const page = rows.slice(0, PAGE_SIZE);
     const { people, names } = await namesFor(ctx, page);
     const last = page.at(-1);
@@ -209,13 +206,10 @@ export async function resolveAuditSearch(
     const bare = /^#?(\d{1,12})$/.exec(text);
     if (bare) {
       const digits = bare[1] ?? '';
-      const options = (
-        await Promise.all([
-          supportCase(digits),
-          entry(digits),
-          digits.length <= 9 ? order(digits) : null,
-        ])
-      ).filter((option) => option !== null);
+      const asCase = await supportCase(digits);
+      const asEntry = await entry(digits);
+      const asOrder = digits.length <= 9 ? await order(digits) : null;
+      const options = [asCase, asEntry, asOrder].filter((option) => option !== null);
       const [only] = options;
       if (options.length === 0) return { kind: 'notFound', words: `Nothing found for ${digits}.` };
       if (options.length === 1 && only) return { kind: 'found', ...only };
