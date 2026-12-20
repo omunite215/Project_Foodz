@@ -130,7 +130,7 @@ test.describe('Favorites', () => {
     await expectAccessible(page);
   });
 
-  test('the account navigation lists its eight sections (F4 design 1.2, F10 design 1.19)', async ({
+  test('the account navigation lists its sections (F4 design 1.2, F10 design 1.19, F17)', async ({
     page,
   }, testInfo) => {
     await signUp(page);
@@ -151,6 +151,8 @@ test.describe('Favorites', () => {
         : [
             'Account',
             'Orders',
+            // F17: the inbox is in the side list only; phones reach it from the bell.
+            'Notifications',
             'Store credit',
             'Favorites',
             'Addresses',

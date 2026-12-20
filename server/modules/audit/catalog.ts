@@ -21,6 +21,8 @@ export const CATEGORIES = {
   'audit-log': 'Audit log',
   promotions: 'Promotions',
   notifications: 'Notifications and email',
+  content: 'Blog and site content',
+  messages: 'Messages',
 } as const;
 export type CategorySlug = keyof typeof CATEGORIES;
 export const isCategorySlug = (value: string): value is CategorySlug =>
@@ -135,6 +137,12 @@ export const AUDIT_CATALOG = {
   'menu.dish-back-on': e('menu-and-reviews', 'put a dish back on'),
   'rating.excluded': e('menu-and-reviews', 'left a rating out of the average'),
   'rating.included': e('menu-and-reviews', 'counted a rating again'),
+  'menu.dish-duplicated': e('menu-and-reviews', 'copied a dish'),
+  'menu.dish-price-changed': e('menu-and-reviews', 'changed a dish’s price'),
+  'menu.dish-deleted': e('menu-and-reviews', 'deleted a dish'),
+  'menu.order-changed': e('menu-and-reviews', 'changed the menu order'),
+  'menu.undone': e('menu-and-reviews', 'undid a menu change'),
+  'review.hidden': e('menu-and-reviews', 'hid a shared review'),
   // Exports and figures
   'report.exported': e('exports', 'exported a report', { report: 'Report', rows: 'Rows' }),
   'analytics.update-requested': e('exports', 'asked for fresh figures'),
@@ -191,6 +199,35 @@ export const AUDIT_CATALOG = {
   'offers-email.sent': e('notifications', 'sent an offers email'),
   'policy-email.sent': e('notifications', 'sent a policy email'),
   'staff-notifications.changed': e('notifications', 'changed staff notifications'),
+  // Blog and site content
+  'blog.post-created': e('content', 'created a blog post'),
+  'blog.post-edited': e('content', 'edited a blog post'),
+  'blog.post-published': e('content', 'published a blog post'),
+  'blog.post-republished': e('content', 'published a blog post again'),
+  'blog.post-scheduled': e('content', 'scheduled a blog post'),
+  'blog.post-schedule-cancelled': e('content', 'cancelled a scheduled blog post'),
+  'blog.post-unpublished': e('content', 'unpublished a blog post'),
+  'blog.post-featured': e('content', 'featured a blog post'),
+  'blog.post-unfeatured': e('content', 'stopped featuring a blog post'),
+  'blog.post-deleted': e('content', 'deleted a blog post'),
+  'blog.post-undeleted': e('content', 'brought back a deleted blog post'),
+  'blog.tag-created': e('content', 'created a blog tag'),
+  'blog.tag-deleted': e('content', 'deleted a blog tag'),
+  'content.item-published': e('content', 'published a site page or text'),
+  'content.changes-discarded': e('content', 'discarded changes to a site page or text'),
+  'content.item-restored': e('content', 'restored an earlier version of a site page or text'),
+  'content.picture-attached': e('content', 'attached a picture to the site'),
+  // Messages
+  'contact.taken': e('messages', 'took a message'),
+  'contact.taken-over': e('messages', 'took over a message'),
+  'contact.released': e('messages', 'released a message'),
+  'contact.assigned': e('messages', 'assigned a message'),
+  'contact.reply-queued': e('messages', 'queued a reply to a message'),
+  'contact.reply-undone': e('messages', 'undid a reply before it was sent'),
+  'contact.closed': e('messages', 'closed a message'),
+  'contact.reopened': e('messages', 'reopened a message'),
+  'contact.spam': e('messages', 'marked a message as spam'),
+  'contact.not-spam': e('messages', 'marked a message as not spam'),
 } as const satisfies Record<string, CatalogEntry>;
 
 export type AuditAction = keyof typeof AUDIT_CATALOG;

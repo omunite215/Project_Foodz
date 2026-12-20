@@ -242,7 +242,37 @@ export const POLICIES = {
     message: 'Too many wrong codes. Try again in {wait}.',
     unavailableMessage: "We can't check codes right now. Please try again in a minute.",
   },
+  // F14 (§12): the contact form. The wrapper's flood guard is per IP; the service counts the
+  // sender's network (`net:<hash>`), address and the whole site, and words every refusal itself
+  // with the store phone.
+  'contact.page': { points: 30, duration: 600 },
   'contact.submit': { points: 3, duration: 600 },
+  'contact.submit-day': { points: 20, duration: 86_400 },
+  'contact.submit-address': { points: 5, duration: 86_400 },
+  'contact.submit-site': { points: 300, duration: 3600 },
+  // The inbox and review moderation, per staff account.
+  'contact.read': { points: 300, duration: 3600 },
+  'contact.write': {
+    points: 300,
+    duration: 3600,
+    message: "You've made a lot of changes this hour. Try again at {at}.",
+  },
+  'contact.reply': {
+    points: 120,
+    duration: 3600,
+    message: "You've sent a lot of replies this hour. Try again at {at}.",
+  },
+  'review.read': { points: 300, duration: 3600 },
+  'review.moderate': {
+    points: 300,
+    duration: 3600,
+    message: "You've moderated a lot of reviews this hour. Try again at {at}.",
+  },
+  'review.report': {
+    points: 10,
+    duration: 86_400,
+    message: "You've sent a lot of reports today. Try again tomorrow.",
+  },
   'support.create': { points: 5, duration: 3600 },
   'delivery.otp': { points: 5, duration: 900, failClosed: true },
   // The partner app (F6 B13), per account. Locations: one request every 2 seconds, no lockout.
@@ -626,6 +656,74 @@ export const POLICIES = {
     points: 120,
     duration: 3600,
     message: "You've undone a lot of changes this hour. Try again at {at}.",
+  },
+  // F13: the blog (contract §10). The per-post save key is `user:<id>:post:<id>`.
+  'blog.read': { points: 120, duration: 60 },
+  'blog.autosave': {
+    points: 1800,
+    duration: 3600,
+    message: "You've saved a lot this hour. Your changes are kept here; try again at {at}.",
+  },
+  'blog.autosave-post': {
+    points: 3,
+    duration: 6,
+    message: 'Saving too fast. Try again in {wait}.',
+  },
+  'blog.publish': {
+    points: 60,
+    duration: 3600,
+    message: "You've published a lot of posts this hour. Try again at {at}.",
+  },
+  'blog.write': {
+    points: 120,
+    duration: 3600,
+    message: "You've changed a lot of posts this hour. Try again at {at}.",
+  },
+  // An alert goes at the 5th unpublish in an hour.
+  'blog.unpublish': {
+    points: 30,
+    duration: 3600,
+    message: "You've unpublished 30 posts this hour. Try again at {at}, or ask another admin.",
+  },
+  'blog.delete': {
+    points: 30,
+    duration: 3600,
+    message: "You've deleted 30 drafts this hour. Try again at {at}.",
+  },
+  'blog.tag': {
+    points: 60,
+    duration: 3600,
+    message: "You've changed a lot of tags this hour. Try again at {at}.",
+  },
+  // F15: site content (C §11). The per-item save key is `user:<id>:<slug>`.
+  'content.read': { points: 240, duration: 60 },
+  'content.autosave': {
+    points: 1800,
+    duration: 3600,
+    message: "You've saved many times this hour. Try again at {at}.",
+  },
+  'content.autosave-item': {
+    points: 1,
+    duration: 2,
+    message: 'Saving too fast. Try again in {wait}.',
+  },
+  'content.publish': {
+    points: 60,
+    duration: 3600,
+    message: "You've published 60 times this hour. Try again at {at}.",
+  },
+  // A legal publish never runs unlimited.
+  'content.publish-legal': {
+    points: 10,
+    duration: 3600,
+    failClosed: true,
+    message:
+      "You've published 10 legal versions this hour. Try again at {at}, or ask another admin.",
+  },
+  'content.write': {
+    points: 120,
+    duration: 3600,
+    message: "You've made many changes this hour. Try again at {at}.",
   },
   search: { points: 60, duration: 60, message: "You're searching very fast. Try again in {wait}." },
   // F19 2.4: what the content security policy blocked, as browsers report it; one page can

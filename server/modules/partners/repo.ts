@@ -444,13 +444,11 @@ export async function deleteSessions(ctx: DbContext, userId: string) {
   await db(ctx).session.deleteMany({ where: { userId } });
 }
 
-/** The published Partner Terms version (U6). */
+/** The published Partner Terms version (U6), from F15's public view (the table is staff-only). */
 export async function findPartnerTermsVersion(ctx: DbContext): Promise<number | null> {
-  const page = await db(ctx).contentPage.findUnique({
-    where: { slug: 'partner-terms' },
-    select: { publishedVersion: { select: { version: true } } },
-  });
-  return page?.publishedVersion?.version ?? null;
+  const rows = await db(ctx).$queryRaw<{ version: number }[]>`
+    SELECT version FROM content_public_items WHERE slug = 'partner-terms'`;
+  return rows[0]?.version ?? null;
 }
 
 export function findKitchenPoint(ctx: DbContext) {

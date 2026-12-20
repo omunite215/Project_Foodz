@@ -44,11 +44,12 @@ COPY --from=deps /app/server/db/generated ./server/db/generated
 COPY package.json prisma.config.ts ./
 COPY prisma ./prisma
 # The seed builds the menu from the original constants, with each dish's photo from the credit
-# list and the dish address helpers, and asks whether this is production before it opens the
-# kitchen around the clock (tests/unit/migrate-image.test.ts checks the seed reaches nothing this
-# stage leaves out).
+# list and the dish address helpers, counts the blog posts' words with the stored-document
+# reader, and asks whether this is production before it opens the kitchen around the clock
+# (tests/unit/migrate-image.test.ts checks the seed reaches nothing this stage leaves out).
 COPY constants ./constants
-COPY lib/dish-address.ts lib/dish-photos.ts ./lib/
+COPY lib/dish-address.ts lib/dish-photos.ts lib/site-links.ts ./lib/
+COPY lib/content/document.ts ./lib/content/
 COPY server/deployment.ts ./server/
 COPY scripts/storage-setup.mjs ./scripts/
 # Amazon RDS CA bundle: database URLs on AWS use sslmode=verify-full against it.

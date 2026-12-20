@@ -21,7 +21,6 @@ export const CORE_PROJECTS = [
  * The nightly groups. A group lists every project it runs, its setup and dependency projects
  * included, so each job is complete on its own database. They need the seeded staff, partners and
  * board (`seed:board`, `seed:partners`) and run with E2E_ADMIN=1 and E2E_PARTNER=1.
- * Phase 2 of F19 adds the blog and contact suites here.
  */
 export const FEATURE_GROUPS = {
   admin: [
@@ -48,6 +47,9 @@ export const FEATURE_GROUPS = {
   notifications: ['notifications-1440', 'notifications-375'],
   partner: ['partner-360', 'partner-375', 'partner-1440', 'partner-flows-375'],
   hardening: ['hardening-375', 'hardening-1440'],
+  blog: ['blog-375', 'blog-1440', 'blog-flows-1440'],
+  contact: ['contact-375', 'contact-1440'],
+  content: ['content-375', 'content-1440'],
 };
 
 function main([command, name = 'all']) {

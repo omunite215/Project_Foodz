@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { getLegalPage } from '@/server/modules/content/service';
+import { getLegalPage } from '@/server/modules/content/public';
 import { TermsPage } from '@/components/partner/terms-page';
 import { STORE_TIME_ZONE } from '@/lib/order-text';
 import { readOrNull } from '@/lib/storefront-data';

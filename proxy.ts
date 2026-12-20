@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from 'next/server';
+import { LOWERCASE_PATHS } from '@/lib/content/items';
 import { REQUEST_PATH_HEADER, REQUEST_SEARCH_HEADER } from '@/lib/request-path';
 import { buildCsp, originOf, permissionsPolicy, storageOrigins } from '@/server/security/csp';
 
@@ -8,6 +9,15 @@ const CSP_REPORT_PATH = '/api/csp-report';
 // Runs before every page request. Authorization is NOT decided here (that happens in the
 // data access layer); this only attaches per-request security headers and a request id.
 export function proxy(request: NextRequest) {
+  // F15 C §8.5: a site page's address in capitals (/Terms) goes to its lowercase form, query kept.
+  // An exact list, so nothing else is lowercased.
+  const lower = request.nextUrl.pathname.toLowerCase();
+  if (lower !== request.nextUrl.pathname && LOWERCASE_PATHS.has(lower)) {
+    const target = request.nextUrl.clone();
+    target.pathname = lower;
+    return NextResponse.redirect(target, 308);
+  }
+
   const nonce = btoa(crypto.randomUUID());
   const requestId = request.headers.get('x-request-id') ?? crypto.randomUUID();
   const isDev = process.env.NODE_ENV === 'development';

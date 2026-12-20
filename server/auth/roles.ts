@@ -63,8 +63,11 @@ export const statements = {
   // F12: `read-uses` is the uses list and figures; `pick` is the campaign builder's code picker.
   coupon: ['read', 'read-uses', 'pick', 'create', 'update', 'delete'],
   campaign: ['read', 'create', 'update', 'delete'],
-  blog: ['create', 'update', 'publish', 'delete'],
-  content: ['update', 'publish'],
+  // F13: `read` opens the blog's staff screens.
+  blog: ['read', 'create', 'update', 'publish', 'delete'],
+  // F15: `read` opens Site content; `publish-legal` publishes the Terms, the Privacy Policy and
+  // the Partner Terms (ADMIN only, with a code).
+  content: ['read', 'update', 'publish', 'publish-legal'],
   // F18: the store settings page (`read`), saving a section (`update`) and pausing new orders.
   settings: ['read', 'update', 'pause'],
   // F6: `reinstate` gives a suspended partner access back and reopens a rejection (U27, B24).
@@ -80,8 +83,9 @@ export const statements = {
     'remove-credit',
     'ban-member',
   ],
-  contact: ['read', 'update'],
-  review: ['create', 'moderate'],
+  // F14: `assign` hands a message to someone (ADMIN only); `report` flags a public review.
+  contact: ['read', 'update', 'assign'],
+  review: ['create', 'moderate', 'report'],
   // F9: a partner reads his own ledger; SUPPORT reads ledgers and records cash; ADMIN adjusts,
   // records payouts (both with step-up) and runs the report and its CSVs.
   earnings: ['read-own', 'read', 'record-cash', 'adjust', 'payout', 'report'],
@@ -121,7 +125,7 @@ const customer = ac.newRole({
   ...selfServiceWithDelete,
   order: ['create', 'read-own', 'cancel'],
   partner: ['apply'],
-  review: ['create'],
+  review: ['create', 'report'],
   notification: ['read-own', 'update-own'],
 });
 
@@ -129,7 +133,7 @@ const partner = ac.newRole({
   ...selfServiceWithDelete,
   order: ['create', 'read-own', 'cancel'],
   partner: ['apply', 'deliver'],
-  review: ['create'],
+  review: ['create', 'report'],
   earnings: ['read-own'],
   notification: ['read-own', 'update-own'],
 });
@@ -164,8 +168,8 @@ const contentEditor = ac.newRole({
   campaign: ['read', 'create', 'update', 'delete'],
   // F12 (A118.1): public codes that are on or scheduled, for the builder; nothing else of coupons.
   coupon: ['pick'],
-  blog: ['create', 'update', 'publish', 'delete'],
-  content: ['update', 'publish'],
+  blog: ['read', 'create', 'update', 'publish', 'delete'],
+  content: ['read', 'update', 'publish'],
   // F16: campaigns and dishes on the overview, with small counts hidden.
   analytics: ['read', 'read-campaigns'],
   notification: ['read-own', 'update-own'],
@@ -197,8 +201,8 @@ const admin = ac.newRole({
   menu: ['read', 'create', 'update', 'update-price', 'delete', 'update-availability'],
   coupon: ['read', 'read-uses', 'pick', 'create', 'update', 'delete'],
   campaign: ['read', 'create', 'update', 'delete'],
-  blog: ['create', 'update', 'publish', 'delete'],
-  content: ['update', 'publish'],
+  blog: ['read', 'create', 'update', 'publish', 'delete'],
+  content: ['read', 'update', 'publish', 'publish-legal'],
   settings: ['read', 'update', 'pause'],
   partner: ['review-application', 'suspend', 'reinstate'],
   delivery: ['dispatch', 'track-any', 'assign', 'confirm-handover'],
@@ -210,7 +214,7 @@ const admin = ac.newRole({
     'remove-credit',
     'ban-member',
   ],
-  contact: ['read', 'update'],
+  contact: ['read', 'update', 'assign'],
   review: ['moderate'],
   earnings: ['read', 'record-cash', 'adjust', 'payout', 'report'],
   analytics: ['read', 'read-sales', 'read-service', 'read-campaigns', 'read-couriers', 'export'],

@@ -25,6 +25,9 @@ on:
           - notifications
           - partner
           - hardening
+          - blog
+          - contact
+          - content
 
 permissions:
   contents: read

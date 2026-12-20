@@ -300,6 +300,61 @@ export function StaffGate({
         </Button>
       ),
     },
+    blogNoAccess: {
+      media: (
+        <Disc tone="grey">
+          <Lock className="size-8" />
+        </Disc>
+      ),
+      description: 'The blog is for content editors and admins. Ask an admin if you need it.',
+      action: <MenuGateAction />,
+    },
+    messagesNoAccess: {
+      media: (
+        <Disc tone="grey">
+          <Lock className="size-8" />
+        </Disc>
+      ),
+      description:
+        'Messages and reviews are for support staff and admins. Ask an admin if you need them.',
+      action: <MenuGateAction />,
+    },
+    messageNotFound: {
+      illustration: 'pageEaten' as const,
+      description: 'It may not exist, or the address is wrong.',
+      action: (
+        <Button asChild size="touch">
+          <Link href="/admin/messages">Back to messages</Link>
+        </Button>
+      ),
+    },
+    contentNoAccess: {
+      media: (
+        <Disc tone="grey">
+          <Lock className="size-8" />
+        </Disc>
+      ),
+      description: "You don't have access to site content. Ask an admin if you need it.",
+      action: <MenuGateAction />,
+    },
+    contentItemNotFound: {
+      illustration: 'pageEaten' as const,
+      description: 'Site content has six pages and two site texts; this address is none of them.',
+      action: (
+        <Button asChild size="touch">
+          <Link href="/admin/content">Back to site content</Link>
+        </Button>
+      ),
+    },
+    postNotFound: {
+      illustration: 'pageEaten' as const,
+      description: 'It may have been deleted for good, or the address is wrong.',
+      action: (
+        <Button asChild size="touch">
+          <Link href="/admin/blog">Back to the blog</Link>
+        </Button>
+      ),
+    },
     accountNotFound: {
       illustration: 'pageEaten' as const,
       description: 'It may have been deleted, or the address is wrong.',

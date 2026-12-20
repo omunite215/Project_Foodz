@@ -1,13 +1,11 @@
 import type { Metadata } from 'next';
-import { getLegalPage } from '@/server/modules/content/service';
-import { LegalPage } from '@/components/legal/legal-page';
-import { LegalUnavailable } from '@/components/legal/legal-unavailable';
-import { readOrNull } from '@/lib/storefront-data';
+import { SitePage, sitePageMetadata } from '@/components/legal/site-page';
 
-export const metadata: Metadata = { title: 'Terms and Conditions' };
+export function generateMetadata(): Promise<Metadata> {
+  return sitePageMetadata('terms');
+}
 
-/** The published Terms (S1.8, Decision 10). */
-export default async function TermsPage() {
-  const page = await readOrNull('terms page', () => getLegalPage('terms'));
-  return page ? <LegalPage page={page} /> : <LegalUnavailable />;
+/** The Terms and Conditions, as staff last published it (F15 design 8). */
+export default function TermsPage() {
+  return <SitePage slug="terms" />;
 }

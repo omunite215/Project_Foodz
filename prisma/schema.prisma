@@ -1198,27 +1198,43 @@ enum ReviewStatus {
 /// A dish rating (F9). `status` PUBLISHED counts toward the dish, HIDDEN is excluded by staff;
 /// no comment is public before F14. Row-level security and the column guard live in SQL.
 model Review {
-  id             String       @id @default(uuid(7)) @db.Uuid
+  id               String            @id @default(uuid(7)) @db.Uuid
   /// Null once the customer deleted her account (V9.2): the stars stay, unlinked.
-  userId         String?      @map("user_id") @db.Uuid
-  menuItemId     String       @map("menu_item_id") @db.Uuid
-  orderId        String       @map("order_id") @db.Uuid
-  rating         Int
-  tags           String[]     @default([])
-  comment        String?
-  status         ReviewStatus @default(PUBLISHED)
-  pool           String       @default("REAL")
-  editedAt       DateTime?    @map("edited_at")
-  excludedReason String?      @map("excluded_reason")
-  excludedNote   String?      @map("excluded_note")
-  moderatedBy    String?      @map("moderated_by") @db.Uuid
-  moderatedAt    DateTime?    @map("moderated_at")
+  userId           String?           @map("user_id") @db.Uuid
+  menuItemId       String            @map("menu_item_id") @db.Uuid
+  orderId          String            @map("order_id") @db.Uuid
+  rating           Int
+  tags             String[]          @default([])
+  comment          String?
+  status           ReviewStatus      @default(PUBLISHED)
+  pool             String            @default("REAL")
+  editedAt         DateTime?         @map("edited_at")
+  excludedReason   String?           @map("excluded_reason")
+  excludedNote     String?           @map("excluded_note")
+  moderatedBy      String?           @map("moderated_by") @db.Uuid
+  moderatedAt      DateTime?         @map("moderated_at")
   /// F11 (X4): the author is banned; not counted, apart from moderation.
-  authorBanned   Boolean      @default(false) @map("author_banned")
-  createdAt      DateTime     @default(now()) @map("created_at")
-  user           User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
-  menuItem       MenuItem     @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
-  order          Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  authorBanned     Boolean           @default(false) @map("author_banned")
+  /// F14: the comment's share state; written only by definer functions and triggers.
+  shareState       String            @default("PRIVATE") @map("share_state")
+  shareable        Boolean           @default(true)
+  publicId         String            @unique @default(dbgenerated("gen_random_uuid()")) @map("public_id") @db.Uuid
+  sharedAt         DateTime?         @map("shared_at")
+  withdrawnAt      DateTime?         @map("withdrawn_at")
+  publishedAt      DateTime?         @map("published_at")
+  firstPublishedAt DateTime?         @map("first_published_at")
+  wordsChangedAt   DateTime?         @map("words_changed_at")
+  hiddenReason     String?           @map("hidden_reason")
+  hiddenMessage    String?           @map("hidden_message")
+  shareVersion     Int               @default(0) @map("share_version")
+  isSample         Boolean           @default(false) @map("is_sample")
+  createdAt        DateTime          @default(now()) @map("created_at")
+  user             User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  menuItem         MenuItem          @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  order            Order             @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  moderation       ReviewModeration?
+  reports          ReviewReport[]
+  events           ReviewEvent[]
 
   @@unique([orderId, menuItemId])
   @@index([menuItemId, status, createdAt])
@@ -1598,60 +1614,253 @@ model RefundPayment {
 
 // ------------------------------------------------------------------ content
 
-enum PostStatus {
-  DRAFT
-  PUBLISHED
-}
-
+/// F13 (brief §4): a post is edited in place. Its state is worked out from the columns
+/// (deleted, unpublished, scheduled, published, draft); the CHECKs, the triggers and the
+/// row-level security live in SQL. Visitors read the `blog_public_posts` view, never this table.
 model BlogPost {
-  id          String     @id @default(uuid(7)) @db.Uuid
-  slug        String     @unique
-  title       String
-  excerpt     String
-  coverKey    String?    @map("cover_key")
-  content     Json
-  contentHtml String     @map("content_html")
-  status      PostStatus @default(DRAFT)
-  featured    Boolean    @default(false)
-  views       Int        @default(0)
-  authorId    String     @map("author_id") @db.Uuid
-  publishedAt DateTime?  @map("published_at")
-  createdAt   DateTime   @default(now()) @map("created_at")
-  updatedAt   DateTime   @updatedAt @map("updated_at")
-  author      User       @relation(fields: [authorId], references: [id], onDelete: Restrict)
-  tags        Tag[]
+  id                String             @id @default(uuid(7)) @db.Uuid
+  slug              String?            @unique
+  title             String?
+  excerpt           String?
+  coverKey          String?            @map("cover_key")
+  content           Json               @default("{\"type\":\"doc\",\"content\":[]}")
+  wordCount         Int                @default(0) @map("word_count")
+  coverUploadId     String?            @map("cover_upload_id") @db.Uuid
+  coverAlt          String?            @map("cover_alt")
+  coverDecorative   Boolean            @default(true) @map("cover_decorative")
+  creditSource      PhotoCreditSource? @map("credit_source")
+  creditAuthor      String?            @map("credit_author")
+  creditAuthorUrl   String?            @map("credit_author_url")
+  creditOriginalUrl String?            @map("credit_original_url")
+  creditTitle       String?            @map("credit_title")
+  creditLicense     PhotoLicense?      @map("credit_license")
+  searchTitle       String?            @map("search_title")
+  searchDescription String?            @map("search_description")
+  featured          Boolean            @default(false)
+  views             Int                @default(0)
+  authorId          String             @map("author_id") @db.Uuid
+  firstPublishedAt  DateTime?          @map("first_published_at")
+  scheduledFor      DateTime?          @map("scheduled_for")
+  scheduledById     String?            @map("scheduled_by") @db.Uuid
+  unpublishedAt     DateTime?          @map("unpublished_at")
+  unpublishedById   String?            @map("unpublished_by") @db.Uuid
+  unpublishedReason String?            @map("unpublished_reason")
+  deletedAt         DateTime?          @map("deleted_at")
+  deletedById       String?            @map("deleted_by") @db.Uuid
+  updatedById       String?            @map("updated_by") @db.Uuid
+  editedAt          DateTime           @default(now()) @map("edited_at")
+  version           Int                @default(1)
+  lastSaveKey       String?            @map("last_save_key") @db.Uuid
+  createdKey        String?            @unique @map("created_key") @db.Uuid
+  auditedAt         DateTime?          @map("audited_at")
+  createdAt         DateTime           @default(now()) @map("created_at")
+  updatedAt         DateTime           @default(now()) @map("updated_at")
+  author            User               @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  coverUpload       Upload?            @relation(fields: [coverUploadId], references: [id], onDelete: Restrict)
+  tags              BlogPostTag[]
 
-  @@index([status, publishedAt(sort: Desc)])
   @@map("blog_posts")
 }
 
 model Tag {
-  id    String     @id @default(uuid(7)) @db.Uuid
-  name  String     @unique
-  slug  String     @unique
-  color Int        @default(1)
-  posts BlogPost[]
+  id    String        @id @default(uuid(7)) @db.Uuid
+  name  String        @unique
+  slug  String        @unique
+  color Int           @default(1)
+  posts BlogPostTag[]
 
   @@map("tags")
 }
 
-enum MessageStatus {
-  NEW
-  READ
-  ARCHIVED
+/// A post's tags in order (1–5); a tag in use can't be deleted (RESTRICT).
+model BlogPostTag {
+  postId   String   @map("post_id") @db.Uuid
+  tagId    String   @map("tag_id") @db.Uuid
+  position Int      @db.SmallInt
+  post     BlogPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  tag      Tag      @relation(fields: [tagId], references: [id], onDelete: Restrict)
+
+  @@id([postId, tagId])
+  @@index([tagId])
+  @@map("blog_post_tags")
 }
 
+/// F14: a message from the contact form. Every write goes through a definer function
+/// (`app_contact_*`); staff read it under row-level security. `search` is a generated tsvector.
 model ContactMessage {
-  id        String        @id @default(uuid(7)) @db.Uuid
-  name      String
-  email     String
-  phone     String?
-  message   String
-  status    MessageStatus @default(NEW)
-  createdAt DateTime      @default(now()) @map("created_at")
+  id             String                   @id @default(uuid(7)) @db.Uuid
+  number         BigInt                   @unique @default(dbgenerated("nextval('contact_message_number_seq'::regclass)"))
+  topic          String
+  name           String
+  email          String
+  phone          String?
+  phoneE164      String?                  @map("phone_e164")
+  message        String
+  orderRef       String?                  @map("order_ref")
+  userId         String?                  @map("user_id") @db.Uuid
+  pool           String                   @default("REAL")
+  isSample       Boolean                  @default(false) @map("is_sample")
+  status         String                   @default("NEW")
+  outcome        String?
+  urgent         Boolean                  @default(false)
+  clockStartedAt DateTime?                @map("clock_started_at")
+  dueMinutes     Int?                     @map("due_minutes")
+  amberMinutes   Int?                     @map("amber_minutes")
+  dueAt          DateTime?                @map("due_at")
+  noClock        String?                  @map("no_clock")
+  networkHash    String?                  @map("network_hash")
+  receivedAt     DateTime                 @default(now()) @map("received_at")
+  lastActivityAt DateTime                 @default(now()) @map("last_activity_at")
+  closedAt       DateTime?                @map("closed_at")
+  spamAt         DateTime?                @map("spam_at")
+  replyCount     Int                      @default(0) @map("reply_count")
+  noteCount      Int                      @default(0) @map("note_count")
+  version        Int                      @default(1)
+  idempotencyKey String?                  @unique @map("idempotency_key") @db.Uuid
+  createdAt      DateTime                 @default(now()) @map("created_at")
+  updatedAt      DateTime                 @default(now()) @map("updated_at")
+  search         Unsupported("tsvector")?
 
-  @@index([status, createdAt])
+  staff   ContactMessageStaff?
+  replies ContactReply[]
+  notes   ContactNote[]
+  events  ContactEvent[]
+
   @@map("contact_messages")
+}
+
+/// F14: who holds a message (staff only).
+model ContactMessageStaff {
+  messageId      String         @id @map("message_id") @db.Uuid
+  holderId       String?        @map("holder_id") @db.Uuid
+  holderName     String?        @map("holder_name")
+  heldSince      DateTime?      @map("held_since")
+  holderActiveAt DateTime?      @map("holder_active_at")
+  closedBy       String?        @map("closed_by") @db.Uuid
+  closedByName   String?        @map("closed_by_name")
+  failedReplyId  String?        @map("failed_reply_id") @db.Uuid
+  message        ContactMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@map("contact_message_staff")
+}
+
+/// F14: a staff reply, sent by email after a short Undo window.
+model ContactReply {
+  id                String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  messageId         String         @map("message_id") @db.Uuid
+  body              String?
+  state             String         @default("QUEUED")
+  thenStep          String         @map("then_step")
+  sendAfter         DateTime       @map("send_after")
+  undoUntil         DateTime?      @map("undo_until")
+  attempts          Int            @default(0)
+  claimedAt         DateTime?      @map("claimed_at")
+  sentAt            DateTime?      @map("sent_at")
+  failedAt          DateTime?      @map("failed_at")
+  providerMessageId String?        @map("provider_message_id")
+  lastError         String?        @map("last_error")
+  staffId           String?        @map("staff_id") @db.Uuid
+  staffName         String         @map("staff_name")
+  staffRole         String         @map("staff_role")
+  idempotencyKey    String         @unique @map("idempotency_key") @db.Uuid
+  createdAt         DateTime       @default(now()) @map("created_at")
+  message           ContactMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId, createdAt])
+  @@map("contact_replies")
+}
+
+/// F14: a staff note on a message (insert-only).
+model ContactNote {
+  id             String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  messageId      String         @map("message_id") @db.Uuid
+  staffId        String?        @map("staff_id") @db.Uuid
+  staffName      String         @map("staff_name")
+  staffRole      String         @map("staff_role")
+  body           String
+  idempotencyKey String         @unique @map("idempotency_key") @db.Uuid
+  createdAt      DateTime       @default(now()) @map("created_at")
+  message        ContactMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId, createdAt])
+  @@map("contact_notes")
+}
+
+/// F14: a message's history (append-only; codes and ids, never the sender's words).
+model ContactEvent {
+  id             String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  messageId      String         @map("message_id") @db.Uuid
+  kind           String
+  actorKind      String         @map("actor_kind")
+  actorId        String?        @map("actor_id") @db.Uuid
+  actorName      String?        @map("actor_name")
+  actorRole      String?        @map("actor_role")
+  data           Json           @default("{}")
+  versionAfter   Int            @map("version_after")
+  idempotencyKey String?        @map("idempotency_key") @db.Uuid
+  createdAt      DateTime       @default(now()) @map("created_at")
+  /// Insert order: breaks the tie between two steps one write records at the same instant.
+  seq            BigInt         @default(autoincrement())
+  message        ContactMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@map("contact_events")
+}
+
+/// F14: what only staff read about a shared review.
+model ReviewModeration {
+  reviewId         String    @id @map("review_id") @db.Uuid
+  dueAt            DateTime? @map("due_at")
+  reportDueAt      DateTime? @map("report_due_at")
+  reportPersonal   Boolean   @default(false) @map("report_personal")
+  publishedBy      String?   @map("published_by") @db.Uuid
+  publishedByName  String?   @map("published_by_name")
+  hiddenBy         String?   @map("hidden_by") @db.Uuid
+  hiddenByName     String?   @map("hidden_by_name")
+  hiddenAt         DateTime? @map("hidden_at")
+  hiddenNote       String?   @map("hidden_note")
+  publishedWords   String?   @map("published_words")
+  publishedWordsAt DateTime? @map("published_words_at")
+  review           Review    @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+
+  @@map("review_moderation")
+}
+
+/// F14: a report on a public review, one per account per review.
+model ReviewReport {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  reviewId          String    @map("review_id") @db.Uuid
+  reporterId        String?   @map("reporter_id") @db.Uuid
+  reporterShortName String    @map("reporter_short_name")
+  reason            String
+  note              String?
+  closedAt          DateTime? @map("closed_at")
+  closedHow         String?   @map("closed_how")
+  closedBy          String?   @map("closed_by") @db.Uuid
+  isSample          Boolean   @default(false) @map("is_sample")
+  idempotencyKey    String    @unique @map("idempotency_key") @db.Uuid
+  createdAt         DateTime  @default(now()) @map("created_at")
+  review            Review    @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+
+  @@unique([reviewId, reporterId], map: "review_reports_once")
+  @@map("review_reports")
+}
+
+/// F14: a review's share history (append-only; never the words).
+model ReviewEvent {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  reviewId          String   @map("review_id") @db.Uuid
+  kind              String
+  actorKind         String   @map("actor_kind")
+  actorId           String?  @map("actor_id") @db.Uuid
+  actorName         String?  @map("actor_name")
+  actorRole         String?  @map("actor_role")
+  data              Json     @default("{}")
+  shareVersionAfter Int      @map("share_version_after")
+  idempotencyKey    String?  @map("idempotency_key") @db.Uuid
+  createdAt         DateTime @default(now()) @map("created_at")
+  review            Review   @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+
+  @@map("review_events")
 }
 
 model SiteSettings {
@@ -1672,6 +1881,13 @@ model SiteSettings {
   socialLinks              Json                                   @default("{}") @map("social_links")
   footerLinks              Json                                   @default("[]") @map("footer_links")
   seo                      Json                                   @default("{}")
+  /// F15: written only by `app_content_publish` (Contact and footer, Search and sharing).
+  contactLine              String                                 @default("") @map("contact_line")
+  hoursNote                String?                                @map("hours_note")
+  footerLine               String                                 @default("") @map("footer_line")
+  sharingUploadId          String?                                @map("sharing_upload_id") @db.Uuid
+  sharingAlt               String?                                @map("sharing_alt")
+  sharingCredit            Json?                                  @map("sharing_credit")
   updatedById              String?                                @map("updated_by_id") @db.Uuid
   updatedAt                DateTime                               @updatedAt @map("updated_at")
   /// F18: moved on by every save (`app_store_settings_save`), never by a pause.
@@ -1687,31 +1903,49 @@ model SiteSettings {
   @@map("site_settings")
 }
 
+/// F15 (brief §4): six pages and two site texts. `working_copy` is what staff edit; customers
+/// read the `content_public_items` view. Row-level security, CHECKs and the definer functions
+/// that write these rows live in SQL; no client writes them.
 model ContentPage {
   id                 String           @id @default(uuid(7)) @db.Uuid
   slug               String           @unique
+  kind               String
   title              String
-  draft              Json?
+  workingCopy        Json             @map("working_copy")
+  searchTitle        String?          @map("search_title")
+  searchDescription  String?          @map("search_description")
+  version            Int              @default(1)
+  hasChanges         Boolean          @default(false) @map("has_changes")
+  restoredFrom       Int?             @map("restored_from")
   publishedVersionId String?          @unique @map("published_version_id") @db.Uuid
-  updatedAt          DateTime         @updatedAt @map("updated_at")
-  publishedVersion   ContentVersion?  @relation("PublishedVersion", fields: [publishedVersionId], references: [id], onDelete: SetNull)
+  updatedById        String?          @map("updated_by") @db.Uuid
+  updatedAt          DateTime         @default(now()) @map("updated_at")
+  publishedVersion   ContentVersion?  @relation("PublishedVersion", fields: [publishedVersionId], references: [id], onDelete: Restrict)
   versions           ContentVersion[] @relation("PageVersions")
 
   @@map("content_pages")
 }
 
+/// Insert-only (trigger): what customers saw, version by version.
 model ContentVersion {
-  id            String       @id @default(uuid(7)) @db.Uuid
-  pageId        String       @map("page_id") @db.Uuid
-  version       Int
-  title         String
-  content       Json
-  contentHtml   String       @map("content_html")
-  publishedById String       @map("published_by_id") @db.Uuid
-  publishedAt   DateTime     @default(now()) @map("published_at")
-  page          ContentPage  @relation("PageVersions", fields: [pageId], references: [id], onDelete: Cascade)
-  publishedBy   User         @relation(fields: [publishedById], references: [id], onDelete: Restrict)
-  publishedOf   ContentPage? @relation("PublishedVersion")
+  id                String       @id @default(uuid(7)) @db.Uuid
+  pageId            String       @map("page_id") @db.Uuid
+  version           Int
+  title             String
+  content           Json
+  /// Seeded versions only; F15 writes ''.
+  contentHtml       String       @default("") @map("content_html")
+  publishedById     String?      @map("published_by_id") @db.Uuid
+  publishedAt       DateTime     @default(now()) @map("published_at")
+  how               String       @default("SEED")
+  searchTitle       String?      @map("search_title")
+  searchDescription String?      @map("search_description")
+  wordCount         Int?         @map("word_count")
+  restoredFrom      Int?         @map("restored_from")
+  idempotencyKey    String?      @unique @map("idempotency_key") @db.Uuid
+  page              ContentPage  @relation("PageVersions", fields: [pageId], references: [id], onDelete: Cascade)
+  publishedBy       User?        @relation(fields: [publishedById], references: [id], onDelete: Restrict)
+  publishedOf       ContentPage? @relation("PublishedVersion")
 
   @@unique([pageId, version])
   @@map("content_versions")
@@ -1743,6 +1977,8 @@ enum UploadPurpose {
   PARTNER_DOCUMENT
   REFUND_PHOTO
   REPORT_PHOTO
+  /// F15: the default sharing picture (Search and sharing).
+  SITE_IMAGE
 }
 
 model Upload {
@@ -1773,6 +2009,7 @@ model Upload {
   derivedFrom      Upload?           @relation("UploadCrop", fields: [derivedFromId], references: [id], onDelete: SetNull)
   croppedAs        Upload?           @relation("UploadCrop")
   menuPhotos       MenuItemPhoto[]
+  blogCovers       BlogPost[]
 
   @@index([ownerId, purpose])
   @@map("uploads")

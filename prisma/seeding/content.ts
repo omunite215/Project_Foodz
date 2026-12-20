@@ -24,6 +24,10 @@ export const siteSettings = {
   },
   contactEmail: 'hello@foodz.example',
   contactPhone: '+1 617 555 0142',
+  // F15: Contact and footer's lines (the built-in words until staff publish their own).
+  contactLine:
+    "Questions about an order, allergies or catering? Send us a message and we'll reply by email.",
+  footerLine: 'Korean, Thai and Vietnamese food, cooked to order and delivered hot in Boston.',
   socialLinks: {},
   // Each label says where it goes, and nothing links to a page that does not exist yet.
   footerLinks: [
@@ -435,6 +439,9 @@ const posts: {
       {
         p: 'Thick, rich and a little sweet, with peanuts in the paste. A good place to start if you prefer it mild.',
       },
+      {
+        p: 'Every curry on our menu starts from a paste we pound each morning: chillies, lemongrass, galangal, shallots and shrimp paste. Ask for it milder or hotter when you order, and we change the paste rather than the coconut milk.',
+      },
     ],
   },
   {
@@ -459,6 +466,9 @@ const posts: {
       },
       {
         p: 'Heat the pan until the oil shimmers, fill each well halfway, add a shrimp and cover for two minutes. Serve with lettuce, herbs and nước chấm.',
+      },
+      {
+        p: 'In our kitchen the batter rests overnight, which gives the cakes their lacy, crisp edges. No round-welled pan at home? A takoyaki pan works too; keep the oil generous and the heat steady.',
       },
     ],
   },

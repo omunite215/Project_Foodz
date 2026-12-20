@@ -46,7 +46,8 @@ export async function dishes(migrator: PrismaClient, count: number) {
       data: {
         id,
         slug: `an-dish-${id}`,
-        title: `Analytics dish ${String(index + 1).padStart(2, '0')}`,
+        // Dish titles are unique (F12.5), and several suites add their own.
+        title: `Analytics dish ${String(index + 1).padStart(2, '0')} ${id.slice(0, 8)}`,
         description: 'A dish for the overview tests.',
         priceCents: 1000 + index * 100,
         cuisine: cuisines[index % 3] ?? 'KOREAN',

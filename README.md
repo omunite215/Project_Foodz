@@ -167,7 +167,17 @@ this table and the code differ; run it with `UPDATE_RATE_LIMITS=1` to rewrite th
 | `order.reorder`               | 30                      | 1 min  | allows     | caller            |
 | `menu.availability`           | 60                      | 1 h    | allows     | caller            |
 | `staff.step-up`               | 10                      | 10 min | refuses    | account           |
-| `contact.submit`              | 3                       | 10 min | allows     | reserved          |
+| `contact.page`                | 30                      | 10 min | allows     | network           |
+| `contact.submit`              | 3                       | 10 min | allows     | network           |
+| `contact.submit-day`          | 20                      | 24 h   | allows     | network           |
+| `contact.submit-address`      | 5                       | 24 h   | allows     | email             |
+| `contact.submit-site`         | 300                     | 1 h    | allows     | site              |
+| `contact.read`                | 300                     | 1 h    | allows     | caller            |
+| `contact.write`               | 300                     | 1 h    | allows     | caller            |
+| `contact.reply`               | 120                     | 1 h    | allows     | caller            |
+| `review.read`                 | 300                     | 1 h    | allows     | caller            |
+| `review.moderate`             | 300                     | 1 h    | allows     | caller            |
+| `review.report`               | 10                      | 24 h   | allows     | reserved          |
 | `support.create`              | 5                       | 1 h    | allows     | reserved          |
 | `delivery.otp`                | 5                       | 15 min | refuses    | account           |
 | `partner.location`            | 1                       | 2 s    | allows     | caller            |
@@ -278,6 +288,20 @@ this table and the code differ; run it with `UPDATE_RATE_LIMITS=1` to rewrite th
 | `menu.delete`                 | 20                      | 1 h    | allows     | caller            |
 | `menu.order`                  | 60                      | 1 h    | allows     | caller            |
 | `menu.undo`                   | 120                     | 1 h    | allows     | caller            |
+| `blog.read`                   | 120                     | 1 min  | allows     | caller            |
+| `blog.autosave`               | 1800                    | 1 h    | allows     | caller            |
+| `blog.autosave-post`          | 3                       | 6 s    | allows     | account and item  |
+| `blog.publish`                | 60                      | 1 h    | allows     | caller            |
+| `blog.write`                  | 120                     | 1 h    | allows     | caller            |
+| `blog.unpublish`              | 30                      | 1 h    | allows     | account           |
+| `blog.delete`                 | 30                      | 1 h    | allows     | caller            |
+| `blog.tag`                    | 60                      | 1 h    | allows     | caller            |
+| `content.read`                | 240                     | 1 min  | allows     | caller            |
+| `content.autosave`            | 1800                    | 1 h    | allows     | caller            |
+| `content.autosave-item`       | 1                       | 2 s    | allows     | account and item  |
+| `content.publish`             | 60                      | 1 h    | allows     | caller            |
+| `content.publish-legal`       | 10                      | 1 h    | refuses    | account           |
+| `content.write`               | 120                     | 1 h    | allows     | caller            |
 | `search`                      | 60                      | 1 min  | allows     | network           |
 | `csp.report`                  | 30                      | 1 min  | allows     | network           |
 | `action.default`              | 60                      | 1 min  | allows     | caller or network |
@@ -289,6 +313,7 @@ this table and the code differ; run it with `UPDATE_RATE_LIMITS=1` to rewrite th
 - **session**: The browser session.
 - **site**: One counter for the whole site.
 - **caller or network**: The caller when signed in, otherwise the network.
+- **account and item**: The account, counted apart for each post or page it edits.
 - **reserved**: Kept for a page that is not in this build yet.
 
 <!-- rate-limits:end -->

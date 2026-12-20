@@ -21,6 +21,8 @@ const EVERY_DISH: Record<string, string> = {
     "an order's ratings, whatever its dishes are now (§9.7)",
   'server/modules/ratings/repo.ts ratingsForExport':
     "a customer's own data export lists every rating she gave (§9.7)",
+  'server/modules/reviews/repo.ts listShared':
+    "staff moderate a shared review whatever its dish's state now; only the dish's title is read (F14)",
   'server/modules/analytics/repo.ts dishFacts':
     'the overview counts what sold in the range, whatever each dish is now (F16 dish table)',
 };

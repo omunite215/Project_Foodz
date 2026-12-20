@@ -19,3 +19,16 @@ export function hashKeyDistinct(env: Record<string, string | undefined>): boolea
   });
   return new Set(set).size === set.length;
 }
+
+/**
+ * F14 §3.2: the contact hash key, when set, is neither of the two keys above, so one leak never
+ * opens another. Unset is fine: the contact hashes then derive their own key from the field key.
+ */
+export function contactKeyDistinct(env: Record<string, string | undefined>): boolean {
+  const contact = env.CONTACT_HASH_KEY;
+  if (!contact) return true;
+  const mine = Buffer.from(contact, 'base64');
+  return [env.FIELD_ENCRYPTION_KEY, env.ID_NUMBER_HASH_KEY].every(
+    (other) => !other || mine.compare(Buffer.from(other, 'base64')) !== 0,
+  );
+}

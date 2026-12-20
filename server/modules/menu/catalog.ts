@@ -109,6 +109,10 @@ export interface CatalogSnapshot {
     contactPhone: string;
     contactEmail: string;
     footerLinks: unknown;
+    /** F15: Contact and footer's words; optional so older fixtures still compile. */
+    contactLine?: string;
+    hoursNote?: string | null;
+    footerLine?: string;
     timezone: string;
     openingHours: unknown;
     deliveryRadiusKm: number;
@@ -325,6 +329,9 @@ export function readCatalogSnapshot(at = new Date()): Promise<CatalogSnapshot> {
         contactPhone: settings.contactPhone,
         contactEmail: settings.contactEmail,
         footerLinks: settings.footerLinks,
+        contactLine: settings.contactLine,
+        hoursNote: settings.hoursNote,
+        footerLine: settings.footerLine,
         timezone: settings.timezone,
         openingHours: settings.openingHours,
         deliveryRadiusKm: settings.deliveryRadiusKm,

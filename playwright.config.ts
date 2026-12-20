@@ -377,6 +377,66 @@ export default defineConfig({
           },
         ]
       : []),
+    // F13: the blog's staff screens. The read-only specs run at 375 and 1440 against the seed's
+    // posts; then the flows that change posts and tags (and put them back) at 1440.
+    ...(process.env.E2E_ADMIN === '1'
+      ? [
+          ...[
+            { width: 375, height: 812, name: 'blog-375', phone: true },
+            { width: 1440, height: 900, name: 'blog-1440', phone: false },
+          ].map(({ width, height, name, phone }) => ({
+            name,
+            testMatch: /e2e\/blog-admin\/.*\.spec\.ts/,
+            timeout: 120_000,
+            use: {
+              ...devices['Desktop Chrome'],
+              viewport: { width, height },
+              ...(phone ? { isMobile: true, hasTouch: true } : {}),
+            },
+          })),
+          {
+            name: 'blog-flows-1440',
+            testMatch: /e2e\/blog-admin-flows\/.*\.spec\.ts/,
+            dependencies: ['blog-375', 'blog-1440'],
+            timeout: 180_000,
+            use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+          },
+        ]
+      : []),
+    // F14: the contact form and the staff inbox, at 375 and 1440. The inbox flow sends its own
+    // message first, so it needs no seeded one; staff sign in with the sample accounts.
+    ...(process.env.E2E_ADMIN === '1'
+      ? [
+          { width: 375, height: 812, name: 'contact-375', phone: true },
+          { width: 1440, height: 900, name: 'contact-1440', phone: false },
+        ].map(({ width, height, name, phone }) => ({
+          name,
+          testMatch: /e2e\/contact\/.*\.spec\.ts/,
+          timeout: 120_000,
+          use: {
+            ...devices['Desktop Chrome'],
+            viewport: { width, height },
+            ...(phone ? { isMobile: true, hasTouch: true } : {}),
+          },
+        }))
+      : []),
+    // F15: the site pages and the site content screens, at 375 and 1440; the flows that publish
+    // run at 1440 only (they put About back; the Terms gain a version).
+    ...(process.env.E2E_ADMIN === '1'
+      ? [
+          { width: 375, height: 812, name: 'content-375', phone: true },
+          { width: 1440, height: 900, name: 'content-1440', phone: false },
+        ].map(({ width, height, name, phone }) => ({
+          name,
+          testMatch: /e2e\/content\/.*\.spec\.ts/,
+          timeout: 120_000,
+          use: {
+            ...devices['Desktop Chrome'],
+            viewport: { width, height },
+            ...(phone ? { isMobile: true, hasTouch: true } : {}),
+          },
+        }))
+      : []),
   ],
   // Tests run against a production build, the same thing users get.
   webServer: [

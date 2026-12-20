@@ -80,6 +80,13 @@ export type StaffScreen =
   // F12: campaigns (CONTENT_EDITOR, ADMIN, the demo admin) and coupons (SUPPORT, ADMIN, the demo admin).
   | 'campaigns'
   | 'coupons'
+  // F13: the blog (CONTENT_EDITOR, ADMIN, the demo admin), after campaigns.
+  | 'blog'
+  // F15: site content (CONTENT_EDITOR, ADMIN, the demo admin), after the blog.
+  | 'content'
+  // F14: the inbox and review moderation (SUPPORT, ADMIN, the demo admin), after support.
+  | 'messages'
+  | 'reviews'
   // F18: the audit log and the store settings, ADMIN and the demo admin only.
   | 'auditLog'
   | 'storeSettings';

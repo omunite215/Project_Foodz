@@ -14,7 +14,7 @@ describe('the staff shell with campaigns and coupons (F12 §15)', () => {
   it('sends a content editor to campaigns, with the menu before them, and no coupons', () => {
     expect(staffShellOf(facts('content_editor'), null, now)).toMatchObject({
       kind: 'staff',
-      screens: ['overview', 'menu', 'campaigns'],
+      screens: ['overview', 'menu', 'campaigns', 'blog', 'content'],
       home: '/admin/campaigns',
       sidebar: true,
     });
@@ -68,6 +68,22 @@ describe('the staff shell with the menu (F12.5 §11)', () => {
     for (const role of ['support', 'kitchen']) {
       const shell = staffShellOf(facts(role), null, now);
       expect(shell.kind === 'staff' && shell.screens).not.toContain('menu');
+    }
+  });
+});
+
+describe('the staff shell with the blog (F13)', () => {
+  it('gives the blog to content editors, admins and the demo admin, never to support or the kitchen', () => {
+    for (const shell of [
+      staffShellOf(facts('content_editor'), null, now),
+      staffShellOf(facts('admin'), null, now),
+      staffShellOf(facts('admin', true), null, now),
+    ]) {
+      expect(shell.kind === 'staff' && shell.screens).toContain('blog');
+    }
+    for (const role of ['support', 'kitchen']) {
+      const shell = staffShellOf(facts(role), null, now);
+      expect(shell.kind === 'staff' && shell.screens).not.toContain('blog');
     }
   });
 });

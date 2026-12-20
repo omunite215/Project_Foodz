@@ -368,6 +368,10 @@ export function findStoreSettings(ctx: DbContext) {
       contactPhone: true,
       contactEmail: true,
       footerLinks: true,
+      // F15: the contact page's line, the hours note and the footer's line (Contact and footer).
+      contactLine: true,
+      hoursNote: true,
+      footerLine: true,
       timezone: true,
       openingHours: true,
       deliveryRadiusKm: true,

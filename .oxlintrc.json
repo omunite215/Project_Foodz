@@ -79,6 +79,12 @@
   },
   "overrides": [
     {
+      "files": ["components/seo/json-ld.tsx"],
+      "rules": {
+        "react/no-danger": "off"
+      }
+    },
+    {
       "files": [
         "server/modules/*/repo.ts",
         "server/db/**",

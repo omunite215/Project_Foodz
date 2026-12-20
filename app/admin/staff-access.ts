@@ -256,3 +256,87 @@ export async function menuPageMetadata(title: string): Promise<Metadata> {
   }
   return { title };
 }
+
+export type InboxAccess =
+  | { kind: 'allowed'; actor: UserActor; shell: Extract<StaffShell, { kind: 'staff' }> }
+  | { kind: 'handledByLayout' }
+  /** KITCHEN and CONTENT_EDITOR at the inbox or review moderation (F14 A184). */
+  | { kind: 'noAccess' };
+
+/** May this request read the inbox (`messages`) or moderate reviews (`reviews`)? (F14) */
+export async function inboxAccess(screen: 'messages' | 'reviews'): Promise<InboxAccess> {
+  const shell = await loadStaffShell();
+  if (shell.kind !== 'staff') return { kind: 'handledByLayout' };
+  if (!shell.screens.includes(screen)) return { kind: 'noAccess' };
+  const actor = await getActor();
+  if (actor.kind !== 'user') return { kind: 'handledByLayout' };
+  return { kind: 'allowed', actor, shell };
+}
+
+/** An inbox page's tab title, or the gate's (never a sender's name). */
+export async function inboxPageMetadata(
+  screen: 'messages' | 'reviews',
+  title: string,
+): Promise<Metadata> {
+  const shell = await loadStaffShell();
+  if (shell.kind === 'notStaff') return STOREFRONT_NOT_FOUND;
+  if (shell.kind === 'twoFactorRequired') return { title: GATE_TAB_TITLES.twoFactor };
+  if (shell.kind === 'staff' && !shell.screens.includes(screen)) {
+    return { title: GATE_TAB_TITLES.messagesNoAccess };
+  }
+  return { title };
+}
+
+export type BlogAccess =
+  | { kind: 'allowed'; actor: UserActor; shell: Extract<StaffShell, { kind: 'staff' }> }
+  | { kind: 'handledByLayout' }
+  /** KITCHEN and SUPPORT at a blog address (F13). */
+  | { kind: 'noAccess' };
+
+/** May this request read the blog's staff screens? CONTENT_EDITOR, ADMIN and the demo admin. */
+export async function blogAccess(): Promise<BlogAccess> {
+  const shell = await loadStaffShell();
+  if (shell.kind !== 'staff') return { kind: 'handledByLayout' };
+  if (!shell.screens.includes('blog')) return { kind: 'noAccess' };
+  const actor = await getActor();
+  if (actor.kind !== 'user') return { kind: 'handledByLayout' };
+  return { kind: 'allowed', actor, shell };
+}
+
+/** A blog page's tab title, or the gate's (never a post's title for someone without access). */
+export async function blogPageMetadata(title: string): Promise<Metadata> {
+  const shell = await loadStaffShell();
+  if (shell.kind === 'notStaff') return STOREFRONT_NOT_FOUND;
+  if (shell.kind === 'twoFactorRequired') return { title: GATE_TAB_TITLES.twoFactor };
+  if (shell.kind === 'staff' && !shell.screens.includes('blog')) {
+    return { title: GATE_TAB_TITLES.blogNoAccess };
+  }
+  return { title, robots: { index: false, follow: false } };
+}
+
+export type ContentAccess =
+  | { kind: 'allowed'; actor: UserActor; shell: Extract<StaffShell, { kind: 'staff' }> }
+  | { kind: 'handledByLayout' }
+  /** KITCHEN and SUPPORT at a site content address (F15). */
+  | { kind: 'noAccess' };
+
+/** May this request read site content's staff screens? CONTENT_EDITOR, ADMIN, the demo admin. */
+export async function contentAccess(): Promise<ContentAccess> {
+  const shell = await loadStaffShell();
+  if (shell.kind !== 'staff') return { kind: 'handledByLayout' };
+  if (!shell.screens.includes('content')) return { kind: 'noAccess' };
+  const actor = await getActor();
+  if (actor.kind !== 'user') return { kind: 'handledByLayout' };
+  return { kind: 'allowed', actor, shell };
+}
+
+/** A site content page's tab title, or the gate's. */
+export async function contentPageMetadata(title: string): Promise<Metadata> {
+  const shell = await loadStaffShell();
+  if (shell.kind === 'notStaff') return STOREFRONT_NOT_FOUND;
+  if (shell.kind === 'twoFactorRequired') return { title: GATE_TAB_TITLES.twoFactor };
+  if (shell.kind === 'staff' && !shell.screens.includes('content')) {
+    return { title: GATE_TAB_TITLES.contentNoAccess };
+  }
+  return { title, robots: { index: false, follow: false } };
+}

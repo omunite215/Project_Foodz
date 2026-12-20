@@ -96,7 +96,8 @@ export interface StoredCredit {
   license: UsableLicense | null;
 }
 
-export type PhotoMadeAs = 'cutout' | 'circle' | 'seeded';
+/** `cropped`: a blog cover, cut to its 2:1 frame (F13 S4.2). */
+export type PhotoMadeAs = 'cutout' | 'circle' | 'seeded' | 'cropped';
 
 export interface CreditLine {
   /**
@@ -120,6 +121,7 @@ const MADE_WORDS: Record<PhotoMadeAs, string> = {
   circle: 'cropped to a circle from the original',
   // The photos the seed ships are cut-outs too.
   seeded: 'cut out from the original',
+  cropped: 'cropped from the original',
 };
 
 const isCc = (license: UsableLicense | null): license is CcLicense =>

@@ -157,8 +157,11 @@ describe("the demo admin's scope across every read and file (L2)", () => {
         files[file] = (await exportOverviewFile(demoAdmin, { file, from, to })).body;
       }
       const all = { sections, files, today: await overviewToday(demoAdmin) };
-      // The read time is the one thing that may differ.
-      return JSON.parse(JSON.stringify(all, (key, item) => (key === 'asOf' ? undefined : item)));
+      // The read time may differ, and so may Today's last-week cutoff (the same minute a week
+      // ago) when the test crosses a minute.
+      return JSON.parse(
+        JSON.stringify(all, (key, item) => (key === 'asOf' || key === 'until' ? undefined : item)),
+      );
     };
 
     const before = await snapshot();

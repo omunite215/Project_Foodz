@@ -125,6 +125,8 @@ export const REDACT_PATHS = [
     `*.${key}`,
     `*.*.${key}`,
   ]),
+  // F15 (brief §5): Contact and footer's words, at the top or inside a form's `values`.
+  ...['contactLine', 'hoursNote', 'footerLine'].flatMap((key) => [key, `*.${key}`, `*.*.${key}`]),
 ];
 
 /*
