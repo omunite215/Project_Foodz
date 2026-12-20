@@ -1,7 +1,7 @@
 import 'server-only';
 import { can } from '@/server/auth/roles';
 import type { UserActor } from '@/server/auth/session';
-import { runAs } from '@/server/db/context';
+import { runAs, type DbContext } from '@/server/db/context';
 import { AppError, demoReadOnly, forbidden, invalidInput, notFound } from '@/server/errors';
 import { audit } from '@/server/modules/audit/service';
 import { cleanText, codePoints } from '@/server/modules/promotions/text-input';
@@ -182,6 +182,11 @@ export async function hideReview(actor: UserActor, rawInput: unknown): Promise<R
     });
     return { version: Number(result.version), notice: 'Hidden from the dish page.' };
   });
+}
+
+/** The author's share answer inside the caller's transaction (the rating card's send, F19 1.4). */
+export function authorShareIn(ctx: DbContext, reviewId: string, share: boolean, dueAt: Date) {
+  return repo.authorSync(ctx, reviewId, share, dueAt);
 }
 
 /**
