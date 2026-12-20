@@ -200,11 +200,10 @@ export async function getPostsPage(
   const query = postsQueryInput.parse(rawInput);
   return runAs(actor, async (ctx) => {
     const q = query.q.trim().length >= 2 ? query.q.trim() : '';
-    const [counts, list, tags] = await Promise.all([
-      repo.countByTab(ctx, now),
-      repo.listPostIds(ctx, { ...query, q, pageSize: POSTS_PAGE_SIZE }, now),
-      repo.listTags(ctx),
-    ]);
+    // One query at a time on the transaction.
+    const counts = await repo.countByTab(ctx, now);
+    const list = await repo.listPostIds(ctx, { ...query, q, pageSize: POSTS_PAGE_SIZE }, now);
+    const tags = await repo.listTags(ctx);
     const posts = await repo.findPosts(ctx, list.ids);
     const byId = new Map(posts.map((post) => [post.id, post]));
     const ordered = list.ids.flatMap((id) => {
@@ -267,10 +266,8 @@ export async function getPostPreview(actor: UserActor, rawInput: unknown, now = 
   const zone = await storeZone(now);
   return runAs(actor, async (ctx) => {
     const view = await viewIn(ctx, actor, postId, now, zone);
-    const [linked, tags] = await Promise.all([
-      repo.publicSlugsIn(ctx, linkedPostSlugs(view.document)),
-      repo.findTags(ctx, view.tagIds),
-    ]);
+    const linked = await repo.publicSlugsIn(ctx, linkedPostSlugs(view.document));
+    const tags = await repo.findTags(ctx, view.tagIds);
     const order = new Map(view.tagIds.map((id, index) => [id, index]));
     return {
       view,
@@ -1039,7 +1036,8 @@ export async function restoreDeletedPost(actor: UserActor, rawInput: unknown, no
 export async function getTagsPage(actor: UserActor, now = new Date()): Promise<TagsPage> {
   authorize(actor, 'read', false);
   return runAs(actor, async (ctx) => {
-    const [tags, usage] = await Promise.all([repo.listTags(ctx), repo.tagUsage(ctx, now)]);
+    const tags = await repo.listTags(ctx);
+    const usage = await repo.tagUsage(ctx, now);
     const byTag = new Map(usage.map((row) => [row.tag_id, row]));
     return {
       rows: tags.map((tag) => ({

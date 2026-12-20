@@ -136,13 +136,14 @@ export async function listPostIds(
     );
   }
   const where = Prisma.join(filters, ' AND ');
-  const [rows, totals] = await Promise.all([
-    db(ctx).$queryRaw<{ id: string }[]>`
-      SELECT id::text AS id FROM blog_posts WHERE ${where}
-      ORDER BY edited_at DESC, id DESC
-      LIMIT ${query.pageSize} OFFSET ${(query.page - 1) * query.pageSize}`,
-    db(ctx).$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM blog_posts WHERE ${where}`,
-  ]);
+  // One query at a time on the transaction.
+  const rows = await db(ctx).$queryRaw<{ id: string }[]>`
+    SELECT id::text AS id FROM blog_posts WHERE ${where}
+    ORDER BY edited_at DESC, id DESC
+    LIMIT ${query.pageSize} OFFSET ${(query.page - 1) * query.pageSize}`;
+  const totals = await db(ctx).$queryRaw<
+    { n: number }[]
+  >`SELECT count(*)::int AS n FROM blog_posts WHERE ${where}`;
   return { ids: rows.map((row) => row.id), total: totals[0]?.n ?? 0 };
 }
 
@@ -379,13 +380,13 @@ export async function publicPostsPage(
   query: { tag: string | null; limit: number; offset: number },
 ) {
   const where = query.tag ? Prisma.sql`WHERE ${query.tag}::uuid = ANY (tag_ids)` : Prisma.empty;
-  const [rows, totals] = await Promise.all([
-    db(ctx).$queryRaw<PublicPostRecord[]>`
-      SELECT ${PUBLIC_COLUMNS} FROM blog_public_posts ${where}
-      ORDER BY featured DESC, public_from DESC, id DESC
-      LIMIT ${query.limit} OFFSET ${query.offset}`,
-    db(ctx).$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM blog_public_posts ${where}`,
-  ]);
+  const rows = await db(ctx).$queryRaw<PublicPostRecord[]>`
+    SELECT ${PUBLIC_COLUMNS} FROM blog_public_posts ${where}
+    ORDER BY featured DESC, public_from DESC, id DESC
+    LIMIT ${query.limit} OFFSET ${query.offset}`;
+  const totals = await db(ctx).$queryRaw<
+    { n: number }[]
+  >`SELECT count(*)::int AS n FROM blog_public_posts ${where}`;
   return { rows, total: totals[0]?.n ?? 0 };
 }
 

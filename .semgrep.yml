@@ -15,10 +15,10 @@ rules:
     languages: [typescript]
     severity: ERROR
     message: >-
-      dangerouslySetInnerHTML is only allowed in the sanitized rich-text renderer.
+      dangerouslySetInnerHTML is only allowed for the escaped JSON-LD script.
     pattern: <$EL dangerouslySetInnerHTML={...} />
     paths:
-      exclude: ['components/content/rich-text.tsx']
+      exclude: ['components/seo/json-ld.tsx']
 
   - id: no-eval
     languages: [typescript, javascript]
