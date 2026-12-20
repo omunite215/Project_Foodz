@@ -206,3 +206,26 @@ describe('logged errors (security S4)', () => {
     expect(serializers?.err).toBe(serializeError);
   });
 });
+
+describe('logger redaction of unsubscribe tokens (F17 §7.1)', () => {
+  const token = 'AQGZAbcdEFGHijklMNOPqrstUVWXyz0123456789-_AbC';
+
+  it('writes no token from a path, a message or a field named token', () => {
+    const lines: string[] = [];
+    const log = createLogger({ write: (line: string) => lines.push(line) });
+    log.info(
+      {
+        path: `/unsubscribe/${token}`,
+        request: { pathname: `https://foodz.example/api/unsubscribe/${token}?x=1` },
+        token,
+        list: ['/api/unsubscribe/' + token],
+      },
+      `opened /unsubscribe/${token}`,
+    );
+    log.warn(`one-click /api/unsubscribe/${token}`);
+    const text = lines.join('\n');
+    expect(text).not.toContain(token);
+    expect(text).toContain('/unsubscribe/[token]');
+    expect(text).toContain('/api/unsubscribe/[token]?x=1');
+  });
+});

@@ -130,6 +130,8 @@ export type AppErrorCode =
   | 'RANGE_BEFORE_FIGURES'
   | 'SECTION_NOT_ALLOWED'
   | 'READ_TOO_SLOW'
+  // F17: a notification setting that reads "Always" or "Not sent".
+  | 'SETTING_LOCKED'
   // Sign-in and account flows.
   | 'INVALID_CREDENTIALS'
   | 'ACCOUNT_SUSPENDED'

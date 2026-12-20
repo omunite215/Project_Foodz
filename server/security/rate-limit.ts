@@ -518,6 +518,25 @@ const POLICIES = {
   'coupon.suggest': { points: 30, duration: 600 },
   // F16: the overview's section reads; nine sections a page, each read again on every range.
   'analytics.read': { points: 300, duration: 60 },
+  // F17: the inbox, its read marks, its settings and the staff Needs attention card.
+  'notifications.read': { points: 120, duration: 60 },
+  'notifications.mark': { points: 120, duration: 60 },
+  'notifications.settings': {
+    points: 60,
+    duration: 3600,
+    failClosed: true,
+    message: "You've changed a lot of settings this hour. Try again at {at}.",
+  },
+  'attention.read': { points: 120, duration: 60 },
+  // F17 §7.2: only bad unsubscribe tokens spend this, so guessing can't lock out a real link.
+  'unsubscribe.bad': {
+    points: 20,
+    duration: 600,
+    failClosed: true,
+    message: "Too many links that don't work. Try again in {wait}.",
+  },
+  // Every request to the unsubscribe page and route; open, so an outage never stops one.
+  'unsubscribe.ceiling': { points: 300, duration: 60 },
   search: { points: 60, duration: 60, message: "You're searching very fast. Try again in {wait}." },
   'action.default': { points: 60, duration: 60 },
 } as const satisfies Record<string, Policy>;

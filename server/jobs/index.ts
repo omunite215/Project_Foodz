@@ -16,6 +16,7 @@ import {
   withdrawOnOffline,
 } from './functions/dispatch';
 import { notificationEmail } from './functions/notification-email';
+import { notificationsPurge } from './functions/notifications-purge';
 import { orderEmail } from './functions/order-email';
 import { orderExpiry } from './functions/order-expiry';
 import { orderRefund } from './functions/order-refund';
@@ -55,6 +56,7 @@ export const functions: InngestFunction.Any[] = [
   campaignSchedule,
   campaignSweep,
   notificationEmail,
+  notificationsPurge,
   processUploadJob,
   orderEmail,
   orderExpiry,

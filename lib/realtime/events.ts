@@ -30,6 +30,10 @@ export type NotificationCreatedEvent = {
   title: string;
   body: string;
   link: string | null;
+  /** F17: the inbox it belongs to and its type, so a bell and an open list can add it. */
+  audience?: 'customer' | 'partner' | 'staff' | 'account';
+  type?: string;
+  createdAt?: string;
 } & (
   | { kind: 'general' }
   | {
@@ -139,8 +143,16 @@ export interface CouriersChangedEvent {
   at: string;
 }
 
+/** F17: read state changed in another tab or device (marked by id, or all up to a time). */
+export interface NotificationReadEvent {
+  surface: 'store' | 'staff' | 'partner';
+  ids?: string[];
+  upTo?: string;
+}
+
 export interface RealtimeEvents {
   'notification.created': NotificationCreatedEvent;
+  'notification.read': NotificationReadEvent;
   /**
    * On `private-order-{id}` (the order page) and `private-user-{customerId}` (the orders list
    * and the order notice): every change of status or payment of that order.

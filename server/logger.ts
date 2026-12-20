@@ -172,11 +172,45 @@ export function serializeError(error: unknown): unknown {
   return scrubError(isErrorLike(error) ? pino.stdSerializers.err(error) : error, 0);
 }
 
+/*
+ * F17 §7.1: an unsubscribe link's token turns someone's emails off, so it never reaches a log.
+ * Any text under /unsubscribe/ or /api/unsubscribe/ reads `[token]` (fields named `token` are
+ * redacted above).
+ */
+const UNSUBSCRIBE_PATH = /(\/(?:api\/)?unsubscribe\/)[^/?#\s"']+/g;
+const MAX_SCRUB_DEPTH = 5;
+
+export function scrubUnsubscribeTokens(value: unknown, depth = 0): unknown {
+  if (typeof value === 'string') return value.replace(UNSUBSCRIBE_PATH, '$1[token]');
+  if (depth >= MAX_SCRUB_DEPTH || value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map((item) => scrubUnsubscribeTokens(item, depth + 1));
+  if (!isPlainObject(value)) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [key, scrubUnsubscribeTokens(item, depth + 1)]),
+  );
+}
+
 const options: pino.LoggerOptions = {
   level: process.env.LOG_LEVEL ?? 'info',
   base: { service: 'foodz' },
   redact: { paths: REDACT_PATHS, censor: '[redacted]' },
   serializers: { err: serializeError },
+  formatters: {
+    log: (object) => {
+      const scrubbed = scrubUnsubscribeTokens(object);
+      return isPlainObject(scrubbed) ? scrubbed : object;
+    },
+  },
+  hooks: {
+    // The message itself (`logger.info({...}, 'msg')` or `logger.info('msg')`).
+    logMethod(args, method) {
+      const scrubbed = args.map((arg: unknown) =>
+        typeof arg === 'string' ? scrubUnsubscribeTokens(arg) : arg,
+      );
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the same arguments, scrubbed
+      method.apply(this, scrubbed as Parameters<typeof method>);
+    },
+  },
   timestamp: pino.stdTimeFunctions.isoTime,
 };
 

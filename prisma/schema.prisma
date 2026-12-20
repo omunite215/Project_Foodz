@@ -45,33 +45,35 @@ model User {
   /// F11 (U22): written at most every 5 minutes per account.
   lastSeenAt           DateTime? @map("last_seen_at")
 
-  sessions         Session[]
-  accounts         Account[]
-  twoFactors       TwoFactor[]
-  addresses        Address[]
-  partner          DeliveryPartner?
-  favorites        Favorite[]
-  orders           Order[]
-  redemptions      CouponRedemption[]
-  reviews          Review[]
-  partnerRatings   PartnerRating[]
-  supportCases     SupportCase[]        @relation("CaseCustomer")
-  reportsFiled     PartnerReport[]      @relation("ReportReporter")
-  notifications    Notification[]
-  blogPosts        BlogPost[]
-  uploads          Upload[]
-  contentVersions  ContentVersion[]
-  soldOutDishes    MenuItem[]           @relation("MenuItemSoldOutBy")
-  bans             UserBan[]
-  accountEvents    UserAccountEvent[]
-  cardPrints       PaymentFingerprint[]
-  campaignsPaused  Campaign[]           @relation("CampaignPausedBy")
-  campaignsEnded   Campaign[]           @relation("CampaignEndedBy")
-  campaignsCreated Campaign[]           @relation("CampaignCreatedBy")
-  campaignsUpdated Campaign[]           @relation("CampaignUpdatedBy")
-  couponsCreated   Coupon[]             @relation("CouponCreatedBy")
-  couponsUpdated   Coupon[]             @relation("CouponUpdatedBy")
-  couponsDisabled  Coupon[]             @relation("CouponDisabledBy")
+  sessions             Session[]
+  accounts             Account[]
+  twoFactors           TwoFactor[]
+  addresses            Address[]
+  partner              DeliveryPartner?
+  favorites            Favorite[]
+  orders               Order[]
+  redemptions          CouponRedemption[]
+  reviews              Review[]
+  partnerRatings       PartnerRating[]
+  supportCases         SupportCase[]         @relation("CaseCustomer")
+  reportsFiled         PartnerReport[]       @relation("ReportReporter")
+  notifications        Notification[]
+  notificationSettings NotificationSetting[]
+  emailLogs            EmailLog[]
+  blogPosts            BlogPost[]
+  uploads              Upload[]
+  contentVersions      ContentVersion[]
+  soldOutDishes        MenuItem[]            @relation("MenuItemSoldOutBy")
+  bans                 UserBan[]
+  accountEvents        UserAccountEvent[]
+  cardPrints           PaymentFingerprint[]
+  campaignsPaused      Campaign[]            @relation("CampaignPausedBy")
+  campaignsEnded       Campaign[]            @relation("CampaignEndedBy")
+  campaignsCreated     Campaign[]            @relation("CampaignCreatedBy")
+  campaignsUpdated     Campaign[]            @relation("CampaignUpdatedBy")
+  couponsCreated       Coupon[]              @relation("CouponCreatedBy")
+  couponsUpdated       Coupon[]              @relation("CouponUpdatedBy")
+  couponsDisabled      Coupon[]              @relation("CouponDisabledBy")
 
   @@index([phone])
   @@index([createdAt])
@@ -1601,18 +1603,80 @@ model Upload {
 // ------------------------------------------------------------------ system
 
 model Notification {
-  id        String    @id @default(uuid(7)) @db.Uuid
-  userId    String    @map("user_id") @db.Uuid
-  type      String
-  title     String
-  body      String
-  link      String?
-  readAt    DateTime? @map("read_at")
-  createdAt DateTime  @default(now()) @map("created_at")
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id          String    @id @default(uuid(7)) @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  type        String
+  /// F17: the inbox that shows it (customer, partner, staff, account), from the type map.
+  audience    String
+  /// F17: its settings row and icon family, from the type map.
+  category    String
+  title       String
+  body        String
+  link        String?
+  /// F17: set once its email was sent.
+  alsoEmailed Boolean   @default(false) @map("also_emailed")
+  /// F17: a notice that must exist once per account (partial unique in the migration).
+  dedupeKey   String?   @map("dedupe_key")
+  readAt      DateTime? @map("read_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, readAt, createdAt])
+  @@index([userId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([createdAt, id])
   @@map("notifications")
+}
+
+/// F17: a notification switch someone changed; absent rows read as the default.
+model NotificationSetting {
+  userId    String   @map("user_id") @db.Uuid
+  audience  String
+  category  String
+  channel   String
+  on        Boolean
+  /// settings | form | unsubscribe | one-click
+  how       String
+  changedAt DateTime @default(now()) @map("changed_at")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, audience, category, channel])
+  @@map("notification_settings")
+}
+
+/// F17: one row per email to an account. Never a body, a link, a token or an address.
+model EmailLog {
+  id                String    @id @db.Uuid
+  userId            String    @map("user_id") @db.Uuid
+  kind              String
+  category          String
+  subject           String
+  maskedTo          String    @map("masked_to")
+  /// QUEUED | SENT | NOT_SENT
+  status            String    @default("QUEUED")
+  notSentReason     String?   @map("not_sent_reason")
+  queuedAt          DateTime  @default(now()) @map("queued_at")
+  sentAt            DateTime? @map("sent_at")
+  providerMessageId String?   @map("provider_message_id")
+  attempts          Int       @default(0)
+  refKind           String?   @map("ref_kind")
+  refId             String?   @map("ref_id")
+  idempotencyKey    String    @unique @map("idempotency_key")
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, queuedAt(sort: Desc)])
+  @@index([queuedAt, id])
+  @@map("email_log")
+}
+
+/// F17: addresses that bounced for good, as a keyed hash; the platform only.
+model EmailSuppression {
+  addressHash Bytes    @id @map("address_hash")
+  reason      String
+  firstAt     DateTime @default(now()) @map("first_at")
+  lastAt      DateTime @default(now()) @map("last_at")
+  reports     Int      @default(1)
+
+  @@map("email_suppressions")
 }
 
 model AuditLog {
