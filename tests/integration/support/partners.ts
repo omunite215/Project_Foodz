@@ -40,7 +40,7 @@ export async function readyUpload(
 export async function seedBulkApplicants(
   migrator: PrismaClient,
   n: number,
-  tag = uuid().slice(0, 8),
+  tag = uuid().slice(-8),
 ) {
   const vehicles = ['BICYCLE', 'SCOOTER', 'MOTORBIKE', 'CAR'] as const;
   const now = Date.now();

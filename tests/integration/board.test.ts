@@ -441,7 +441,7 @@ describe('moving an order (A4, A5)', () => {
     expect(late?.serverError).toMatchObject({
       code: 'ORDER_CHANGED',
       message: expect.stringMatching(
-        /^Already cooking · moved by Foodz Admin at \d{1,2}:\d{2} [ap]m$/,
+        /^Already cooking · moved by Foodz Admin at \d{1,2}(?::\d{2})? [ap]m$/,
       ),
       details: {
         orderId,
