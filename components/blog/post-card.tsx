@@ -136,18 +136,3 @@ export function PostCard({
     </article>
   );
 }
-
-export function PostGridSkeleton({ count = 6 }: { count?: number }) {
-  return (
-    <ul aria-hidden className="grid gap-10 md:grid-cols-2 xl:grid-cols-3">
-      {Array.from({ length: count }, (_, index) => (
-        <li key={index} className="space-y-4">
-          <div className="aspect-[2/1] rounded-2xl bg-neutral-7 motion-safe:animate-skeleton" />
-          <div className="h-4 w-28 rounded bg-neutral-7 motion-safe:animate-skeleton" />
-          <div className="h-6 w-4/5 rounded bg-neutral-7 motion-safe:animate-skeleton" />
-          <div className="h-4 w-full rounded bg-neutral-7 motion-safe:animate-skeleton" />
-        </li>
-      ))}
-    </ul>
-  );
-}
