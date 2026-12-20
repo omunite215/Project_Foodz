@@ -310,6 +310,24 @@ export function StaffGate({
         </Button>
       ),
     },
+    contentNoAccess: {
+      media: (
+        <Disc tone="grey">
+          <Lock className="size-8" />
+        </Disc>
+      ),
+      description: "You don't have access to site content. Ask an admin if you need it.",
+      action: <MenuGateAction />,
+    },
+    contentItemNotFound: {
+      illustration: 'pageEaten' as const,
+      description: 'Site content has six pages and two site texts; this address is none of them.',
+      action: (
+        <Button asChild size="touch">
+          <Link href="/admin/content">Back to site content</Link>
+        </Button>
+      ),
+    },
     postNotFound: {
       illustration: 'pageEaten' as const,
       description: 'It may have been deleted for good, or the address is wrong.',

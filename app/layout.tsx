@@ -9,13 +9,31 @@ import { RouteMemory } from '@/components/layout/route-memory';
 import { SessionWatch } from '@/components/layout/session-watch';
 import { Providers } from '@/components/providers';
 import { fontVariables } from '@/lib/fonts';
-import { loadSignedIn } from '@/lib/storefront-data';
+import { loadSignedIn, loadSiteTexts } from '@/lib/storefront-data';
 import { cn } from '@/lib/utils';
 
-export const metadata: Metadata = {
-  title: { default: 'Foodz', template: '%s | Foodz' },
-  description: 'Korean, Thai and Vietnamese food, delivered hot.',
-};
+const DEFAULT_TITLE = 'Foodz';
+const DEFAULT_DESCRIPTION = 'Korean, Thai and Vietnamese food, delivered hot.';
+
+/**
+ * Search and sharing's live words and picture (F15 C §8.3); the template and the brand stay in
+ * code. Built-in words when nothing is published or the database doesn't answer.
+ */
+export async function generateMetadata(): Promise<Metadata> {
+  const texts = await loadSiteTexts();
+  const title = texts?.homeTitle || DEFAULT_TITLE;
+  const description = texts?.description || DEFAULT_DESCRIPTION;
+  const picture = texts?.picture ?? null;
+  const images = picture
+    ? [{ url: picture.url, alt: picture.alt, width: picture.width, height: picture.height }]
+    : undefined;
+  return {
+    title: { default: title, template: '%s | Foodz' },
+    description,
+    openGraph: { title, description, ...(images ? { images } : {}) },
+    twitter: { card: images ? 'summary_large_image' : 'summary', ...(images ? { images } : {}) },
+  };
+}
 
 /** An opaque per-session key for the browser: a hash of the session id, never its token. */
 const sessionKeyOf = (sessionId: string) =>

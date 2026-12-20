@@ -107,19 +107,28 @@ export function RichText({
                 <Inline content={block.content} preview={preview} />
               </p>
             );
-          case 'heading':
+          case 'heading': {
+            // Site pages (F15 design 8.3) give headings an id: a fragment link lands below the
+            // header and moves focus there.
+            const target = block.id ? { id: block.id, tabIndex: -1 } : {};
             return block.level === 2 ? (
               <h2
                 key={index}
-                className="pt-4 font-heading text-title-2 leading-snug text-neutral-2 md:text-title-1"
+                {...target}
+                className="scroll-mt-24 pt-4 font-heading text-title-2 leading-snug text-neutral-2 md:text-title-1"
               >
                 <Inline content={block.content} preview={preview} />
               </h2>
             ) : (
-              <h3 key={index} className="pt-2 text-body-2 font-semibold text-neutral-2">
+              <h3
+                key={index}
+                {...target}
+                className="scroll-mt-24 pt-2 text-body-2 font-semibold text-neutral-2"
+              >
                 <Inline content={block.content} preview={preview} />
               </h3>
             );
+          }
           case 'list':
             return <List key={index} list={block} preview={preview} />;
           case 'quote':

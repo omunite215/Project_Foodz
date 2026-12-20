@@ -1,13 +1,11 @@
 import type { Metadata } from 'next';
-import { getLegalPage } from '@/server/modules/content/public';
-import { LegalPage } from '@/components/legal/legal-page';
-import { LegalUnavailable } from '@/components/legal/legal-unavailable';
-import { readOrNull } from '@/lib/storefront-data';
+import { SitePage, sitePageMetadata } from '@/components/legal/site-page';
 
-export const metadata: Metadata = { title: 'Privacy Policy' };
+export function generateMetadata(): Promise<Metadata> {
+  return sitePageMetadata('privacy');
+}
 
-/** The published Privacy Policy (S1.8, Decision 10). */
-export default async function PrivacyPolicyPage() {
-  const page = await readOrNull('privacy page', () => getLegalPage('privacy'));
-  return page ? <LegalPage page={page} /> : <LegalUnavailable />;
+/** The Privacy Policy, as staff last published it (F15 design 8). */
+export default function PrivacyPage() {
+  return <SitePage slug="privacy" />;
 }

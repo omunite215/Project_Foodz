@@ -2,20 +2,21 @@
 
 import {
   Bike,
+  FileText,
+  LifeBuoy,
   LogOut,
+  Mail,
   Map as MapIcon,
   Megaphone,
+  MessageSquareQuote,
   Newspaper,
   Settings,
   SquareKanban,
   Store,
   TicketPercent,
-  Wallet,
-  LifeBuoy,
-  Mail,
-  MessageSquareQuote,
   UsersRound,
   UtensilsCrossed,
+  Wallet,
 } from 'lucide-react';
 import type { Route } from 'next';
 import Image from 'next/image';
@@ -78,10 +79,12 @@ const SCREENS = {
   coupons: { label: 'Coupons', href: '/admin/coupons' satisfies Route, icon: TicketPercent },
   // F13: the blog's posts and tags.
   blog: { label: 'Blog', href: '/admin/blog' satisfies Route, icon: Newspaper },
+  // F15: the site's pages and texts, after the blog.
+  content: { label: 'Site content', href: '/admin/content' satisfies Route, icon: FileText },
 } as const;
 
 /** The day's operations come first; promotions follow a separator when there is anything above. */
-const PROMOTIONS = new Set<string>(['menu', 'campaigns', 'coupons', 'blog']);
+const PROMOTIONS = new Set<string>(['menu', 'campaigns', 'coupons', 'blog', 'content']);
 
 /** Screens the sidebar links to; one the server lists before its page exists stays out. */
 const isListed = (screen: string): screen is keyof typeof SCREENS => screen in SCREENS;

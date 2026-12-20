@@ -4,6 +4,7 @@ import { cookies } from 'next/headers';
 import { cache } from 'react';
 import { getActor, getSession } from '@/server/auth/session';
 import { logger } from '@/server/logger';
+import { getSiteTexts } from '@/server/modules/content/public';
 import { getMyFavoriteIds } from '@/server/modules/favorites/service';
 import { CATALOG_CACHE_TAG, catalogEpoch, MENU_CACHE_TAG } from '@/server/modules/menu/cache';
 import {
@@ -158,3 +159,6 @@ export async function readOrNull<T>(what: string, read: () => Promise<T>): Promi
     return null;
   }
 }
+
+/** The site's search words and sharing picture (F15 C §8.3), or null when they can't be read. */
+export const loadSiteTexts = cache(() => readOrNull('site texts', () => getSiteTexts()));

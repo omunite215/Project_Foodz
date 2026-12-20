@@ -118,3 +118,27 @@ export const ITEM_STATE_WORDS: Record<ItemState, string> = {
   changes: 'Changes not published',
   'hidden-demo': 'Changes not published yet · not shown in the demo',
 };
+
+/** Old and common addresses of the pages (C §8.5): permanent redirects, never in the sitemap. */
+export const PAGE_ALIASES: readonly { source: string; destination: string }[] = [
+  { source: '/terms-and-conditions', destination: '/terms' },
+  { source: '/terms-of-service', destination: '/terms' },
+  { source: '/tos', destination: '/terms' },
+  { source: '/privacy-policy', destination: '/privacy' },
+  { source: '/refunds', destination: '/refund-policy' },
+  { source: '/refund', destination: '/refund-policy' },
+  { source: '/faqs', destination: '/faq' },
+  { source: '/help', destination: '/faq' },
+  { source: '/about-us', destination: '/about' },
+];
+
+/** The pages' own addresses: a capitalised one is sent to its lowercase form (C §8.5). */
+export const LOWERCASE_PATHS: ReadonlySet<string> = new Set([
+  '/terms',
+  '/privacy',
+  '/refund-policy',
+  '/faq',
+  '/about',
+  '/partner/terms',
+  '/partner/privacy',
+]);

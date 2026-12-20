@@ -25,7 +25,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { editorToStored } from '@/lib/content/document';
-import { CONTENT_LINK_WORDS, parseContentLink } from '@/lib/site-links';
+import { CONTENT_LINK_WORDS, type ContentLinkOptions, parseContentLink } from '@/lib/site-links';
 import { cn } from '@/lib/utils';
 
 /*
@@ -98,6 +98,7 @@ export function BodyEditor({
   describedBy,
   invalid,
   onChange,
+  linkOptions,
 }: {
   initial: unknown;
   editable: boolean;
@@ -105,6 +106,8 @@ export function BodyEditor({
   describedBy?: string;
   invalid: boolean;
   onChange: (document: unknown) => void;
+  /** Site pages (F15) also link the partner pages and sections (`#id`). */
+  linkOptions?: ContentLinkOptions;
 }) {
   const linkInputId = useId();
   const [linkOpen, setLinkOpen] = useState(false);
@@ -163,7 +166,7 @@ export function BodyEditor({
       setLinkOpen(false);
       return;
     }
-    const parsed = parseContentLink(linkText);
+    const parsed = parseContentLink(linkText, linkOptions);
     if (!parsed.ok) {
       setLinkProblem(CONTENT_LINK_WORDS[parsed.problem](linkText.trim()));
       return;
