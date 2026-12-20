@@ -12,13 +12,14 @@ is planned.
 
 ## Scope
 
-- This repository and the demo deployment linked from the README.
+- This repository. Nothing is deployed and there is no public demo, so please test against a copy
+  you run yourself (see the README).
 - Out of scope: denial-of-service and volume testing, social engineering, physical attacks, and
   issues in third-party services (payment, realtime, email and hosting providers) that should be
   reported to them.
 
-The public demo accounts are shared and reset regularly; please do not try to lock other people
-out of them.
+The demo accounts are local: each copy of the app creates its own, with the password from its own
+`.env`.
 
 ## Supported versions
 
