@@ -35,3 +35,20 @@ describe('the proxy forwards the address a menu page was asked for (F12.5 §18.2
     expect(forwarded('http://localhost/account?tab=1')('x-foodz-search')).toBeNull();
   });
 });
+
+describe('an address that is not valid percent-encoding (S H6)', () => {
+  it('shows the "couldn\'t read that address" page with a 400 and the page headers', () => {
+    const response = proxy(new NextRequest('http://localhost/menu/%E0%A4%A'));
+    expect(response.status).toBe(400);
+    expect(response.headers.get('x-middleware-rewrite')).toBe('http://localhost/bad-request');
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(response.headers.get('content-security-policy')).toMatch(/'nonce-[^']+'/);
+    expect(response.headers.get('x-middleware-request-x-foodz-path')).toBe('/');
+  });
+
+  it('leaves readable addresses alone', () => {
+    const response = proxy(new NextRequest('http://localhost/menu/%E0%A4%A4'));
+    expect(response.status).toBe(200);
+    expect(response.headers.get('x-middleware-rewrite')).toBeNull();
+  });
+});

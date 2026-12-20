@@ -86,9 +86,10 @@ test('a path that is not valid percent-encoding is refused with 400, headers int
     const response = await request.get(path);
     expect(response.status(), path).toBe(400);
     const headers = response.headers();
-    expect(headers['content-security-policy'], path).toBe(
-      "default-src 'none'; frame-ancestors 'none'",
-    );
+    // The storefront's "couldn't read that address" page (F19 H6), under the page policy.
+    expect(headers['content-security-policy'], path).toMatch(/'nonce-[^']+'/);
+    expect(headers['content-security-policy'], path).toContain("frame-ancestors 'none'");
+    expect(headers['cache-control'], path).toContain('no-store');
     expect(headers['x-content-type-options'], path).toBe('nosniff');
     expect(headers['x-frame-options'], path).toBe('DENY');
   }

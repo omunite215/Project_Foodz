@@ -7,7 +7,11 @@
  * network (P8.4).
  */
 
-const VERSION = 'partner-v1';
+// The build this worker came with ('partner-' + FOODZ_BUILD_ID, or 'partner-dev'): the page
+// registers /partner/sw.js?v=<build>, so each deploy installs a fresh worker with its own cache,
+// and the old build's cache is dropped when it takes over.
+const BUILD = new URL(self.location.href).searchParams.get('v');
+const VERSION = `partner-${BUILD && /^[A-Za-z0-9._-]{1,64}$/.test(BUILD) ? BUILD : 'dev'}`;
 const OFFLINE_URL = '/partner/offline.html';
 const PRECACHE = [
   OFFLINE_URL,
@@ -34,8 +38,15 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// "Reload" on the new-version banner (P8.5): the waiting worker takes over.
+// "Reload" on the new-version banner (P8.5): the waiting worker takes over. Only a page of this
+// site that the worker controls may ask.
+const fromOwnPage = (source) =>
+  Boolean(source) &&
+  source.type === 'window' &&
+  new URL(source.url).origin === self.location.origin;
+
 self.addEventListener('message', (event) => {
+  if (!fromOwnPage(event.source)) return;
   if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
 

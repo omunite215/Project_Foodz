@@ -28,6 +28,8 @@ ARG NEXT_PUBLIC_PUSHER_CLUSTER
 ARG NEXT_PUBLIC_TURNSTILE_SITE_KEY
 ARG NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
 ARG NEXT_PUBLIC_SENTRY_DSN
+# Names the partner app's service worker cache per deploy (next.config.ts); empty means 'dev'.
+ARG FOODZ_BUILD_ID
 # Secrets are not available at build time; they are validated when the server starts.
 ENV SKIP_ENV_VALIDATION=1
 # Only arguments that were given reach the build: an empty one would be compiled in as "" and

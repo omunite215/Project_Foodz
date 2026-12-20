@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { clientIpOptInRefused, clientIpWarning } from './client-ip';
 import { hashKeyDistinct } from './security/key-checks';
 import { dispatchOverridesRefused, dispatchTimingWarning } from './modules/delivery/rules';
+import { errorRouteRefused } from './e2e-error-route';
 import { photonTestUrlProblem, photonTestUrlWarning } from './photon-test-url';
 
 const bool = z
@@ -120,6 +121,9 @@ if (clientIpOptInRefused(process.env)) {
 }
 if (dispatchOverridesRefused(process.env)) {
   throw new Error('FOODZ_TEST_TIMING is for tests only and is refused on production deployments.');
+}
+if (errorRouteRefused(process.env)) {
+  throw new Error('E2E_ERROR_ROUTE is for tests only and is refused on production deployments.');
 }
 const photonProblem = photonTestUrlProblem(process.env);
 if (photonProblem) throw new Error(photonProblem);

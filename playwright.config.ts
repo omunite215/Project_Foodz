@@ -324,6 +324,22 @@ export default defineConfig({
           },
         ]
       : []),
+    // F19: the error pages (H6) and the site-wide accessibility and overflow sweep (H1, V6), at
+    // the design's phone width and desktop. The sweep's signed-in pages need the seeded staff and
+    // partners, and skip without them (the nightly feature workflow has them).
+    ...[
+      { width: 375, height: 812, name: 'hardening-375', phone: true },
+      { width: 1440, height: 900, name: 'hardening-1440', phone: false },
+    ].map(({ width, height, name, phone }) => ({
+      name,
+      testMatch: /e2e\/hardening\/.*\.spec\.ts/,
+      timeout: 180_000,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width, height },
+        ...(phone ? { isMobile: true, hasTouch: true } : {}),
+      },
+    })),
     // F12.5: the menu admin. `menu-setup` puts the menu fixtures back once
     // (`npm run seed:menu-admin`); the read-only specs run at the design's three widths, then the
     // flows that change dishes (and put them back) at 1440.
@@ -390,6 +406,8 @@ export default defineConfig({
             FOODZ_TEST_TIMING: '1',
             // Test-only: address search goes to the stand-in above (server/photon-test-url.ts).
             PHOTON_TEST_URL: `http://127.0.0.1:${photonPort}/api/`,
+            // Test-only: /e2e-error fails on purpose, for the 500 page (server/e2e-error-route.ts).
+            E2E_ERROR_ROUTE: '1',
           },
         },
       ],

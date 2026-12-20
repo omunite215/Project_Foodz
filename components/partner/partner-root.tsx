@@ -73,9 +73,13 @@ export function PartnerRoot({
   // The installed app's files and offline page (design 2.6). Pages and answers are never kept.
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
-    navigator.serviceWorker.register('/partner/sw.js', { scope: '/partner' }).catch(() => {
-      // Without a worker the app still works online.
-    });
+    // Each build registers its own worker (and cache): see VERSION in public/partner/sw.js.
+    const build = encodeURIComponent(process.env.NEXT_PUBLIC_FOODZ_BUILD_ID ?? 'dev');
+    navigator.serviceWorker
+      .register(`/partner/sw.js?v=${build}`, { scope: '/partner' })
+      .catch(() => {
+        // Without a worker the app still works online.
+      });
   }, []);
 
   return (
