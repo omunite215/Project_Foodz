@@ -155,7 +155,25 @@ export const BLOG_RESERVED = ['tag', 'tags', 'page', 'feed', 'rss', 'search', 'p
 const POST_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const EXTERNAL_MAX = 2048;
 
-export type ContentLinkProblem = 'not-allowed' | 'post-slug-invalid' | SiteLinkProblem;
+export type ContentLinkProblem =
+  | 'not-allowed'
+  | 'post-slug-invalid'
+  | 'anchor-invalid'
+  | SiteLinkProblem;
+
+/**
+ * F15's additions (C §3.2), passed only by site content's callers so F12's builder and F13's
+ * posts behave as built: the two partner pages by exact match, and strict section anchors.
+ */
+export interface ContentLinkOptions {
+  partnerPages?: boolean;
+  anchors?: 'strict';
+}
+
+/** The partner pages a site page may link to, exactly as written (an optional `#anchor`). */
+const PARTNER_PAGES = new Set(['/partner/terms', '/partner/privacy']);
+const ANCHOR = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const ANCHOR_MAX = 64;
 
 export type ContentLink =
   | SiteLink
@@ -170,12 +188,23 @@ export type ContentLink =
  */
 export function parseContentLink(
   raw: string,
+  options: ContentLinkOptions = {},
 ): { ok: true; href: string; link: ContentLink } | { ok: false; problem: ContentLinkProblem } {
   const href = raw.trim();
   if (href.length === 0) return { ok: false, problem: 'not-allowed' };
   if (href.startsWith('/')) {
     if (href.startsWith('//') || href.startsWith('/\\'))
       return { ok: false, problem: 'not-allowed' };
+    if (options.anchors === 'strict' && href.includes('#')) {
+      const fragment = href.slice(href.indexOf('#') + 1);
+      if (!ANCHOR.test(fragment) || fragment.length > ANCHOR_MAX) {
+        return { ok: false, problem: 'anchor-invalid' };
+      }
+    }
+    if (options.partnerPages) {
+      const path = href.includes('#') ? href.slice(0, href.indexOf('#')) : href;
+      if (PARTNER_PAGES.has(path)) return { ok: true, href, link: { kind: 'page', path } };
+    }
     const site = parseSiteLink(href);
     if (!site.ok) return { ok: false, problem: site.problem };
     if (site.link.kind === 'page') {
@@ -223,6 +252,8 @@ export const CONTENT_LINK_WORDS: Record<ContentLinkProblem, (href: string) => st
     'Links must be a page on this site, starting with /, or a secure website starting with https://.',
   'post-slug-invalid': () =>
     'Post addresses use lowercase letters, numbers and hyphens, like /blog/thai-curries.',
+  'anchor-invalid': () =>
+    'Section links use lowercase letters, numbers and hyphens, like /faq#allergies.',
 };
 
 /** "/blog/pho-102 isn't a post." */

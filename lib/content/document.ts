@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { type ContentLinkProblem, parseContentLink } from '../site-links';
+import { type ContentLinkOptions, type ContentLinkProblem, parseContentLink } from '../site-links';
 
 /*
  * The stored document (F13 §2.1, J3): ProseMirror-shaped JSON restricted to what the editor's
@@ -127,6 +127,47 @@ type StoredParagraph = z.infer<typeof paragraphSchema>;
 
 export const EMPTY_DOCUMENT: StoredDocument = { type: 'doc', content: [] };
 
+// ------------------------------------------------------------------ profiles (F15 C §3.1)
+
+/**
+ * The limits a document is checked against. Posts keep F13's; site pages (F15) hold more words,
+ * no picture (the allow-list never had one) and take the two partner pages and strict section
+ * anchors as links.
+ */
+export interface DocumentProfile {
+  name: 'post' | 'page';
+  words: number;
+  bytes: number;
+  wordsToPublish: number;
+  blocks: number;
+  links: ContentLinkOptions;
+}
+
+export const POST_PROFILE: DocumentProfile = {
+  name: 'post',
+  words: DOC_LIMITS.words,
+  bytes: DOC_LIMITS.bytes,
+  wordsToPublish: DOC_LIMITS.wordsToPublish,
+  blocks: DOC_LIMITS.blocks,
+  links: {},
+};
+
+export const PAGE_PROFILE: DocumentProfile = {
+  name: 'page',
+  words: 15_000,
+  bytes: 409_600,
+  wordsToPublish: 30,
+  blocks: 4000,
+  links: { partnerPages: true, anchors: 'strict' },
+};
+
+const pageDocumentSchema = z
+  .object({ type: z.literal('doc'), content: z.array(blockSchema).max(PAGE_PROFILE.blocks) })
+  .strict();
+
+const schemaFor = (profile: DocumentProfile) =>
+  profile.name === 'page' ? pageDocumentSchema : storedDocumentSchema;
+
 // ------------------------------------------------------------------ friendly refusals
 
 interface RawNode {
@@ -219,6 +260,16 @@ export const documentInvalidWords = (part: string) =>
   `Part of the post couldn't be saved (${part}). We kept your text; try the last change again.`;
 export const TOO_MANY_WORDS = 'Posts can be up to 5,000 words. Split it into two.';
 export const TOO_MANY_BYTES = 'This post is too long to save. Split it into two.';
+export const pageInvalidWords = (part: string) =>
+  `Part of the page couldn't be saved (${part}). Pages hold text and links only. We kept your text; try the last change again.`;
+export const PAGE_TOO_MANY_WORDS = 'Pages can be up to 15,000 words.';
+export const PAGE_TOO_MANY_BYTES =
+  'This page is too long to save. Shorten it, or move part of it to another page.';
+
+const wordsFor = (profile: DocumentProfile) =>
+  profile.name === 'page'
+    ? { invalid: pageInvalidWords, words: PAGE_TOO_MANY_WORDS, bytes: PAGE_TOO_MANY_BYTES }
+    : { invalid: documentInvalidWords, words: TOO_MANY_WORDS, bytes: TOO_MANY_BYTES };
 
 // ------------------------------------------------------------------ text and words
 
@@ -360,27 +411,31 @@ function dropEmptyText(document: StoredDocument): boolean {
  * The save's check (§2.1): the size first, then the allow-list (refused with the part's name),
  * then every link, then the word count. Returns the cleaned document and its words.
  */
-export function checkDocument(raw: unknown): DocumentCheck {
-  if (storedBytes(raw) > DOC_LIMITS.bytes) {
+export function checkDocument(
+  raw: unknown,
+  profile: DocumentProfile = POST_PROFILE,
+): DocumentCheck {
+  const words$ = wordsFor(profile);
+  if (storedBytes(raw) > profile.bytes) {
     return {
       ok: false,
-      problem: { code: 'DOCUMENT_TOO_LONG', reason: 'bytes', words: TOO_MANY_BYTES },
+      problem: { code: 'DOCUMENT_TOO_LONG', reason: 'bytes', words: words$.bytes },
     };
   }
   const part = unsupportedPart(raw);
-  const parsed = storedDocumentSchema.safeParse(raw);
+  const parsed = schemaFor(profile).safeParse(raw);
   if (part || !parsed.success) {
     const name = part ?? UNKNOWN_PART;
     return {
       ok: false,
-      problem: { code: 'DOCUMENT_INVALID', part: name, words: documentInvalidWords(name) },
+      problem: { code: 'DOCUMENT_INVALID', part: name, words: words$.invalid(name) },
     };
   }
   const document = parsed.data;
   const cleaned = dropEmptyText(document);
   const hrefs = linksOf(document);
   for (const [index, href] of hrefs.entries()) {
-    const link = parseContentLink(href);
+    const link = parseContentLink(href, profile.links);
     if (!link.ok) {
       return {
         ok: false,
@@ -389,16 +444,16 @@ export function checkDocument(raw: unknown): DocumentCheck {
     }
   }
   const words = countWords(plainText(document));
-  if (words > DOC_LIMITS.words) {
+  if (words > profile.words) {
     return {
       ok: false,
-      problem: { code: 'DOCUMENT_TOO_LONG', reason: 'words', words: TOO_MANY_WORDS, count: words },
+      problem: { code: 'DOCUMENT_TOO_LONG', reason: 'words', words: words$.words, count: words },
     };
   }
-  if (storedBytes(document) > DOC_LIMITS.bytes) {
+  if (storedBytes(document) > profile.bytes) {
     return {
       ok: false,
-      problem: { code: 'DOCUMENT_TOO_LONG', reason: 'bytes', words: TOO_MANY_BYTES },
+      problem: { code: 'DOCUMENT_TOO_LONG', reason: 'bytes', words: words$.bytes },
     };
   }
   return { ok: true, document, words, cleaned };

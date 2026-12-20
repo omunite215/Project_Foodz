@@ -31,7 +31,8 @@ export type RenderList = {
 };
 export type RenderBlock =
   | RenderParagraph
-  | { kind: 'heading'; level: 2 | 3; content: RenderInline[] }
+  // F15: `id` is added after rendering by `withHeadingIds` (lib/content/anchors.ts), never stored.
+  | { kind: 'heading'; level: 2 | 3; content: RenderInline[]; id?: string }
   | RenderList
   | { kind: 'quote'; paragraphs: RenderParagraph[] };
 
