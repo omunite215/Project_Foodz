@@ -478,7 +478,7 @@ describe('where it goes (S2.6 to S2.8, U2)', () => {
 });
 
 describe('promo refusals, R1 to R9 (S4 table)', () => {
-  it('R1: unknown, switched off and someone else’s personal code look exactly alike (S4.16)', async () => {
+  it('R1: unknown and someone else’s personal code look exactly alike (S4.16); a public code switched off says so (F12 S5.5)', async () => {
     const owner = await signUp('credit-owner');
     const credit = `CREDIT-${TAG}-7Q2XK9`;
     await addCoupon(credit, {
@@ -504,7 +504,14 @@ describe('promo refusals, R1 to R9 (S4 table)', () => {
     for (const who of ['other', 'guest'] as const) {
       if (who === 'other') await signUp('not-owner');
       else guest();
-      for (const code of [credit, `PAUSED-${TAG}`, `NOPE-${TAG}`]) {
+      const paused = (await quote({ lines: cartA(), code: `PAUSED-${TAG}` })).promo;
+      expect(paused).toMatchObject({
+        status: 'refused',
+        reason: { code: 'switchedOff', rule: 'R1' },
+        message: `PAUSED-${TAG} isn't available any more, so it can't be used.`,
+        description: null,
+      });
+      for (const code of [credit, `NOPE-${TAG}`]) {
         const { promo } = await quote({ lines: cartA(), code });
         expect(promo).toMatchObject({
           status: 'refused',
@@ -530,7 +537,9 @@ describe('promo refusals, R1 to R9 (S4 table)', () => {
       reason: { code: 'notStarted', startsAt: starts.toISOString() },
     });
     expect(r2?.message).toMatch(
-      new RegExp(`^NEXT-${TAG} starts on \\w+day, \\w+ \\d+\\. You can use it from then\\.$`),
+      new RegExp(
+        `^NEXT-${TAG} starts on \\w+day, \\w+ \\d+ at \\d+:\\d\\d [ap]m\\. You can use it from then\\.$`,
+      ),
     );
 
     const r3 = (await quote({ lines: cartA(), code: 'SUMMER25' })).promo;
@@ -597,13 +606,13 @@ describe('promo refusals, R1 to R9 (S4 table)', () => {
     });
   });
 
-  it('checks the code again in every quote (S4.15): a code switched off since gives R1', async () => {
+  it('checks the code again in every quote (S4.15): a code switched off since gives R1, switched off (F12)', async () => {
     await dana();
     const code = `LIVE-${TAG}`;
     await addCoupon(code, { type: 'FIXED', value: 200 });
     expect((await quote({ lines: cartA(), code })).promo?.status).toBe('applied');
     await migrator.coupon.update({ where: { code }, data: { isActive: false } });
-    expect((await quote({ lines: cartA(), code })).promo?.reason?.code).toBe('notFound');
+    expect((await quote({ lines: cartA(), code })).promo?.reason?.code).toBe('switchedOff');
   });
 });
 

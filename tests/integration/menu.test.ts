@@ -36,7 +36,11 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(async () => {
-  await migrator.campaign.deleteMany({ where: { id: { in: added.campaignIds } } });
+  // Published campaigns are kept for the record (campaigns_guard_delete); the test clears its own.
+  await migrator.$transaction([
+    migrator.$executeRaw`SELECT set_config('foodz.seed_clear', 'on', true)`,
+    migrator.campaign.deleteMany({ where: { id: { in: added.campaignIds } } }),
+  ]);
   await migrator.coupon.deleteMany({ where: { code: { in: added.couponCodes } } });
   await migrator.$disconnect();
 });
@@ -272,10 +276,13 @@ describe('campaigns', () => {
     expect(await listActiveCampaigns('ANNOUNCEMENT_BAR', later)).toEqual([]);
   });
 
-  describe('schedule and switches (campaigns in 2031)', () => {
-    const startsAt = new Date('2031-01-01T00:00:00.000Z');
-    const endsAt = new Date('2031-01-08T00:00:00.000Z');
-    const during = new Date('2031-01-04T12:00:00.000Z');
+  // F12: visitors read only campaigns live by the database's clock (row-level security), so the
+  // window runs around now and the instants below are checked inside it.
+  describe('schedule and switches (campaigns running now)', () => {
+    const minute = 60_000;
+    const startsAt = new Date(Math.floor(Date.now() / minute) * minute - 60 * minute);
+    const endsAt = new Date(startsAt.getTime() + 7 * 24 * 60 * minute);
+    const during = new Date(startsAt.getTime() + 60 * minute + 30_000);
 
     async function addCampaign(
       title: string,
@@ -287,7 +294,9 @@ describe('campaigns', () => {
           placement: 'HOME_CAROUSEL',
           startsAt,
           endsAt,
-          isActive: options.isActive ?? true,
+          publishedAt: startsAt,
+          firstLiveAt: startsAt,
+          pausedAt: options.isActive === false ? startsAt : null,
           ctaLabel: 'Order now',
           ctaHref: options.ctaHref ?? '/menu?cuisine=thai',
           coupon: options.couponCode ? { connect: { code: options.couponCode } } : undefined,
@@ -300,15 +309,19 @@ describe('campaigns', () => {
     }
 
     beforeAll(async () => {
-      await addCoupon('TEST-LIVE', {});
-      await addCoupon('TEST-EXPIRED', { endsAt: new Date('2030-12-31T00:00:00Z') });
-      await addCoupon('TEST-USED-UP', { usageLimit: 1, usedCount: 1 });
+      const early = new Date(startsAt.getTime() - 24 * 60 * minute);
+      await addCoupon('TEST-LIVE', { startsAt: early });
+      await addCoupon('TEST-EXPIRED', {
+        startsAt: early,
+        endsAt: new Date(startsAt.getTime() + 30 * minute),
+      });
+      await addCoupon('TEST-USED-UP', { startsAt: early, usageLimit: 1, usedCount: 1 });
       // Codes that belong to one customer or cannot be used yet must never be advertised.
-      await addCoupon('TEST-PERSONAL', { ownerUserId: uuid() });
+      await addCoupon('TEST-PERSONAL', { startsAt: early, ownerUserId: uuid() });
       // Store credit always has an owner (coupons_store_credit_owner).
-      await addCoupon('TEST-CREDIT', { isStoreCredit: true, ownerUserId: uuid() });
-      await addCoupon('TEST-COUPON-OFF', { isActive: false });
-      await addCoupon('TEST-NOT-YET', { startsAt: new Date('2031-01-05T00:00:00Z') });
+      await addCoupon('TEST-CREDIT', { startsAt: early, isStoreCredit: true, ownerUserId: uuid() });
+      await addCoupon('TEST-COUPON-OFF', { startsAt: early, isActive: false });
+      await addCoupon('TEST-NOT-YET', { startsAt: new Date(endsAt.getTime() - 60 * minute) });
       await addCampaign('Window');
       await addCampaign('Switched off', { isActive: false });
       await addCampaign('Live coupon', { couponCode: 'TEST-LIVE' });
@@ -318,14 +331,24 @@ describe('campaigns', () => {
       await addCampaign('Store credit', { couponCode: 'TEST-CREDIT' });
       await addCampaign('Coupon switched off', { couponCode: 'TEST-COUPON-OFF' });
       await addCampaign('Coupon not started', { couponCode: 'TEST-NOT-YET' });
-      await addCampaign('Off-site link', { ctaHref: 'https://evil.example/' });
+      // A row from before the link check (A105.5): written past the constraint, as an old seed did.
+      const offSite = await addCampaign('Off-site link');
+      const [check] = await migrator.$queryRaw<{ def: string }[]>`
+        SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'campaigns_cta_href'`;
+      await migrator.$transaction([
+        migrator.$executeRaw`ALTER TABLE campaigns DROP CONSTRAINT campaigns_cta_href`,
+        migrator.$executeRaw`UPDATE campaigns SET cta_href = 'https://evil.example/' WHERE id = ${offSite}::uuid`,
+        migrator.$executeRawUnsafe(
+          `ALTER TABLE campaigns ADD CONSTRAINT campaigns_cta_href ${check?.def ?? ''}`,
+        ),
+      ]);
     });
 
     it('starts at its start time and ends at its end time', async () => {
-      expect(await carouselTitlesAt(new Date(startsAt.getTime() - 1))).toEqual([]);
+      expect(await carouselTitlesAt(new Date(startsAt.getTime() - 1))).not.toContain('Window');
       expect(await carouselTitlesAt(startsAt)).toContain('Window');
       expect(await carouselTitlesAt(new Date(endsAt.getTime() - 1))).toContain('Window');
-      expect(await carouselTitlesAt(endsAt)).toEqual([]);
+      expect(await carouselTitlesAt(endsAt)).not.toContain('Window');
     });
 
     it('hides switched-off campaigns and ones whose coupon cannot be used', async () => {
@@ -379,7 +402,7 @@ describe('campaigns', () => {
     expect((await getDishBySlug('yangnyeom-chicken'))?.offer).toEqual({
       campaignId: bbq.id,
       title: 'Korean BBQ weekend',
-      endsAt: bbq.endsAt.toISOString(),
+      endsAt: bbq.endsAt?.toISOString(),
     });
     // Gimbap is only in "Today's specials", which has no coupon and so no deadline.
     expect((await getDishBySlug('gimbap'))?.offer).toBeNull();
@@ -387,15 +410,16 @@ describe('campaigns', () => {
 
   it('features the best seller, then the first special by name, when no special has an offer', async () => {
     const where = { title: 'Korean BBQ weekend' };
-    await migrator.campaign.updateMany({ where, data: { isActive: false } });
+    await migrator.campaign.updateMany({ where, data: { pausedAt: new Date() } });
     try {
       const specials = await listSpecials();
       expect(specials.every((dish) => dish.offer === null)).toBe(true);
       const expected = specials.find((dish) => dish.isBestSeller)?.slug ?? 'gimbap';
       expect(specials[0]?.slug).toBe(expected);
-      expect(await listActiveCampaigns('HOME_CAROUSEL')).toEqual([]);
+      const titles = (await listActiveCampaigns('HOME_CAROUSEL')).map((campaign) => campaign.title);
+      expect(titles).not.toContain('Korean BBQ weekend');
     } finally {
-      await migrator.campaign.updateMany({ where, data: { isActive: true } });
+      await migrator.campaign.updateMany({ where, data: { pausedAt: null } });
     }
   });
 });
@@ -519,7 +543,7 @@ describe('store status', () => {
 });
 
 describe('catalog tables', () => {
-  it('have no row-level security, except coupons, whose personal codes only their owner sees', async () => {
+  it('have no row-level security, except coupons and campaigns (F12: drafts stay off visitors’ reads)', async () => {
     const tables = await migrator.$queryRaw<{ name: string; rls: boolean }[]>`
       SELECT relname AS name, relrowsecurity AS rls
       FROM pg_class
@@ -528,7 +552,7 @@ describe('catalog tables', () => {
       ORDER BY relname COLLATE "C"`;
     expect(tables).toEqual([
       { name: '_CampaignToMenuItem', rls: false },
-      { name: 'campaigns', rls: false },
+      { name: 'campaigns', rls: true },
       { name: 'coupons', rls: true },
       { name: 'menu_items', rls: false },
       { name: 'site_settings', rls: false },

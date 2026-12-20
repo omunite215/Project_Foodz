@@ -1,12 +1,30 @@
 import 'server-only';
+import { unstable_cache } from 'next/cache';
+import { cookies } from 'next/headers';
 import { cache } from 'react';
 import { getActor, getSession } from '@/server/auth/session';
-import { CampaignPlacement } from '@/server/db/enums';
 import { logger } from '@/server/logger';
 import { getMyFavoriteIds } from '@/server/modules/favorites/service';
+import { CATALOG_CACHE_TAG, catalogEpoch, MENU_CACHE_TAG } from '@/server/modules/menu/cache';
+import {
+  type CatalogSnapshot,
+  catalogNow,
+  readCatalogSnapshot,
+} from '@/server/modules/menu/catalog';
+import {
+  campaignFrom,
+  getDishBySlug,
+  getStoreStatus,
+  storefrontPromotions,
+} from '@/server/modules/menu/service';
+import type {
+  CampaignBanner,
+  StorefrontPromotions,
+  StoreStatus,
+} from '@/server/modules/menu/schema';
+import { promotionsTimings } from '@/server/modules/promotions/timings';
+import { CLOSED_BARS_COOKIE, parseClosedBars } from './closed-bars';
 import { displayPhone } from './phone';
-import { getDishBySlug, getStoreStatus, listActiveCampaigns } from '@/server/modules/menu/service';
-import type { CampaignBanner, StoreStatus } from '@/server/modules/menu/schema';
 
 /*
  * Reads shared by the layout and the pages of one request. Each runs once per request (React
@@ -41,14 +59,55 @@ export const loadStoreStatus = cache(async (): Promise<StoreStatus | null> => {
   }
 });
 
-/** The announcement bar's campaign (highest priority first), or null. */
-export const loadAnnouncement = cache(async (): Promise<CampaignBanner | null> => {
+/*
+ * The storefront catalog (F12 §8.2): one snapshot cached across requests, keyed by the Redis
+ * catalog epoch so any process can make the next load fresh, and capped at 60 seconds for what
+ * changes without a bump. `unstable_cache` because the app doesn't enable Cache Components; it
+ * only works inside Next, which is why the uncached read stays the core.
+ */
+const cachedSnapshot = unstable_cache(
+  // The epoch is only part of the key.
+  async (_epoch: string) => readCatalogSnapshot(),
+  ['catalog-snapshot'],
+  { tags: [MENU_CACHE_TAG, CATALOG_CACHE_TAG], revalidate: promotionsTimings().cacheMaxSeconds },
+);
+
+/** The snapshot for this request (React cache: read once per request). */
+export const loadCatalog = cache(async (): Promise<CatalogSnapshot> =>
+  cachedSnapshot(await catalogEpoch()),
+);
+
+async function closedBarIds(): Promise<string[]> {
   try {
-    return (await listActiveCampaigns('ANNOUNCEMENT_BAR'))[0] ?? null;
+    return parseClosedBars((await cookies()).get(CLOSED_BARS_COOKIE)?.value);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * What each storefront page shows in the bar, on Home and at the top of the menu, decided per
+ * request (never cached) at the database's clock, with that clock for the countdowns (S2.5). Null
+ * when the catalog can't be read.
+ */
+export const loadStorefrontPromotions = cache(async (): Promise<StorefrontPromotions | null> => {
+  try {
+    const snapshot = await loadCatalog();
+    const now = catalogNow(snapshot);
+    return {
+      serverNow: now.toISOString(),
+      timeZone: snapshot.settings.timezone,
+      ...storefrontPromotions(snapshot, now, await closedBarIds()),
+    };
   } catch (error) {
-    logger.error({ err: error }, 'announcement unavailable');
+    logger.error({ err: error }, 'promotions unavailable');
     return null;
   }
+});
+
+/** The announcement bar's campaign, or null (kept for pages that haven't moved to the above). */
+export const loadAnnouncement = cache(async (): Promise<CampaignBanner | null> => {
+  return (await loadStorefrontPromotions())?.bar ?? null;
 });
 
 /**
@@ -79,10 +138,8 @@ export function storePhone(status: StoreStatus | null): { display: string; tel: 
  */
 export const loadCampaign = cache(async (campaignId: string): Promise<CampaignBanner | null> => {
   try {
-    const placements = await Promise.all(
-      Object.values(CampaignPlacement).map((placement) => listActiveCampaigns(placement)),
-    );
-    return placements.flat().find((campaign) => campaign.id === campaignId) ?? null;
+    const snapshot = await loadCatalog();
+    return campaignFrom(snapshot, campaignId, catalogNow(snapshot));
   } catch (error) {
     logger.error({ err: error }, 'campaign unavailable');
     return null;

@@ -611,12 +611,39 @@ export async function seedCatalog(tx: Tx, options: { now: Date; updatedById?: st
     const id = seedId(`campaign:${key}`);
     const existing = await tx.campaign.findUnique({ where: { id }, select: { id: true } });
     if (existing) continue;
-    await tx.campaign.create({
+    // F12: published and live from its start, version 1 by the seed, like the migration's backfill.
+    const made = await tx.campaign.create({
       data: {
         id,
         ...campaign,
+        publishedAt: options.now,
+        firstLiveAt: campaign.startsAt <= options.now ? campaign.startsAt : null,
+        version: 1,
+        scheduleVersion: 1,
         coupon: couponCode ? { connect: { code: couponCode } } : undefined,
         menuItems: { connect: menuSlugs.map((slug) => ({ slug })) },
+      },
+      select: { couponId: true, menuItems: { select: { id: true } } },
+    });
+    await tx.campaignVersion.create({
+      data: {
+        campaignId: id,
+        version: 1,
+        kind: 'seeded',
+        placement: campaign.placement,
+        title: campaign.title,
+        subtitle: campaign.subtitle,
+        couponId: made.couponId,
+        dishIds: made.menuItems.map((dish) => dish.id).toSorted(),
+        ctaLabel: campaign.ctaLabel,
+        ctaHref: campaign.ctaHref,
+        startsAt: campaign.startsAt,
+        endsAt: campaign.endsAt,
+        priority: campaign.priority,
+        actorKind: 'seed',
+        actorName: 'the seed',
+        actorRole: 'seed',
+        at: options.now,
       },
     });
     campaignsCreated += 1;

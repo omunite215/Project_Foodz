@@ -20,6 +20,21 @@ export interface OfferCarouselProps {
   slideClassName?: string;
   className?: string;
   controlsClassName?: string;
+  /**
+   * F12 S4.6: keep the slide in view in this key of the history entry, so Back returns to it.
+   * Next's own state in the entry is kept.
+   */
+  rememberAs?: string;
+}
+
+function rememberedSlide(key: string | undefined, total: number): number {
+  if (!key || typeof window === 'undefined') return 0;
+  const state: unknown = window.history.state;
+  const value =
+    state && typeof state === 'object' && key in state
+      ? Object.getOwnPropertyDescriptor(state, key)?.value
+      : undefined;
+  return typeof value === 'number' && value > 0 && value < total ? value : 0;
 }
 
 const arrowClass =
@@ -37,6 +52,7 @@ export function OfferCarousel({
   slideClassName,
   className,
   controlsClassName,
+  rememberAs,
 }: OfferCarouselProps) {
   const [api, setApi] = useState<CarouselApi>();
   const [selected, setSelected] = useState(0);
@@ -45,13 +61,25 @@ export function OfferCarousel({
 
   useEffect(() => {
     if (!api) return undefined;
-    const update = () => setSelected(api.selectedScrollSnap());
+    const start = rememberedSlide(rememberAs, total);
+    if (start > 0) api.scrollTo(start, true);
+    const update = () => {
+      const index = api.selectedScrollSnap();
+      setSelected(index);
+      if (rememberAs) {
+        const state: unknown = window.history.state;
+        window.history.replaceState(
+          { ...(state && typeof state === 'object' ? state : {}), [rememberAs]: index },
+          '',
+        );
+      }
+    };
     update();
     api.on('select', update).on('reInit', update);
     return () => {
       api.off('select', update).off('reInit', update);
     };
-  }, [api]);
+  }, [api, rememberAs, total]);
 
   const go = (index: number) => {
     if (!api || index < 0 || index >= total) return;

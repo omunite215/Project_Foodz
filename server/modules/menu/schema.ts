@@ -123,6 +123,11 @@ export const campaignCouponSchema = z.object({
   /** Empty: valid on every cuisine. */
   cuisines: z.array(cuisineSchema),
   endsAt: instant.nullable(),
+  /**
+   * F12: only a customer's first order may use it. Always sent by the server; optional in the type
+   * only so older fixtures still compile.
+   */
+  firstOrderOnly: z.boolean().optional(),
 });
 export type CampaignCoupon = z.infer<typeof campaignCouponSchema>;
 
@@ -131,17 +136,35 @@ export const campaignBannerSchema = z.object({
   placement: placementSchema,
   title: z.string(),
   subtitle: z.string().nullable(),
-  /** A path on this site, or null. */
+  /** The picture's address (`picture.src`), kept until every reader moves to `picture`. */
   image: z.string().nullable(),
+  /**
+   * F12 (U12): checked and resolved on read; `alt` is '' for a decorative picture. Always sent by
+   * the server; optional in the type only so older fixtures still compile.
+   */
+  picture: z.object({ src: z.string(), alt: z.string() }).nullable().optional(),
   /** Null: no button. The href is always a path on this site. */
   cta: z.object({ label: z.string(), href: z.string() }).nullable(),
   startsAt: instant,
+  /** F12 (§4.2): the effective end, the earlier of the campaign's end and its code's. */
   endsAt: instant,
   coupon: campaignCouponSchema.nullable(),
   /** Featured dishes that can be ordered now; sold-out ones are left out. */
   dishes: z.array(dishCardSchema),
 });
 export type CampaignBanner = z.infer<typeof campaignBannerSchema>;
+
+/**
+ * F12 (§8.4): what each storefront page reads for its placements, with the server's clock so
+ * countdowns count from it (gap 1). Home shows at most 5; the bar and the top of the menu one.
+ */
+export interface StorefrontPromotions {
+  serverNow: string;
+  timeZone: string;
+  bar: CampaignBanner | null;
+  home: CampaignBanner[];
+  menuTop: CampaignBanner | null;
+}
 
 // ------------------------------------------------------------------ store
 

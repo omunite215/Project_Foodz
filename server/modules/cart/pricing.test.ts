@@ -63,6 +63,8 @@ const customer = (userId: string | null, extra: Partial<CustomerFacts> = {}): Cu
   userId,
   redeemed: 0,
   heldBy: [],
+  hasCountedOrder: false,
+  declinedAttempt: null,
   ...extra,
 });
 
@@ -82,6 +84,7 @@ const coupon = (code: string, extra: Partial<CouponFacts>): CouponFacts => ({
   isActive: true,
   startsAt: new Date(NOW.getTime() - DAY),
   endsAt: null,
+  firstOrderOnly: false,
   ...extra,
 });
 
@@ -407,7 +410,7 @@ const evaluate = (facts: CouponFacts | null, who = customer(DANA), lines = cartA
   evaluatePromo(withCode(facts, who), promoContext(lines));
 
 describe('promo rules, in the order they are checked (B6)', () => {
-  it('R1: an unknown code, a switched-off code, and someone else’s personal code look the same', () => {
+  it('R1: an unknown code and someone else’s personal code, switched off or not, look the same', () => {
     const credit = coupon('CREDIT-PRIYA-7Q2XK9', {
       type: 'FIXED',
       value: 800,
@@ -417,8 +420,8 @@ describe('promo rules, in the order they are checked (B6)', () => {
     });
     for (const outcome of [
       evaluate(null),
-      evaluate(coupon('PAUSED20', { isActive: false, value: 20 })),
       evaluate(credit, customer(DANA)),
+      evaluate({ ...credit, isActive: false }, customer(PRIYA)),
       evaluate(credit, customer(null)),
       // A store-credit code without an owner is never usable.
       evaluate(coupon('ORPHAN', { isStoreCredit: true })),
@@ -431,6 +434,12 @@ describe('promo rules, in the order they are checked (B6)', () => {
         amountCents: 0,
       });
     }
+    // F12 (S5.5): a public code switched off says so, without revealing its terms.
+    expect(evaluate(coupon('PAUSED20', { isActive: false, value: 20 }))).toMatchObject({
+      status: 'refused',
+      reason: { code: 'switchedOff', rule: 'R1' },
+      description: null,
+    });
     // Its owner gets it like a fixed amount (S4.16).
     expect(evaluate(credit, customer(PRIYA))).toMatchObject({
       status: 'applied',
@@ -462,6 +471,7 @@ describe('promo rules, in the order they are checked (B6)', () => {
       code: 'signInRequired',
       rule: 'R5',
       perCustomer: 1,
+      why: 'perCustomer',
     });
     expect(evaluate(WELCOME10, customer(PRIYA, { redeemed: 1 })).reason).toEqual({
       code: 'alreadyUsed',
@@ -687,5 +697,52 @@ describe('the arrival window (S3.1, B15)', () => {
 
   it('has no window without dishes', () => {
     expect(arrivalWindow([], 13)).toBeNull();
+  });
+});
+
+describe('first order only and the retry grace (F12 §13)', () => {
+  const FIRSTBITE = coupon('FIRSTBITE', {
+    type: 'FIXED',
+    value: 800,
+    minSubtotalCents: 0,
+    perUserLimit: 1,
+    firstOrderOnly: true,
+  });
+
+  it('asks a guest to sign in, and refuses a customer who has ordered before (R5, R10)', () => {
+    expect(evaluate(FIRSTBITE, customer(null))).toMatchObject({
+      reason: { code: 'signInRequired', rule: 'R5', why: 'firstOrder' },
+    });
+    expect(evaluate(FIRSTBITE, customer(DANA, { hasCountedOrder: true }))).toMatchObject({
+      reason: { code: 'notFirstOrder', rule: 'R10' },
+    });
+    expect(evaluate(FIRSTBITE, customer(DANA))).toMatchObject({
+      status: 'applied',
+      foodDiscountCents: 800,
+    });
+    expect(evaluate(WELCOME10, customer(null))).toMatchObject({
+      reason: { code: 'signInRequired', why: 'perCustomer' },
+    });
+  });
+
+  it('keeps an ended code for a declined attempt started before its end, only while it is on', () => {
+    const ended = coupon('THAI20', { endsAt: new Date(NOW.getTime() - 60_000) });
+    const attempt = {
+      at: new Date(NOW.getTime() - 5 * 60_000),
+      startedAt: new Date(NOW.getTime() - 8 * 60_000),
+    };
+    expect(evaluate(ended, customer(DANA, { declinedAttempt: attempt }))).toMatchObject({
+      status: 'applied',
+    });
+    expect(evaluate(ended)).toMatchObject({ reason: { code: 'ended' } });
+    const late = { ...attempt, startedAt: new Date(NOW.getTime()) };
+    expect(evaluate(ended, customer(DANA, { declinedAttempt: late }))).toMatchObject({
+      reason: { code: 'ended' },
+    });
+    expect(
+      evaluate({ ...ended, isActive: false }, customer(DANA, { declinedAttempt: attempt })),
+    ).toMatchObject({
+      reason: { code: 'switchedOff' },
+    });
   });
 });

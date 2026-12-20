@@ -323,7 +323,7 @@ export async function rateOrder(
     if (isRlsRefusal(error)) throw notOpen('closed', null);
     throw error;
   }
-  if (dishesMoved) expireMenuCache();
+  if (dishesMoved) await expireMenuCache();
   await settle(values.orderId, 'rated');
   return finish(draft);
 }
@@ -470,7 +470,7 @@ async function setCounted(
       },
     });
   }
-  if (values.kind === 'dish') expireMenuCache();
+  if (values.kind === 'dish') await expireMenuCache();
   const subject = values.kind === 'dish' ? record.subject : shortName(record.subject);
   return {
     id: record.id,

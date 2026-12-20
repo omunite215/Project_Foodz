@@ -131,6 +131,43 @@ export async function supportPageMetadata(title: string): Promise<Metadata> {
   return { title };
 }
 
+export type PromotionsAccess =
+  | { kind: 'allowed'; actor: UserActor; shell: Extract<StaffShell, { kind: 'staff' }> }
+  | { kind: 'handledByLayout' }
+  /** F12 1.1, 5.1: KITCHEN and SUPPORT at campaigns, KITCHEN and CONTENT_EDITOR at coupons. */
+  | { kind: 'noAccess' };
+
+/** May this request read campaigns (`campaigns`) or coupons (`coupons`)? (F12 B3) */
+export async function promotionsAccess(screen: 'campaigns' | 'coupons'): Promise<PromotionsAccess> {
+  const shell = await loadStaffShell();
+  if (shell.kind !== 'staff') return { kind: 'handledByLayout' };
+  if (!shell.screens.includes(screen)) return { kind: 'noAccess' };
+  const actor = await getActor();
+  if (actor.kind !== 'user') return { kind: 'handledByLayout' };
+  return { kind: 'allowed', actor, shell };
+}
+
+/**
+ * A campaigns or coupons page's tab title, or the gate's. `adminOnly`: a page only ADMIN (and
+ * the demo admin) opens, such as a new coupon, is the gate's for everyone else (N4).
+ */
+export async function promotionsPageMetadata(
+  screen: 'campaigns' | 'coupons',
+  title: string,
+  { adminOnly = false }: { adminOnly?: boolean } = {},
+): Promise<Metadata> {
+  const shell = await loadStaffShell();
+  if (shell.kind === 'notStaff') return STOREFRONT_NOT_FOUND;
+  if (shell.kind === 'twoFactorRequired') return { title: GATE_TAB_TITLES.twoFactor };
+  if (shell.kind === 'staff' && !shell.screens.includes(screen)) {
+    return { title: GATE_TAB_TITLES[`${screen}NoAccess`] };
+  }
+  if (adminOnly && shell.kind === 'staff' && shell.user.role !== 'admin') {
+    return { title: GATE_TAB_TITLES.couponCreateNoAccess };
+  }
+  return { title };
+}
+
 export type UsersAccess =
   | { kind: 'allowed'; actor: UserActor; shell: Extract<StaffShell, { kind: 'staff' }> }
   | { kind: 'handledByLayout' }

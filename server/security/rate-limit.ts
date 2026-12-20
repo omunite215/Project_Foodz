@@ -485,6 +485,37 @@ const POLICIES = {
     failClosed: true,
     message: 'Too many attempts. Try again in {wait}.',
   },
+  // F12: campaigns and coupons (§16). `{at}` is the clock time in the store's zone.
+  'campaign.read': { points: 120, duration: 60 },
+  'campaign.notes': { points: 240, duration: 60 },
+  'campaign.write': {
+    points: 120,
+    duration: 3600,
+    message: "You've saved a lot of campaign changes this hour. Try again at {at}.",
+  },
+  'coupon.read': { points: 120, duration: 60 },
+  'coupon.preview': { points: 240, duration: 60 },
+  'coupon.uses': {
+    points: 300,
+    duration: 3600,
+    message: "You've looked up a lot of uses this hour. Try again at {at}.",
+  },
+  'coupon.create': {
+    points: 20,
+    duration: 3600,
+    message: "You've created 20 coupons this hour. Try again at {at}, or ask another admin.",
+  },
+  'coupon.update': {
+    points: 60,
+    duration: 3600,
+    message: "You've changed a lot of coupons this hour. Try again at {at}.",
+  },
+  'coupon.switch': {
+    points: 60,
+    duration: 3600,
+    message: "You've switched a lot of coupons on or off this hour. Try again at {at}.",
+  },
+  'coupon.suggest': { points: 30, duration: 600 },
   search: { points: 60, duration: 60, message: "You're searching very fast. Try again in {wait}." },
   'action.default': { points: 60, duration: 60 },
 } as const satisfies Record<string, Policy>;
@@ -525,19 +556,56 @@ export function formatWait(seconds: number): string {
   return `${Math.ceil(minutes / 60)} hours`;
 }
 
-/** The 429 for a policy, with the real wait in the message and in `retryAfterSeconds`. */
-export function limitError(policy: RateLimitPolicy, msBeforeNext: number): AppError {
+/** "6:31 pm" in the store's zone (F12 §16's `{at}`). */
+export function clockAt(at: Date, timeZone: string): string {
+  return at
+    .toLocaleString('en-US', { timeZone, hour: 'numeric', minute: '2-digit', hour12: true })
+    .replace(' AM', ' am')
+    .replace(' PM', ' pm');
+}
+
+/**
+ * The 429 for a policy, with the real wait in the message and in `retryAfterSeconds`. A message
+ * with `{at}` names the clock time in `timeZone` and adds `details.retryAt`.
+ */
+export function limitError(
+  policy: RateLimitPolicy,
+  msBeforeNext: number,
+  options: { now?: Date; timeZone?: string } = {},
+): AppError {
   const { duration, blockDuration, message: template } = policyOf(policy);
   // A wait is never longer than the policy's own window (or block): Redis's clock running a
   // moment ahead of ours would otherwise read a 15-minute limit as 901 s, "16 minutes".
   const longest = Math.max(duration, blockDuration ?? 0);
   const retryAfterSeconds = Math.min(longest, Math.max(1, Math.ceil(msBeforeNext / 1000)));
+  if (template?.includes('{at}')) {
+    const retryAt = new Date((options.now ?? new Date()).getTime() + retryAfterSeconds * 1000);
+    const words = template.replace(
+      '{at}',
+      clockAt(retryAt, options.timeZone ?? 'America/New_York'),
+    );
+    return new AppError('RATE_LIMITED', words, 429, {
+      retryAfterSeconds,
+      details: { retryAt: retryAt.toISOString() },
+    });
+  }
   return template
     ? rateLimited(template.replace('{wait}', formatWait(retryAfterSeconds)), retryAfterSeconds)
     : rateLimited(
         `Too many requests. Try again in ${formatWait(retryAfterSeconds)}.`,
         retryAfterSeconds,
       );
+}
+
+/** The store's zone, read only when a refusal names a clock time. */
+async function storeZone(): Promise<string | undefined> {
+  try {
+    const { getStoreStatus } = await import('@/server/modules/menu/service');
+    return (await getStoreStatus()).timeZone;
+  } catch (error) {
+    logger.warn({ err: error }, 'store zone unavailable for a limit message');
+    return undefined;
+  }
 }
 
 function outage(policy: RateLimitPolicy, error: unknown): AppError | undefined {
@@ -566,7 +634,10 @@ export async function takeAttempt(policy: RateLimitPolicy, callerKey: string): P
     await waitUntilReady();
     result = await limiterFor(policy).consume(key);
   } catch (error) {
-    if (error instanceof RateLimiterRes) throw limitError(policy, error.msBeforeNext);
+    if (error instanceof RateLimiterRes) {
+      const zone = policyOf(policy).message?.includes('{at}') ? await storeZone() : undefined;
+      throw limitError(policy, error.msBeforeNext, { timeZone: zone });
+    }
     const refusal = outage(policy, error);
     if (refusal) throw refusal;
     return noAttempt;

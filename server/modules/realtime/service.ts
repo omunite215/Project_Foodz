@@ -98,6 +98,18 @@ export async function canSubscribe(subscriber: Subscriber, channelName: string):
         can(subscriber.role, { user: ['read-staff'] }) &&
         (subscriber.isDemo || subscriber.twoFactorEnabled)
       );
+    case 'campaigns':
+      // F12 (Z17): campaign staff with two-factor, or the demo admin; never SUPPORT or KITCHEN.
+      return (
+        can(subscriber.role, { campaign: ['read'] }) &&
+        (subscriber.isDemo || subscriber.twoFactorEnabled)
+      );
+    case 'coupons':
+      // F12 (Z17): coupon readers with two-factor, or the demo admin; never CONTENT_EDITOR.
+      return (
+        can(subscriber.role, { coupon: ['read'] }) &&
+        (subscriber.isDemo || subscriber.twoFactorEnabled)
+      );
     default:
       return false;
   }

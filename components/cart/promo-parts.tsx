@@ -7,10 +7,11 @@ import {
   Clock,
   Info,
   TicketPercent,
+  TimerOff,
   WifiOff,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useId, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import type { Quote, QuoteOffer, QuotePromo } from '@/server/modules/cart/schema';
 import { OfferCountdown } from '@/components/dish/offer-countdown';
 import { useSlowPending } from '@/components/forms/submit-button';
@@ -27,6 +28,8 @@ import {
 } from '@/lib/cart-text';
 import { CUISINE_LABELS, formatPrice } from '@/lib/format';
 import { useMotion } from '@/lib/motion';
+import { hasEnded, offerRowEndedWords } from '@/lib/offer-time';
+import { useServerClock, useStoreZone } from '@/lib/server-clock';
 import type { PromoMessage } from '@/lib/promo-field';
 import { cn } from '@/lib/utils';
 
@@ -339,16 +342,149 @@ function offerReason(offer: QuoteOffer): string | null {
   return null;
 }
 
-/** Running campaigns with a public code (S4.10, B18), each one tap away. */
+/** "Ended at 9:00 pm" in the compact chip look, where the row's countdown was (design 8.5). */
+function OfferEndedChip({ endsAt }: { endsAt: string }) {
+  const now = useServerClock(endsAt);
+  const zone = useStoreZone();
+  return (
+    <p className="mt-2 inline-flex h-7 items-center gap-1.5 rounded-md border border-neutral-4 bg-white px-2 text-body-5 font-semibold text-neutral-1">
+      <TimerOff className="size-4 text-neutral-3" aria-hidden />
+      {offerRowEndedWords(endsAt, zone, now)}
+    </p>
+  );
+}
+
+/** A refusal for an offer's own "Apply" (S5.6): under its description, focused if Apply was. */
+function OfferRefusal({ text }: { text: string }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  // Keyed by its words: a new refusal mounts again and takes focus again.
+  useEffect(() => {
+    ref.current?.focus();
+  }, []);
+  return (
+    <p
+      ref={ref}
+      tabIndex={-1}
+      className="mt-1 flex items-start gap-1.5 text-body-5 text-destructive outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid"
+    >
+      <CircleExclamationPoint className="mt-0.5 size-4 shrink-0" aria-hidden />
+      {text}
+    </p>
+  );
+}
+
+function OfferRow({
+  offer,
+  applied,
+  signedIn,
+  refusal,
+  onApply,
+  onSignIn,
+}: {
+  offer: QuoteOffer;
+  applied: boolean;
+  signedIn: boolean;
+  refusal: string | null;
+  onApply: (code: string) => void;
+  onSignIn?: (code: string) => void;
+}) {
+  const now = useServerClock(offer.endsAt);
+  const ended = hasEnded(offer.endsAt, now);
+  const reason = offerReason(offer);
+  // F12 S5.2: a first order needs her signed in; the row says so and asks for it.
+  const signInFirst = offer.firstOrderOnly === true && !signedIn;
+  return (
+    <li className="flex items-start gap-3 rounded-lg border border-neutral-6 bg-white p-3">
+      <span
+        aria-hidden
+        className="flex size-10 shrink-0 items-center justify-center rounded-full bg-brand-soft"
+      >
+        <TicketPercent className="size-5 text-brand-strong" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-body-4 font-semibold tracking-wider text-neutral-1 select-all [overflow-wrap:anywhere]">
+          {offer.code}
+        </p>
+        {offer.description ? (
+          <p className="text-body-5 text-neutral-3">{offer.description}</p>
+        ) : null}
+        {refusal ? <OfferRefusal key={refusal} text={refusal} /> : null}
+        {ended ? (
+          <OfferEndedChip endsAt={offer.endsAt} />
+        ) : (
+          <OfferCountdown endsAt={offer.endsAt} size="compact" className="mt-2" />
+        )}
+        {ended || refusal ? null : signInFirst ? (
+          <p className="mt-1 text-body-5 text-neutral-3">
+            For your first order. Sign in to use it.
+          </p>
+        ) : reason ? (
+          <p className="mt-1 text-body-5 text-neutral-3">{reason}</p>
+        ) : null}
+      </div>
+      {ended || refusal ? null : applied ? (
+        <span className="inline-flex h-11 items-center gap-1 text-body-5 font-medium text-neutral-1">
+          <Check className="size-4 text-brand-strong" aria-hidden />
+          Applied
+        </span>
+      ) : signInFirst && onSignIn ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="touch"
+          onClick={() => onSignIn(offer.code)}
+          className="bg-white"
+        >
+          Sign in<span className="sr-only"> to use {offer.code}</span>
+        </Button>
+      ) : (
+        <Button
+          type="button"
+          variant="outline"
+          size="touch"
+          onClick={() => onApply(offer.code)}
+          className="bg-white"
+        >
+          Apply<span className="sr-only"> {offer.code}</span>
+        </Button>
+      )}
+    </li>
+  );
+}
+
+/**
+ * Running campaigns with a public code (S4.10, B18), each one tap away. F12: a first-order offer
+ * asks a signed-out visitor to sign in (S5.2); an offer at its known end reads "Ended at 9:00 pm"
+ * with no Apply, and the cart asks for a new quote then (S3.7); an "Apply" that no longer works
+ * says why in its own row (S5.6).
+ */
 export function CartOffers({
   offers,
   appliedCode,
+  signedIn = true,
+  refusal = null,
   onApply,
+  onSignIn,
+  onEnded,
 }: {
   offers: readonly QuoteOffer[];
   appliedCode: string | null;
+  signedIn?: boolean;
+  /** The answer to an offer's own Apply, shown in its row. */
+  refusal?: { code: string; text: string } | null;
   onApply: (code: string) => void;
+  onSignIn?: (code: string) => void;
+  /** An offer reached its known end: the cart asks for a quote. */
+  onEnded?: () => void;
 }) {
+  const ends = offers.map((offer) => offer.endsAt);
+  const now = useServerClock(ends.toSorted()[0] ?? null);
+  const endedCount = offers.filter((offer) => hasEnded(offer.endsAt, now)).length;
+  const lastCount = useRef(endedCount);
+  useEffect(() => {
+    if (endedCount > lastCount.current) onEnded?.();
+    lastCount.current = endedCount;
+  }, [endedCount, onEnded]);
   if (offers.length === 0) return null;
   return (
     <section aria-labelledby="cart-offers-title" className="mt-8">
@@ -356,48 +492,17 @@ export function CartOffers({
         Offers
       </h3>
       <ul className="mt-3 space-y-3">
-        {offers.map((offer) => {
-          const reason = offerReason(offer);
-          return (
-            <li
-              key={offer.code}
-              className="flex items-start gap-3 rounded-lg border border-neutral-6 bg-white p-3"
-            >
-              <span
-                aria-hidden
-                className="flex size-10 shrink-0 items-center justify-center rounded-full bg-brand-soft"
-              >
-                <TicketPercent className="size-5 text-brand-strong" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="text-body-4 font-semibold tracking-wider text-neutral-1 select-all [overflow-wrap:anywhere]">
-                  {offer.code}
-                </p>
-                {offer.description ? (
-                  <p className="text-body-5 text-neutral-3">{offer.description}</p>
-                ) : null}
-                <OfferCountdown endsAt={offer.endsAt} size="compact" className="mt-2" />
-                {reason ? <p className="mt-1 text-body-5 text-neutral-3">{reason}</p> : null}
-              </div>
-              {appliedCode === offer.code ? (
-                <span className="inline-flex h-11 items-center gap-1 text-body-5 font-medium text-neutral-1">
-                  <Check className="size-4 text-brand-strong" aria-hidden />
-                  Applied
-                </span>
-              ) : (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="touch"
-                  onClick={() => onApply(offer.code)}
-                  className="bg-white"
-                >
-                  Apply<span className="sr-only"> {offer.code}</span>
-                </Button>
-              )}
-            </li>
-          );
-        })}
+        {offers.map((offer) => (
+          <OfferRow
+            key={offer.code}
+            offer={offer}
+            applied={appliedCode === offer.code}
+            signedIn={signedIn}
+            refusal={refusal?.code === offer.code ? refusal.text : null}
+            onApply={onApply}
+            {...(onSignIn ? { onSignIn } : {})}
+          />
+        ))}
       </ul>
     </section>
   );

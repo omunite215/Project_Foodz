@@ -1,5 +1,5 @@
 import 'server-only';
-import { ZodError } from 'zod';
+import { type z, ZodError } from 'zod';
 import { isStaff, type Permission } from '@/server/auth/roles';
 import { getActor, getSession, requirePermission, type UserActor } from '@/server/auth/session';
 import { AppError, forbidden, unauthenticated } from '@/server/errors';
@@ -189,6 +189,105 @@ export function staffRoute(options: {
       await enforceRateLimit(options.rateLimit, `user:${actor.userId}`);
       const body = await readBody(request);
       return await options.handler({ actor, body, params: await readParams(context) });
+    } catch (error) {
+      if (error instanceof AppError) return errorResponse(error);
+      if (error instanceof ZodError) {
+        const fieldErrors: Record<string, string[]> = {};
+        for (const issue of error.issues) {
+          const key = issue.path.join('.') || 'body';
+          (fieldErrors[key] ??= []).push(issue.message);
+        }
+        return errorResponse(
+          new AppError('INVALID_INPUT', 'Check the request.', 422, { fieldErrors }),
+        );
+      }
+      logger.error({ err: error, route: options.name }, 'route failed');
+      return Response.json(
+        { code: 'INTERNAL', message: 'Something went wrong. Please try again.' },
+        { status: 500, headers: NO_STORE },
+      );
+    } finally {
+      logger.info({ route: options.name, ms: Math.round(performance.now() - started) }, 'route');
+    }
+  };
+}
+
+/** A GET's input, as JSON in `?input=`: 4 KB at most once decoded. */
+export const MAX_QUERY_INPUT = 4 * 1024;
+
+/**
+ * A request made from another site: the browser says so (`Sec-Fetch-Site`), or names a foreign
+ * origin. A page the user opened from the address bar (`none`) is their own.
+ */
+function fromAnotherSite(request: Request) {
+  const site = request.headers.get('sec-fetch-site');
+  if (site && site !== 'same-origin' && site !== 'none') return true;
+  return request.headers.get('origin') !== null && !isSameOrigin(request);
+}
+
+/** `?input=` as JSON; nothing else may sit in the query. */
+function readQueryInput(request: Request): unknown {
+  const search = new URL(request.url).searchParams;
+  for (const key of search.keys()) {
+    if (key !== 'input') throw new AppError('INVALID_INPUT', 'Check the request.', 400);
+  }
+  const raw = search.get('input');
+  if (raw === null || raw === '') return {};
+  if (raw.length > MAX_QUERY_INPUT) throw tooLarge();
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    throw new AppError('INVALID_INPUT', 'That request could not be read.', 400);
+  }
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * The wrapper for the staff screens' reads (F12 staff acceptance M1): a route handler, so a read
+ * never waits in the page's Server Action queue and never holds a write up behind it. The checks
+ * are the read action's own: the permission with two-factor (the demo admin may read), staff
+ * only, a courier waiting on a ban refused, the same rate limit under the same key. GET takes its
+ * input as JSON in `?input=`; POST, for reads whose input is large or names a customer, takes it
+ * as the capped body and must come from the site. Path segments join the input, and the module's
+ * own schema checks the whole. Requests from other sites are refused; every answer is `no-store`.
+ */
+export function staffReadRoute<Schema extends z.ZodType, T>(options: {
+  name: string;
+  rateLimit: RateLimitPolicy;
+  permission: Permission;
+  method?: 'GET' | 'POST';
+  input?: Schema;
+  handler: (context: { actor: UserActor; input: z.output<Schema> }) => Promise<T>;
+}) {
+  const method = options.method ?? 'GET';
+  return async function handle(request: Request, context?: HandlerContext): Promise<Response> {
+    const started = performance.now();
+    try {
+      if (request.method !== method) {
+        return Response.json(
+          { code: 'INVALID_INPUT', message: `Use ${method}.` },
+          { status: 405, headers: { ...NO_STORE, allow: method } },
+        );
+      }
+      if (method === 'POST' ? !isSameOrigin(request) : fromAnotherSite(request)) throw forbidden();
+      const actor = await requirePermission(options.permission, { write: false });
+      if (actor.kind !== 'user' || actor.pendingBan) throw unauthenticated();
+      if (!isStaff(actor.role)) throw forbidden();
+      await enforceRateLimit(options.rateLimit, `user:${actor.userId}`);
+      const raw = method === 'POST' ? await readBody(request) : readQueryInput(request);
+      const params = await readParams(context);
+      if (!isRecord(raw)) throw new AppError('INVALID_INPUT', 'Check the request.', 422);
+      const merged = { ...raw, ...params };
+      const input = options.input ? options.input.parse(merged) : undefined;
+      if (!options.input && Object.keys(merged).length > 0) {
+        throw new AppError('INVALID_INPUT', 'Check the request.', 422);
+      }
+      // The schema's output when there is one; none takes nothing.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+      const result = await options.handler({ actor, input: input as z.output<Schema> });
+      return Response.json(result, { headers: NO_STORE });
     } catch (error) {
       if (error instanceof AppError) return errorResponse(error);
       if (error instanceof ZodError) {

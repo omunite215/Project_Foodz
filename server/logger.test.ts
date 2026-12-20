@@ -89,6 +89,20 @@ describe('logger redaction', () => {
     expect(JSON.stringify(line)).toContain('c1');
   });
 
+  it("hides F12's campaign and coupon words, keeping ids (Z15.1)", () => {
+    const line = capture({
+      parsedInput: {
+        campaignId: 'c1',
+        content: { title: SECRET, subtitle: SECRET },
+        picture: { imageAlt: SECRET, ctaLabel: SECRET },
+      },
+      input: { description: SECRET },
+      campaign: { title: SECRET, subtitle: SECRET },
+    });
+    expect(JSON.stringify(line)).not.toContain(SECRET);
+    expect(JSON.stringify(line)).toContain('c1');
+  });
+
   it('hides one level down for any parent', () => {
     const line = capture({
       user: { email: SECRET, newEmail: SECRET },

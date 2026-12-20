@@ -21,7 +21,17 @@ export type GateKind =
   /** F11 1.1: KITCHEN and CONTENT_EDITOR at a users address. */
   | 'usersNoAccess'
   /** F11 2.11: an unknown or deleted account. */
-  | 'accountNotFound';
+  | 'accountNotFound'
+  /** F12 1.1: KITCHEN and SUPPORT at a campaigns address. */
+  | 'campaignsNoAccess'
+  /** F12 5.1: KITCHEN and CONTENT_EDITOR at a coupons address. */
+  | 'couponsNoAccess'
+  /** F12 6.1: SUPPORT at a new coupon, which only ADMIN creates (staff acceptance N4). */
+  | 'couponCreateNoAccess'
+  /** F12 2.14: an unknown or deleted campaign. */
+  | 'campaignNotFound'
+  /** F12 6.1: an unknown or deleted coupon (and every store-credit id). */
+  | 'couponNotFound';
 
 export const GATE_TITLES: Record<GateKind, string> = {
   twoFactor: 'Two-factor sign-in needed',
@@ -35,6 +45,11 @@ export const GATE_TITLES: Record<GateKind, string> = {
   caseNotFound: 'Case not found',
   usersNoAccess: "You don't have access to this page",
   accountNotFound: 'Account not found',
+  campaignsNoAccess: "You don't have access to this page",
+  couponsNoAccess: "You don't have access to this page",
+  couponCreateNoAccess: "You don't have access to this page",
+  campaignNotFound: 'Campaign not found',
+  couponNotFound: 'Coupon not found',
 };
 
 /** Before " | Foodz Admin". */
@@ -50,4 +65,9 @@ export const GATE_TAB_TITLES: Record<GateKind, string> = {
   caseNotFound: 'Case not found',
   usersNoAccess: 'No access',
   accountNotFound: 'Account not found',
+  campaignsNoAccess: 'No access',
+  couponsNoAccess: 'No access',
+  couponCreateNoAccess: 'No access',
+  campaignNotFound: 'Campaign not found',
+  couponNotFound: 'Coupon not found',
 };

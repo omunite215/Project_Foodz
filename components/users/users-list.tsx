@@ -1,20 +1,14 @@
 'use client';
 
-import { useDebouncer } from '@tanstack/react-pacer';
 import { useQueryClient } from '@tanstack/react-query';
 import { createColumnHelper, tableFeatures, useTable } from '@tanstack/react-table';
 import {
-  Check,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Fingerprint,
   type LucideIcon,
   Package,
   Phone,
-  Search,
   SlidersHorizontal,
-  X,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -39,23 +33,21 @@ import {
 import { AdminPage } from '@/components/admin/admin-page';
 import { showBoardNotice } from '@/components/admin/board-notices';
 import {
-  BusyBar,
-  CountChip,
-  SortHeaderButton,
-  useSkeletonFlag,
-} from '@/components/admin/list-parts';
+  ActiveChips,
+  AddressLink,
+  ListPager,
+  ListSearch,
+  ListTabs,
+  pushAddress,
+  useStableRows,
+  useWash,
+} from '@/components/admin/list-kit';
+import { BusyBar, SortHeaderButton, useSkeletonFlag } from '@/components/admin/list-parts';
 import { useStaffShell } from '@/components/admin/staff-shell-context';
 import { FormAlert } from '@/components/forms/form-alert';
-import { BLOCKED_BUTTON_CLASS } from '@/components/forms/submit-button';
 import { OnlineLine } from '@/components/partner-review/parts';
 import { EmptyState } from '@/components/states/empty-state';
 import { Button } from '@/components/ui/button';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import {
   activeChips,
@@ -87,7 +79,6 @@ import {
   withTab,
 } from '@/lib/admin/users-url';
 import { announce } from '@/lib/announce';
-import { useMotion } from '@/lib/motion';
 import { channels } from '@/lib/realtime/channels';
 import { useChannelEvent } from '@/lib/realtime/client';
 import { markSessionEnded, useSessionEnded } from '@/lib/session-ended';
@@ -106,42 +97,18 @@ import { UserRowMenu } from './row-menu';
 
 // ------------------------------------------------------------------ navigation in the address
 
-type Navigate = (query: UsersQuery, mode?: 'push' | 'replace') => void;
-
-const navigateTo: Navigate = (query, mode = 'push') => {
-  const href = usersHref(query);
-  if (mode === 'push') window.history.pushState(null, '', href);
-  else window.history.replaceState(null, '', href);
-};
+const navigateTo = (query: UsersQuery, mode: 'push' | 'replace' = 'push') =>
+  pushAddress(usersHref(query), mode);
 
 function ListLink({
   query,
   children,
   ...props
-}: Omit<ComponentProps<typeof Link>, 'href'> & { query: UsersQuery }) {
+}: Omit<ComponentProps<typeof AddressLink>, 'href'> & { query: UsersQuery }) {
   return (
-    <Link
-      {...props}
-      href={usersHref(query)}
-      prefetch={false}
-      onClick={(event) => {
-        props.onClick?.(event);
-        if (
-          event.defaultPrevented ||
-          event.button !== 0 ||
-          event.metaKey ||
-          event.ctrlKey ||
-          event.shiftKey ||
-          event.altKey
-        ) {
-          return;
-        }
-        event.preventDefault();
-        navigateTo(query);
-      }}
-    >
+    <AddressLink {...props} href={usersHref(query)}>
       {children}
-    </Link>
+    </AddressLink>
   );
 }
 
@@ -159,9 +126,6 @@ const filterKeyOf = (query: UsersQuery) => JSON.stringify({ ...query, page: unde
 
 // ------------------------------------------------------------------ tabs
 
-const TAB_LINK =
-  'relative inline-flex h-12 shrink-0 items-center gap-2 px-3 text-body-5 font-medium text-neutral-3 hover:text-neutral-1 focus-visible:-outline-offset-2';
-
 function tabsOf(counts: UsersPage['counts']): UserTab[] {
   return USER_TABS.filter((tab) => tab !== 'staff' || counts.staff !== null);
 }
@@ -169,73 +133,23 @@ function tabsOf(counts: UsersPage['counts']): UserTab[] {
 const countOf = (counts: UsersPage['counts'], tab: UserTab) => counts[tab] ?? 0;
 
 function Tabs({ query, counts }: { query: UsersQuery; counts: UsersPage['counts'] }) {
-  const tabs = tabsOf(counts);
   return (
-    <>
-      <nav
-        aria-label="Accounts"
-        className="hidden gap-1 overflow-x-auto border-b border-neutral-6 md:flex"
-      >
-        {tabs.map((tab) => {
-          const current = tab === query.tab;
-          return (
-            <ListLink
-              key={tab}
-              query={withTab(query, tab)}
-              aria-current={current ? 'page' : undefined}
-              aria-label={tabName(tab, countOf(counts, tab))}
-              className={cn(
-                TAB_LINK,
-                current &&
-                  'text-neutral-1 after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-brand-strong',
-              )}
-            >
-              {TAB_LABELS[tab]}
-              <CountChip count={countOf(counts, tab)} />
-            </ListLink>
-          );
-        })}
-      </nav>
-      <div className="md:hidden">
-        <DropdownMenu modal={false}>
-          <DropdownMenuTrigger asChild>
-            <Button
-              type="button"
-              variant="outline"
-              size="touch"
-              aria-label={`Accounts: ${tabName(query.tab, countOf(counts, query.tab))}`}
-              className="w-full justify-between border-input bg-white text-neutral-1"
-            >
-              {tabMenuText(query.tab, countOf(counts, query.tab))}
-              <ChevronDown className="size-4" aria-hidden />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-(--radix-dropdown-menu-trigger-width)">
-            {tabs.map((tab) => {
-              const current = tab === query.tab;
-              return (
-                <DropdownMenuItem key={tab} asChild className="h-12">
-                  <ListLink query={withTab(query, tab)} aria-current={current ? 'page' : undefined}>
-                    {current ? (
-                      <Check className="size-4 text-brand-strong" aria-hidden />
-                    ) : (
-                      <span aria-hidden className="size-4" />
-                    )}
-                    {tabMenuText(tab, countOf(counts, tab))}
-                  </ListLink>
-                </DropdownMenuItem>
-              );
-            })}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-    </>
+    <ListTabs
+      label="Accounts"
+      current={query.tab}
+      tabs={tabsOf(counts).map((tab) => ({
+        key: tab,
+        label: TAB_LABELS[tab],
+        count: countOf(counts, tab),
+        href: usersHref(withTab(query, tab)),
+        name: tabName(tab, countOf(counts, tab)),
+        menuText: tabMenuText(tab, countOf(counts, tab)),
+      }))}
+    />
   );
 }
 
 // ------------------------------------------------------------------ toolbar
-
-const MIN_SEARCH = 2;
 
 function Toolbar({
   query,
@@ -247,88 +161,16 @@ function Toolbar({
   filtersRef: React.Ref<HTMLButtonElement>;
 }) {
   const id = useId();
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [text, setText] = useState(query.q);
-  const debouncer = useDebouncer(
-    (value: string) => {
-      const q = value.trim();
-      navigateTo(withFilters(query, { q: q.length >= MIN_SEARCH ? q : '' }), 'replace');
-    },
-    { wait: 300 },
-  );
-  const [lastQ, setLastQ] = useState(query.q);
-  if (query.q !== lastQ) {
-    setLastQ(query.q);
-    if (text.trim() !== query.q) setText(query.q);
-  }
-  const tooShort = text.trim().length > 0 && text.trim().length < MIN_SEARCH;
   const count = activeFilterCount(query);
 
   return (
     <div className="flex flex-wrap items-end gap-3">
-      <search className="w-full md:w-96">
-        <form
-          className="w-full"
-          onSubmit={(event) => {
-            event.preventDefault();
-            debouncer.cancel();
-            const q = text.trim();
-            navigateTo(withFilters(query, { q: q.length >= MIN_SEARCH ? q : '' }), 'replace');
-          }}
-        >
-          <label htmlFor={`${id}-q`} className="block text-body-5 font-medium text-neutral-2">
-            Search name, email, phone or order
-          </label>
-          <div className="relative mt-1.5">
-            <Search
-              className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-neutral-3"
-              aria-hidden
-            />
-            <input
-              ref={inputRef}
-              id={`${id}-q`}
-              type="search"
-              autoComplete="off"
-              spellCheck={false}
-              enterKeyHint="search"
-              value={text}
-              aria-describedby={[`${id}-desc`, tooShort ? `${id}-hint` : '']
-                .filter(Boolean)
-                .join(' ')}
-              onChange={(event) => {
-                setText(event.target.value);
-                debouncer.maybeExecute(event.target.value);
-              }}
-              className="h-11 w-full rounded-xl border border-input bg-white pr-11 pl-10 text-body-4 text-neutral-2 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid [&::-webkit-search-cancel-button]:hidden"
-            />
-            {text ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-touch"
-                aria-label="Clear search"
-                className="absolute top-0 right-0 text-neutral-3"
-                onClick={() => {
-                  debouncer.cancel();
-                  setText('');
-                  navigateTo(withFilters(query, { q: '' }), 'replace');
-                  inputRef.current?.focus();
-                }}
-              >
-                <X className="size-4" aria-hidden />
-              </Button>
-            ) : null}
-          </div>
-          <p id={`${id}-desc`} className="sr-only">
-            You can also paste an account id.
-          </p>
-          {tooShort ? (
-            <p id={`${id}-hint`} className="mt-1 text-caption text-neutral-3">
-              Type at least 2 characters.
-            </p>
-          ) : null}
-        </form>
-      </search>
+      <ListSearch
+        label="Search name, email, phone or order"
+        description="You can also paste an account id."
+        value={query.q}
+        onSearch={(q) => navigateTo(withFilters(query, { q }), 'replace')}
+      />
       <Button
         ref={filtersRef}
         type="button"
@@ -373,32 +215,15 @@ function Toolbar({
 
 function ActiveFilters({ query }: { query: UsersQuery }) {
   const chips = activeChips(query);
-  if (chips.length === 0) return null;
   return (
-    <ul className="flex flex-wrap items-center gap-2">
-      {chips.map((chip) => (
-        <li key={chip.key}>
-          <button
-            type="button"
-            onClick={() => navigateTo({ ...query, ...chip.without, page: 1 })}
-            className="inline-flex h-11 items-center gap-1.5 rounded-lg border border-neutral-5 bg-white px-3 text-body-5 font-medium text-neutral-1 hover:bg-neutral-7 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid"
-          >
-            <span aria-hidden>{chip.label}</span>
-            <span className="sr-only">Remove filter: {chip.label}</span>
-            <X className="size-4 text-neutral-3" aria-hidden />
-          </button>
-        </li>
-      ))}
-      <li>
-        <button
-          type="button"
-          onClick={() => navigateTo(withFilters(query, NO_FILTERS))}
-          className="inline-flex h-11 items-center px-2 text-body-5 font-medium text-neutral-1 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid"
-        >
-          Clear all
-        </button>
-      </li>
-    </ul>
+    <ActiveChips
+      chips={chips}
+      onRemove={(key) => {
+        const chip = chips.find((item) => item.key === key);
+        if (chip) navigateTo({ ...query, ...chip.without, page: 1 });
+      }}
+      onClear={() => navigateTo(withFilters(query, NO_FILTERS))}
+    />
   );
 }
 
@@ -656,26 +481,6 @@ function FlagsCell({ row, compact }: { row: UserRow; compact: boolean }) {
     return <span className="text-body-5 text-neutral-3">Hidden for demo staff</span>;
   }
   return <FlagTags flags={row.flags} layout={compact ? 'compact' : 'stacked'} />;
-}
-
-/** A changed row's 600 ms wash (none under reduced motion); nothing is announced. */
-function useWash(ref: React.RefObject<HTMLElement | null>, stamp: number) {
-  useMotion(
-    (motion) => {
-      if (!ref.current || stamp === 0 || motion.reduced) return;
-      motion.fromTo(
-        ref.current,
-        { backgroundColor: 'var(--color-neutral-7)' },
-        {
-          backgroundColor: 'rgba(255,255,255,0)',
-          duration: 0.6,
-          ease: 'power1.out',
-          clearProps: 'backgroundColor',
-        },
-      );
-    },
-    { scope: ref, dependencies: [stamp] },
-  );
 }
 
 const helper = createColumnHelper<typeof features, UserRow>();
@@ -987,54 +792,14 @@ function ResultCards({
 }
 
 function Pager({ page, query }: { page: UsersPage; query: UsersQuery }) {
-  if (page.total === 0) return null;
-  const from = (page.page - 1) * page.pageSize + 1;
-  const to = Math.min(page.total, page.page * page.pageSize);
-  const link = (target: number, label: 'Previous' | 'Next', end: boolean) => {
-    const icon =
-      label === 'Previous' ? (
-        <ChevronLeft className="size-4" aria-hidden />
-      ) : (
-        <ChevronRight className="size-4" aria-hidden />
-      );
-    return end ? (
-      <Button
-        type="button"
-        variant="outline"
-        size="touch"
-        aria-disabled
-        className={BLOCKED_BUTTON_CLASS}
-      >
-        {label === 'Previous' ? icon : null}
-        {label}
-        {label === 'Next' ? icon : null}
-      </Button>
-    ) : (
-      <Button asChild variant="outline" size="touch" className="bg-white">
-        <ListLink query={withPage(query, target)}>
-          {label === 'Previous' ? icon : null}
-          {label}
-          {label === 'Next' ? icon : null}
-        </ListLink>
-      </Button>
-    );
-  };
   return (
-    <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-      <p className="text-body-5 text-neutral-3 tabular-nums">
-        Showing {from.toLocaleString('en-US')}–{to.toLocaleString('en-US')} of{' '}
-        {page.total.toLocaleString('en-US')}
-      </p>
-      {page.pageCount > 1 ? (
-        <div className="flex items-center gap-2">
-          {link(page.page - 1, 'Previous', page.page <= 1)}
-          <span className="text-body-5 text-neutral-2 tabular-nums">
-            Page {page.page} of {page.pageCount}
-          </span>
-          {link(page.page + 1, 'Next', page.page >= page.pageCount)}
-        </div>
-      ) : null}
-    </div>
+    <ListPager
+      page={page.page}
+      pageCount={page.pageCount}
+      pageSize={page.pageSize}
+      total={page.total}
+      hrefFor={(target) => usersHref(withPage(query, target))}
+    />
   );
 }
 
@@ -1044,30 +809,6 @@ interface OpenDialog {
   kind: AccountDialogKind;
   row: UserRow;
   opener: HTMLElement | null;
-}
-
-/** Same-query refreshes keep the rows where they were (A86.8); a new query replaces them. */
-function useStableRows(page: UsersPage, placeholder: boolean) {
-  const key = JSON.stringify(page.query);
-  const [held, setHeld] = useState<{ key: string; source: UsersPage; page: UsersPage }>({
-    key,
-    source: page,
-    page,
-  });
-  if (!placeholder && held.source !== page) {
-    if (held.key !== key) {
-      setHeld({ key, source: page, page });
-    } else {
-      // Rows that stop matching stay where they are; fresh rows replace theirs in place.
-      const fresh = new Map(page.rows.map((row) => [row.id, row]));
-      setHeld({
-        key,
-        source: page,
-        page: { ...page, rows: held.page.rows.map((row) => fresh.get(row.id) ?? row) },
-      });
-    }
-  }
-  return held.key === key || placeholder ? held.page : page;
 }
 
 export function UsersList({
@@ -1087,6 +828,7 @@ export function UsersList({
   const list = useUsersList(query, initial, !ended);
   const raw = list.data ?? initial;
   const pending = list.isPlaceholderData && list.isFetching;
+  // Same-query refreshes keep the rows where they were (A86.8); a new query replaces them.
   const page = useStableRows(raw, list.isPlaceholderData);
   const pageChanging = pending && raw.page !== query.page;
   const skeleton = useSkeletonFlag(pageChanging);

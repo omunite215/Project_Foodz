@@ -253,6 +253,52 @@ export default defineConfig({
           },
         ]
       : []),
+    // F12: campaigns and coupons. `promotions-setup` puts the promotions fixtures back once
+    // (`npm run seed:promotions`); the read-only specs run at the design's three widths, then the
+    // flows that change campaigns and codes (and put them back) at 1440, then at 375.
+    ...(process.env.E2E_ADMIN === '1'
+      ? [
+          {
+            name: 'promotions-setup',
+            testMatch: /e2e\/promotions\/setup\.ts/,
+            timeout: 180_000,
+          },
+          ...[
+            { width: 375, height: 812, name: 'promotions-375', phone: true },
+            { width: 1024, height: 768, name: 'promotions-1024', phone: false },
+            { width: 1440, height: 900, name: 'promotions-1440', phone: false },
+          ].map(({ width, height, name, phone }) => ({
+            name,
+            testMatch: /e2e\/promotions\/.*\.spec\.ts/,
+            dependencies: ['promotions-setup'],
+            timeout: 120_000,
+            use: {
+              ...devices['Desktop Chrome'],
+              viewport: { width, height },
+              ...(phone ? { isMobile: true, hasTouch: true } : {}),
+            },
+          })),
+          {
+            name: 'promotions-flows-1440',
+            testMatch: /e2e\/promotions-flows\/.*\.spec\.ts/,
+            dependencies: ['promotions-375', 'promotions-1024', 'promotions-1440'],
+            timeout: 120_000,
+            use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+          },
+          {
+            name: 'promotions-flows-375',
+            testMatch: /e2e\/promotions-flows\/.*\.spec\.ts/,
+            dependencies: ['promotions-flows-1440'],
+            timeout: 120_000,
+            use: {
+              ...devices['Desktop Chrome'],
+              viewport: { width: 375, height: 812 },
+              isMobile: true,
+              hasTouch: true,
+            },
+          },
+        ]
+      : []),
   ],
   // Tests run against a production build, the same thing users get.
   webServer: process.env.E2E_BASE_URL

@@ -3,20 +3,22 @@ import { z } from 'zod';
 import { type DbContext, runAs } from '@/server/db/context';
 import type { CampaignPlacement, Cuisine } from '@/server/db/enums';
 import { logger } from '@/server/logger';
-import { isValidTimeZone, openState, weekdayAt } from './hours';
 import {
-  countByCuisine,
-  countSearchTerms,
-  findActiveCampaigns,
-  findBestSellerIds,
-  findCouponCampaigns,
-  findDishBySlug,
-  findDishes,
-  findSearchMatches,
-  findSimilarDishes,
-  findSimilarTitles,
-  findStoreSettings,
-} from './repo';
+  type Candidate,
+  effectiveEnd,
+  hiddenReason,
+  placementAt,
+} from '@/server/modules/campaigns/rules';
+import {
+  type CatalogSnapshot,
+  catalogNow,
+  readCatalogSnapshot,
+  type SnapshotCampaign,
+  type SnapshotCoupon,
+  type SnapshotDish,
+} from './catalog';
+import { isValidTimeZone, openState, weekdayAt } from './hours';
+import { countSearchTerms, findSearchMatches, findSimilarTitles, findStoreSettings } from './repo';
 import {
   type CampaignBanner,
   type CampaignCoupon,
@@ -36,6 +38,7 @@ import {
   type MenuSearchResult,
   openingHoursSchema,
   placementSchema,
+  type StorefrontPromotions,
   type StoreStatus,
   WEEKDAYS,
 } from './schema';
@@ -57,26 +60,28 @@ const HTTPS_URL = /^https:\/\/\S+$/;
 /** A path on this site, or an https URL (uploaded images, outside links in the footer). */
 const isSafeLink = (value: string) => SITE_PATH.test(value) || HTTPS_URL.test(value);
 
+/*
+ * Every storefront read derives from a catalog snapshot and an instant (F12 §8.1). The snapshot
+ * can be cached (lib/storefront-data.ts); what shows is always decided here at `at`. The exported
+ * functions below keep their signatures over an uncached snapshot, so tests and jobs work
+ * outside Next.
+ */
+
 // ------------------------------------------------------------------ coupons and offers
 
-type CouponRow = NonNullable<Awaited<ReturnType<typeof findActiveCampaigns>>[number]['coupon']>;
+const asDate = (iso: string) => new Date(iso);
 
-/**
- * A campaign's code is only shown while it can be used. Personal codes (store credit) are never
- * advertised.
- */
-function isCouponLive(coupon: CouponRow, at: Date) {
+/** A campaign's code is only shown while it can be used. */
+function isCouponLive(coupon: SnapshotCoupon, at: Date) {
   return (
     coupon.isActive &&
-    !coupon.isStoreCredit &&
-    coupon.ownerUserId === null &&
-    coupon.startsAt <= at &&
-    (coupon.endsAt === null || coupon.endsAt > at) &&
+    asDate(coupon.startsAt) <= at &&
+    (coupon.endsAt === null || asDate(coupon.endsAt) > at) &&
     (coupon.usageLimit === null || coupon.usedCount < coupon.usageLimit)
   );
 }
 
-function toCoupon(coupon: CouponRow): CampaignCoupon {
+function toCoupon(coupon: SnapshotCoupon): CampaignCoupon {
   return {
     code: coupon.code,
     description: coupon.description,
@@ -86,45 +91,89 @@ function toCoupon(coupon: CouponRow): CampaignCoupon {
     minSubtotalCents: coupon.minSubtotalCents,
     maxDiscountCents: coupon.maxDiscountCents,
     cuisines: coupon.cuisines,
-    endsAt: coupon.endsAt?.toISOString() ?? null,
+    endsAt: coupon.endsAt,
+    firstOrderOnly: coupon.firstOrderOnly,
   };
 }
 
-/** For each featured dish, the soonest-ending running campaign whose coupon can be used. */
-async function offersByDish(ctx: DbContext, at: Date) {
+/** The campaign as the showing rules take it: live in its window, with its code's facts. */
+function candidateOf(campaign: SnapshotCampaign, available: ReadonlySet<string>): Candidate {
+  const coupon = campaign.coupon;
+  return {
+    id: campaign.id,
+    title: campaign.title,
+    placement: campaign.placement,
+    status: 'live',
+    startsAt: asDate(campaign.startsAt),
+    endsAt: asDate(campaign.endsAt),
+    priority: campaign.priority,
+    coupon: coupon
+      ? {
+          code: coupon.code,
+          isActive: coupon.isActive,
+          startsAt: asDate(coupon.startsAt),
+          endsAt: coupon.endsAt ? asDate(coupon.endsAt) : null,
+          usageLimit: coupon.usageLimit,
+          usedCount: coupon.usedCount,
+        }
+      : null,
+    orderableDishes: campaign.dishIds.filter((id) => available.has(id)).length,
+  };
+}
+
+const availableIds = (snapshot: CatalogSnapshot) =>
+  new Set(snapshot.dishes.filter((dish) => dish.isAvailable).map((dish) => dish.id));
+
+const effectiveEndOf = (campaign: SnapshotCampaign) =>
+  effectiveEnd({
+    endsAt: asDate(campaign.endsAt),
+    coupon: campaign.coupon
+      ? {
+          code: campaign.coupon.code,
+          isActive: campaign.coupon.isActive,
+          startsAt: asDate(campaign.coupon.startsAt),
+          endsAt: campaign.coupon.endsAt ? asDate(campaign.coupon.endsAt) : null,
+          usageLimit: campaign.coupon.usageLimit,
+          usedCount: campaign.coupon.usedCount,
+        }
+      : null,
+  });
+
+const runningAt = (campaign: SnapshotCampaign, at: Date) =>
+  asDate(campaign.startsAt) <= at && at < asDate(campaign.endsAt);
+
+/**
+ * For each featured dish, the running campaign with a usable code that ends soonest (counting the
+ * code's own end, §4.2).
+ */
+function offersFrom(snapshot: CatalogSnapshot, at: Date) {
   const offers = new Map<string, DishOffer>();
-  for (const campaign of await findCouponCampaigns(ctx, at)) {
-    if (!campaign.coupon || !isCouponLive(campaign.coupon, at)) continue;
-    const offer = {
-      campaignId: campaign.id,
-      title: campaign.title,
-      endsAt: campaign.endsAt.toISOString(),
-    };
-    // Campaigns come soonest-ending first, so the first one found for a dish wins.
-    for (const { id } of campaign.menuItems) if (!offers.has(id)) offers.set(id, offer);
+  const running = snapshot.campaigns
+    .filter((c) => c.coupon && runningAt(c, at) && isCouponLive(c.coupon, at))
+    .map((c) => ({ campaign: c, end: effectiveEndOf(c) }))
+    .toSorted((a, b) => +a.end - +b.end || a.campaign.id.localeCompare(b.campaign.id));
+  for (const { campaign, end } of running) {
+    const offer = { campaignId: campaign.id, title: campaign.title, endsAt: end.toISOString() };
+    for (const id of campaign.dishIds) if (!offers.has(id)) offers.set(id, offer);
   }
   return offers;
 }
 
 // ------------------------------------------------------------------ dishes
 
-type CardRow = Awaited<ReturnType<typeof findDishes>>[number];
-
 interface CardContext {
   bestSellers: ReadonlySet<string>;
   offers: ReadonlyMap<string, DishOffer>;
 }
 
-async function cardContext(ctx: DbContext, at: Date): Promise<CardContext> {
-  return {
-    bestSellers: new Set(await findBestSellerIds(ctx)),
-    offers: await offersByDish(ctx, at),
-  };
-}
+const contextOf = (snapshot: CatalogSnapshot, at: Date): CardContext => ({
+  bestSellers: new Set(snapshot.bestSellerIds),
+  offers: offersFrom(snapshot, at),
+});
 
 const imagesOf = (images: string[]) => images.filter(isSafeLink);
 
-function toCard(row: CardRow, context: CardContext): DishCard {
+function toCard(row: SnapshotDish, context: CardContext): DishCard {
   return {
     id: row.id,
     slug: row.slug,
@@ -142,38 +191,43 @@ function toCard(row: CardRow, context: CardContext): DishCard {
   };
 }
 
-async function toCards(ctx: DbContext, rows: CardRow[], at: Date) {
-  const context = await cardContext(ctx, at);
-  return rows.map((row) => toCard(row, context));
+/** Dish cards in the snapshot's order (cuisine, then orderable first, then by name). */
+export function menuFrom(
+  snapshot: CatalogSnapshot,
+  at: Date,
+  filter: {
+    cuisine?: Cuisine;
+    availableOnly?: boolean;
+    specialOnly?: boolean;
+    ids?: readonly string[];
+  } = {},
+): DishCard[] {
+  const context = contextOf(snapshot, at);
+  const ids = filter.ids ? new Set(filter.ids) : null;
+  return snapshot.dishes
+    .filter(
+      (dish) =>
+        (!filter.cuisine || dish.cuisine === filter.cuisine) &&
+        (!filter.availableOnly || dish.isAvailable) &&
+        (!filter.specialOnly || dish.isSpecial) &&
+        (!ids || ids.has(dish.id)),
+    )
+    .map((dish) => toCard(dish, context));
 }
 
-/** Every dish of a cuisine, sold-out ones last (flagged, not hidden). */
-export async function listDishesByCuisine(cuisine: Cuisine, at = new Date()): Promise<DishCard[]> {
-  const parsed = cuisineSchema.parse(cuisine);
-  return readCatalog(async (ctx) => toCards(ctx, await findDishes(ctx, { cuisine: parsed }), at));
-}
-
-/**
- * The whole menu for one render of the menu page: Korean, Thai, then Vietnamese; within each,
- * available dishes first, then sold-out ones.
- */
-export async function listMenu(at = new Date()): Promise<DishCard[]> {
-  return readCatalog(async (ctx) => toCards(ctx, await findDishes(ctx, {}), at));
-}
-
-/** How many dishes each cuisine tab holds, sold-out ones included. */
-export async function countDishesByCuisine(): Promise<CuisineCounts> {
-  const groups = await readCatalog(countByCuisine);
-  const counts: CuisineCounts = { KOREAN: 0, THAI: 0, VIETNAMESE: 0 };
-  for (const group of groups) counts[group.cuisine] = group.count;
-  return counts;
-}
-
-/** Dishes that can be ordered now, grouped by cuisine (Korean, Thai, Vietnamese). */
-export async function listAvailableDishes(at = new Date()): Promise<DishCard[]> {
-  return readCatalog(async (ctx) =>
-    toCards(ctx, await findDishes(ctx, { availableOnly: true }), at),
-  );
+/** A dish page, or null for a slug that is unknown or not in canonical form. */
+export function dishFrom(snapshot: CatalogSnapshot, slug: string, at: Date): DishDetail | null {
+  const parsed = dishSlugSchema.safeParse(slug);
+  if (!parsed.success) return null;
+  const row = snapshot.dishes.find((dish) => dish.slug === parsed.data);
+  if (!row) return null;
+  return {
+    ...toCard(row, contextOf(snapshot, at)),
+    description: row.description,
+    images: imagesOf(row.images),
+    flavors: row.flavors,
+    prepMinutes: row.prepMinutes,
+  };
 }
 
 /**
@@ -189,59 +243,96 @@ function featuredFirst(dishes: DishCard[]) {
   return featured ? [featured, ...dishes.filter((dish) => dish !== featured)] : dishes;
 }
 
+export function specialsFrom(snapshot: CatalogSnapshot, at: Date): DishCard[] {
+  return featuredFirst(menuFrom(snapshot, at, { specialOnly: true, availableOnly: true }));
+}
+
+/** Other available dishes of the same cuisine, most ordered first. */
+export function suggestionsFrom(
+  snapshot: CatalogSnapshot,
+  dish: { id: string; cuisine: Cuisine },
+  limit: number,
+  at: Date,
+): DishCard[] {
+  const context = contextOf(snapshot, at);
+  return snapshot.dishes
+    .filter((row) => row.cuisine === dish.cuisine && row.isAvailable && row.id !== dish.id)
+    .toSorted((a, b) => b.soldCount - a.soldCount)
+    .slice(0, limit)
+    .map((row) => toCard(row, context));
+}
+
+export function cuisineCountsFrom(snapshot: CatalogSnapshot): CuisineCounts {
+  const counts: CuisineCounts = { KOREAN: 0, THAI: 0, VIETNAMESE: 0 };
+  for (const dish of snapshot.dishes) counts[dish.cuisine] += 1;
+  return counts;
+}
+
+/** Every dish of a cuisine, sold-out ones last (flagged, not hidden). */
+export async function listDishesByCuisine(cuisine: Cuisine, at?: Date): Promise<DishCard[]> {
+  const parsed = cuisineSchema.parse(cuisine);
+  const snapshot = await readCatalogSnapshot(at);
+  return menuFrom(snapshot, at ?? catalogNow(snapshot), { cuisine: parsed });
+}
+
+/**
+ * The whole menu for one render of the menu page: Korean, Thai, then Vietnamese; within each,
+ * available dishes first, then sold-out ones.
+ */
+export async function listMenu(at?: Date): Promise<DishCard[]> {
+  const snapshot = await readCatalogSnapshot(at);
+  return menuFrom(snapshot, at ?? catalogNow(snapshot));
+}
+
+/** How many dishes each cuisine tab holds, sold-out ones included. */
+export async function countDishesByCuisine(): Promise<CuisineCounts> {
+  return cuisineCountsFrom(await readCatalogSnapshot());
+}
+
+/** Dishes that can be ordered now, grouped by cuisine (Korean, Thai, Vietnamese). */
+export async function listAvailableDishes(at?: Date): Promise<DishCard[]> {
+  const snapshot = await readCatalogSnapshot(at);
+  return menuFrom(snapshot, at ?? catalogNow(snapshot), { availableOnly: true });
+}
+
 /** Special dishes that can be ordered now, the featured one first and the rest by name. */
-export async function listSpecials(at = new Date()): Promise<DishCard[]> {
-  const specials = await readCatalog(async (ctx) =>
-    toCards(ctx, await findDishes(ctx, { specialOnly: true, availableOnly: true }), at),
-  );
-  return featuredFirst(specials);
+export async function listSpecials(at?: Date): Promise<DishCard[]> {
+  const snapshot = await readCatalogSnapshot(at);
+  return specialsFrom(snapshot, at ?? catalogNow(snapshot));
 }
 
 /** A dish page, or null for a slug that is unknown or not in canonical form. */
-export async function getDishBySlug(slug: string, at = new Date()): Promise<DishDetail | null> {
-  const parsed = dishSlugSchema.safeParse(slug);
-  if (!parsed.success) return null;
-
-  return readCatalog(async (ctx) => {
-    const row = await findDishBySlug(ctx, parsed.data);
-    if (!row) return null;
-    return {
-      ...toCard(row, await cardContext(ctx, at)),
-      description: row.description,
-      images: imagesOf(row.images),
-      flavors: row.flavors,
-      prepMinutes: row.prepMinutes,
-    };
-  });
+export async function getDishBySlug(slug: string, at?: Date): Promise<DishDetail | null> {
+  if (!dishSlugSchema.safeParse(slug).success) return null;
+  const snapshot = await readCatalogSnapshot(at);
+  return dishFrom(snapshot, slug, at ?? catalogNow(snapshot));
 }
 
 /** Other available dishes of the same cuisine to suggest, for example when one is sold out. */
 export async function listDishSuggestions(
   input: DishSuggestionsInput,
-  at = new Date(),
+  at?: Date,
 ): Promise<DishCard[]> {
   const { id, cuisine, limit } = dishSuggestionsInput.parse(input);
-  return readCatalog(async (ctx) =>
-    toCards(ctx, await findSimilarDishes(ctx, { id, cuisine }, limit), at),
-  );
+  const snapshot = await readCatalogSnapshot(at);
+  return suggestionsFrom(snapshot, { id, cuisine }, limit, at ?? catalogNow(snapshot));
 }
 
 /** Current price and availability of the given dishes. Ids that match no dish are left out. */
-export async function listDishesByIds(input: DishIdsInput, at = new Date()): Promise<DishCard[]> {
+export async function listDishesByIds(input: DishIdsInput, at?: Date): Promise<DishCard[]> {
   const { ids } = dishIdsInput.parse(input);
-  return readCatalog(async (ctx) =>
-    toCards(ctx, await findDishes(ctx, { ids: [...new Set(ids)] }), at),
-  );
+  const snapshot = await readCatalogSnapshot(at);
+  return menuFrom(snapshot, at ?? catalogNow(snapshot), { ids });
 }
 
 /**
  * Dish cards for ids the server already holds (a customer's favorites), without the 50-id cap
  * of the browser-facing check. Unknown ids are left out; the caller orders the result.
  */
-export async function listDishCards(ids: readonly string[], at = new Date()): Promise<DishCard[]> {
-  const unique = [...new Set(ids)];
-  if (unique.length === 0) return [];
-  return readCatalog(async (ctx) => toCards(ctx, await findDishes(ctx, { ids: unique }), at));
+export async function listDishCards(ids: readonly string[], at?: Date): Promise<DishCard[]> {
+  if (ids.length === 0) return [];
+  const snapshot = await readCatalogSnapshot(at);
+  return menuFrom(snapshot, at ?? catalogNow(snapshot), { ids });
 }
 
 // ------------------------------------------------------------------ search (F3 S6)
@@ -287,52 +378,89 @@ export async function searchMenu(input: unknown): Promise<MenuSearchResult> {
   });
 }
 
-// ------------------------------------------------------------------ campaigns
+// ------------------------------------------------------------------ campaigns (F12 §4, §8)
+
+function bannerOf(
+  campaign: SnapshotCampaign,
+  snapshot: CatalogSnapshot,
+  context: CardContext,
+): CampaignBanner {
+  const byId = new Map(snapshot.dishes.map((dish) => [dish.id, dish]));
+  const dishes = campaign.dishIds.flatMap((id) => {
+    const dish = byId.get(id);
+    return dish?.isAvailable ? [toCard(dish, context)] : [];
+  });
+  return {
+    id: campaign.id,
+    placement: campaign.placement,
+    title: campaign.title,
+    subtitle: campaign.subtitle,
+    image: campaign.picture?.src ?? null,
+    picture: campaign.picture,
+    cta: campaign.cta,
+    startsAt: campaign.startsAt,
+    endsAt: effectiveEndOf(campaign).toISOString(),
+    coupon: campaign.coupon ? toCoupon(campaign.coupon) : null,
+    dishes,
+  };
+}
+
+function shownIn(
+  snapshot: CatalogSnapshot,
+  placement: CampaignPlacement,
+  at: Date,
+): CampaignBanner[] {
+  const available = availableIds(snapshot);
+  const candidates = snapshot.campaigns.map((campaign) => candidateOf(campaign, available));
+  const context = contextOf(snapshot, at);
+  const byId = new Map(snapshot.campaigns.map((campaign) => [campaign.id, campaign]));
+  return placementAt(placement, candidates, at).shown.flatMap((candidate) => {
+    const campaign = byId.get(candidate.id);
+    return campaign ? [bannerOf(campaign, snapshot, context)] : [];
+  });
+}
 
 /**
- * Campaigns to show in a placement at an instant: switched on, inside their schedule, and, when
- * they promote a coupon, only while that coupon can be used.
+ * What each placement shows at `at` (§4.1): the bar's first unless the visitor closed it (no
+ * fallback to the one it outranks), up to 5 Home slides, and the top of the menu's first that
+ * has a dish to order.
  */
+export function storefrontPromotions(
+  snapshot: CatalogSnapshot,
+  at: Date,
+  closedBars: readonly string[] = [],
+): Pick<StorefrontPromotions, 'bar' | 'home' | 'menuTop'> {
+  const [bar] = shownIn(snapshot, 'ANNOUNCEMENT_BAR', at);
+  return {
+    bar: bar && !closedBars.includes(bar.id) ? bar : null,
+    home: shownIn(snapshot, 'HOME_CAROUSEL', at),
+    menuTop: shownIn(snapshot, 'MENU_TOP', at)[0] ?? null,
+  };
+}
+
+/**
+ * A running campaign by id, whatever its placement and rank: the dish page names its code (F3
+ * S4.12). Null when it has ended, or its code can't be used now.
+ */
+export function campaignFrom(
+  snapshot: CatalogSnapshot,
+  id: string,
+  at: Date,
+): CampaignBanner | null {
+  const campaign = snapshot.campaigns.find((c) => c.id === id);
+  if (!campaign || !runningAt(campaign, at)) return null;
+  if (hiddenReason(candidateOf(campaign, availableIds(snapshot)), at)) return null;
+  return bannerOf(campaign, snapshot, contextOf(snapshot, at));
+}
+
+/** The campaigns a placement shows at an instant, first first. */
 export async function listActiveCampaigns(
   placement: CampaignPlacement,
-  at = new Date(),
+  at?: Date,
 ): Promise<CampaignBanner[]> {
   const parsed = placementSchema.parse(placement);
-
-  return readCatalog(async (ctx) => {
-    const rows = await findActiveCampaigns(ctx, parsed, at);
-    const context = await cardContext(ctx, at);
-
-    return (
-      rows
-        // A campaign's code may be hidden from this reader by row-level security (a personal
-        // code): then the campaign is hidden too, never shown without its code.
-        .filter((row) =>
-          row.couponId === null ? true : row.coupon !== null && isCouponLive(row.coupon, at),
-        )
-        .map((row) => {
-          const cta =
-            row.ctaLabel && row.ctaHref && SITE_PATH.test(row.ctaHref)
-              ? { label: row.ctaLabel, href: row.ctaHref }
-              : null;
-          if (row.ctaHref && !cta) {
-            logger.warn({ campaignId: row.id }, 'campaign link is not a path on this site; hidden');
-          }
-          return {
-            id: row.id,
-            placement: row.placement,
-            title: row.title,
-            subtitle: row.subtitle,
-            image: row.imageKey && isSafeLink(row.imageKey) ? row.imageKey : null,
-            cta,
-            startsAt: row.startsAt.toISOString(),
-            endsAt: row.endsAt.toISOString(),
-            coupon: row.coupon ? toCoupon(row.coupon) : null,
-            dishes: row.menuItems.map((dish) => toCard(dish, context)),
-          };
-        })
-    );
-  });
+  const snapshot = await readCatalogSnapshot(at);
+  return shownIn(snapshot, parsed, at ?? catalogNow(snapshot));
 }
 
 // ------------------------------------------------------------------ store
@@ -358,7 +486,14 @@ function footerLinksOf(value: unknown): FooterLinkGroup[] {
 export async function getStoreStatus(at = new Date()): Promise<StoreStatus> {
   const settings = await readCatalog(findStoreSettings);
   if (!settings) throw new Error('Store settings are missing. Run the seed.');
+  return statusFrom(settings, at);
+}
 
+/** The storefront's store status from its snapshot (F12 §8.1). */
+export const storeStatusFrom = (snapshot: CatalogSnapshot, at: Date) =>
+  statusFrom(snapshot.settings, at);
+
+function statusFrom(settings: CatalogSnapshot['settings'], at: Date): StoreStatus {
   const parsedHours = openingHoursSchema.safeParse(settings.openingHours);
   if (!parsedHours.success) {
     logger.error(

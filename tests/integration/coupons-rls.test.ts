@@ -108,40 +108,58 @@ const issue = (actor: Actor) =>
     }),
   );
 
+const DENIED = /permission denied|row-level security/;
+
 describe('changing coupons', () => {
-  it('lets only support, admin and jobs issue codes, and never demo staff', async () => {
-    await expect(issue(as(stranger))).rejects.toThrow(/row-level security/);
-    await expect(issue({ kind: 'anonymous' })).rejects.toThrow(/row-level security/);
-    await expect(issue(as(uuid(), 'admin', true))).rejects.toThrow(/row-level security/);
-    const issued = await issue(as(uuid(), 'support'));
-    await migrator.coupon.delete({ where: { code: issued.code } });
+  // F12 (§21.2): codes are issued and changed only by the database functions; the app role
+  // itself writes nothing but the use count, and only as the platform.
+  it('lets no one issue a code through the app role, not even admin, support or jobs', async () => {
+    for (const actor of [
+      as(stranger),
+      { kind: 'anonymous' } as const,
+      as(uuid(), 'admin', true),
+      as(uuid(), 'support'),
+      as(uuid(), 'admin'),
+      { kind: 'system', reason: 'test' } as const,
+    ]) {
+      await expect(issue(actor)).rejects.toThrow(DENIED);
+    }
   });
 
   it('never lets a customer change or delete someone else’s personal code', async () => {
-    const changed = await runAs(as(stranger), (ctx) =>
-      db(ctx).coupon.updateMany({ where: { code: REAL_CREDIT }, data: { value: 99_999 } }),
-    );
-    expect(changed.count).toBe(0);
-    const deleted = await runAs(as(stranger), (ctx) =>
-      db(ctx).coupon.deleteMany({ where: { code: { in: [PUBLIC, REAL_CREDIT] } } }),
-    );
-    expect(deleted.count).toBe(0);
+    await expect(
+      runAs(as(stranger), (ctx) =>
+        db(ctx).coupon.updateMany({ where: { code: REAL_CREDIT }, data: { value: 99_999 } }),
+      ),
+    ).rejects.toThrow(DENIED);
+    await expect(
+      runAs(as(stranger), (ctx) =>
+        db(ctx).coupon.deleteMany({ where: { code: { in: [PUBLIC, REAL_CREDIT] } } }),
+      ),
+    ).rejects.toThrow(DENIED);
     // A customer can't change a public code, claim it, or raise their own store credit.
     const before = await migrator.coupon.findUniqueOrThrow({
       where: { code: PUBLIC },
       select: { value: true, ownerUserId: true },
     });
-    const publicChanged = await runAs(as(stranger), (ctx) =>
-      db(ctx).coupon.updateMany({
-        where: { code: PUBLIC },
-        data: { value: 99_999, ownerUserId: stranger },
-      }),
+    await expect(
+      runAs(as(stranger), (ctx) =>
+        db(ctx).coupon.updateMany({
+          where: { code: PUBLIC },
+          data: { value: 99_999, ownerUserId: stranger },
+        }),
+      ),
+    ).rejects.toThrow(DENIED);
+    await expect(
+      runAs(as(owner), (ctx) =>
+        db(ctx).coupon.updateMany({ where: { code: REAL_CREDIT }, data: { value: 99_999 } }),
+      ),
+    ).rejects.toThrow(DENIED);
+    // The use count is the one column the app role writes, and only as the platform.
+    const counted = await runAs(as(owner), (ctx) =>
+      db(ctx).coupon.updateMany({ where: { code: REAL_CREDIT }, data: { usedCount: 5 } }),
     );
-    expect(publicChanged.count).toBe(0);
-    const ownChanged = await runAs(as(owner), (ctx) =>
-      db(ctx).coupon.updateMany({ where: { code: REAL_CREDIT }, data: { value: 99_999 } }),
-    );
-    expect(ownChanged.count).toBe(0);
+    expect(counted.count).toBe(0);
     expect(
       await migrator.coupon.findUniqueOrThrow({
         where: { code: PUBLIC },
@@ -156,15 +174,14 @@ describe('changing coupons', () => {
     ).toEqual({ value: 800 });
   });
 
-  it('lets support change a code, but never demo staff', async () => {
-    const supportChanged = await runAs(as(uuid(), 'support'), (ctx) =>
-      db(ctx).coupon.updateMany({ where: { code: PUBLIC }, data: { isActive: true } }),
-    );
-    expect(supportChanged.count).toBe(1);
-    const demoChanged = await runAs(as(uuid(), 'admin', true), (ctx) =>
-      db(ctx).coupon.updateMany({ where: { code: PUBLIC }, data: { isActive: false } }),
-    );
-    expect(demoChanged.count).toBe(0);
+  it('never lets support, an admin or demo staff switch a code directly (A118.2)', async () => {
+    for (const actor of [as(uuid(), 'support'), as(uuid(), 'admin'), as(uuid(), 'admin', true)]) {
+      await expect(
+        runAs(actor, (ctx) =>
+          db(ctx).coupon.updateMany({ where: { code: PUBLIC }, data: { isActive: false } }),
+        ),
+      ).rejects.toThrow(DENIED);
+    }
   });
 
   it('never lets store credit exist without an owner, so it can never read as public', async () => {
@@ -177,10 +194,10 @@ describe('changing coupons', () => {
 
   it('keeps codes in the form the cart looks them up in', async () => {
     await expect(
-      migrator.coupon.create({ data: { code: 'lower-case', type: 'FIXED', value: 1 } }),
+      migrator.coupon.create({ data: { code: 'lower-case', type: 'FIXED', value: 500 } }),
     ).rejects.toThrow(/coupons_code_format/);
     await expect(
-      migrator.coupon.create({ data: { code: 'HAS SPACE', type: 'FIXED', value: 1 } }),
+      migrator.coupon.create({ data: { code: 'HAS SPACE', type: 'FIXED', value: 500 } }),
     ).rejects.toThrow(/coupons_code_format/);
   });
 });

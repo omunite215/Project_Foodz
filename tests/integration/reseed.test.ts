@@ -5,6 +5,7 @@ import { seedDatabase } from '../../prisma/seeding';
 import { boardFixtureId, resetBoardFixtures } from '../../prisma/seeding/board';
 import { asBrowser, nextHeaders } from './support/browser';
 import { approvedPartner, readyOrder } from './support/dispatch';
+import { storeToday } from './support/earnings';
 import { type StaffMember, staffMember } from './support/staff';
 
 /*
@@ -148,13 +149,14 @@ describe('reseeding after real payouts and cash hand-ins', () => {
     );
     expect(handIn?.data).toMatchObject({ kind: 'CASH_HANDED_IN', holdingCents: 0 });
     const payout = await dialog(daniel, luis, 'payout');
+    const paidOn = await storeToday(migrator);
     const paid = await asBrowser(daniel.browser, () =>
       actions.recordPayoutAction({
         partnerId: luis,
         amount: dollars(payout.defaultAmountCents),
         method: 'bank-transfer',
         reference: 'Transfer 88213',
-        paidOn: new Date().toISOString().slice(0, 10),
+        paidOn,
         expectedVersion: payout.version,
         idempotencyKey: payout.idempotencyKey,
       }),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { creditPromoMessage, PROMO_UNAVAILABLE, promoMessage } from './promo-text';
+import { creditPromoMessage, PROMO_UNAVAILABLE, promoMessage, takenOffMessage } from './promo-text';
 
 const BOSTON = { timeZone: 'America/New_York' };
 
@@ -138,5 +138,121 @@ describe("a store credit's refusals (F10 S5.6)", () => {
     expect(
       creditPromoMessage({ code: 'notFound', rule: 'R1' }, { cents: 500, usedOnOrder: null }, tz),
     ).toBeNull();
+  });
+});
+
+describe('F12 sentences at the store clock (§13.2)', () => {
+  // T: Fri, Dec 4, 2026, 5:30 pm in Boston.
+  const at = { timeZone: 'America/New_York', now: new Date('2026-12-04T22:30:00Z') };
+
+  it('says when a code starts: later today, another day, or a whole day', () => {
+    expect(
+      promoMessage(
+        'THAI20',
+        { code: 'notStarted', rule: 'R2', startsAt: '2026-12-04T23:00:00.000Z' },
+        at,
+      ),
+    ).toBe('THAI20 starts at 6:00 pm today. You can use it from then.');
+    expect(
+      promoMessage(
+        'NEXTWEEK',
+        { code: 'notStarted', rule: 'R2', startsAt: '2026-12-11T22:30:00.000Z' },
+        at,
+      ),
+    ).toBe('NEXTWEEK starts on Friday, December 11 at 5:30 pm. You can use it from then.');
+    expect(
+      promoMessage(
+        'THAI20',
+        { code: 'notStarted', rule: 'R2', startsAt: '2026-12-05T05:00:00.000Z' },
+        at,
+      ),
+    ).toBe('THAI20 starts on Saturday, December 5. You can use it from then.');
+  });
+
+  it('says when a code ended: earlier today, another day, or its last whole day', () => {
+    const later = { ...at, now: new Date('2026-12-05T03:00:00Z') };
+    expect(
+      promoMessage(
+        'THAI20',
+        { code: 'ended', rule: 'R3', endedAt: '2026-12-05T02:00:00.000Z' },
+        later,
+      ),
+    ).toBe("THAI20 ended at 9:00 pm today, so it can't be used any more.");
+    expect(
+      promoMessage(
+        'SUMMER25',
+        { code: 'ended', rule: 'R3', endedAt: '2026-11-01T22:00:00.000Z' },
+        at,
+      ),
+    ).toBe("SUMMER25 ended on November 1, so it can't be used any more.");
+    const monday = { ...at, now: new Date('2026-12-07T15:00:00Z') };
+    expect(
+      promoMessage(
+        'KBBQ5',
+        { code: 'ended', rule: 'R3', endedAt: '2026-12-07T05:00:00.000Z' },
+        monday,
+      ),
+    ).toBe("KBBQ5's last day was Sunday, December 6, so it can't be used any more.");
+  });
+
+  it('words a switched-off code, first order only, and the repeated hour', () => {
+    expect(promoMessage('PAUSED20', { code: 'switchedOff', rule: 'R1' }, at)).toBe(
+      "PAUSED20 isn't available any more, so it can't be used.",
+    );
+    expect(
+      promoMessage(
+        'FIRSTBITE',
+        { code: 'signInRequired', rule: 'R5', perCustomer: 1, why: 'firstOrder' },
+        at,
+      ),
+    ).toBe("Sign in to use FIRSTBITE. It's for a first order, so we need to know it's you.");
+    expect(promoMessage('FIRSTBITE', { code: 'notFirstOrder', rule: 'R10' }, at)).toBe(
+      "FIRSTBITE is for a first order, and you've ordered with us before. Try another code.",
+    );
+    const autumn = { ...at, now: new Date('2027-11-07T05:00:00Z') };
+    expect(
+      promoMessage(
+        'LATE',
+        { code: 'notStarted', rule: 'R2', startsAt: '2027-11-07T06:30:00.000Z' },
+        autumn,
+      ),
+    ).toBe('LATE starts at 1:30 am EST today. You can use it from then.');
+  });
+
+  it('says a code was taken off, with the new total', () => {
+    const later = { ...at, now: new Date('2026-12-05T02:30:00Z') };
+    const ended = {
+      code: 'ended' as const,
+      rule: 'R3' as const,
+      endedAt: '2026-12-05T02:00:00.000Z',
+    };
+    expect(takenOffMessage('THAI20', ended, 5397, later)).toBe(
+      "THAI20 ended at 9:00 pm, so it's no longer applied. Your total is now $53.97.",
+    );
+    expect(
+      takenOffMessage('THAI20', ended, 5397, { ...at, now: new Date('2026-12-06T15:00:00Z') }),
+    ).toBe(
+      "THAI20 ended on Friday, December 4 at 9:00 pm, so it's no longer applied. Your total is now $53.97.",
+    );
+    const midnight = {
+      code: 'ended' as const,
+      rule: 'R3' as const,
+      endedAt: '2026-12-07T05:00:00.000Z',
+    };
+    expect(
+      takenOffMessage('KBBQ5', midnight, 5397, { ...at, now: new Date('2026-12-07T06:00:00Z') }),
+    ).toBe("KBBQ5 ended at midnight, so it's no longer applied. Your total is now $53.97.");
+    expect(
+      takenOffMessage('KBBQ5', midnight, 5397, { ...at, now: new Date('2026-12-09T15:00:00Z') }),
+    ).toBe(
+      "KBBQ5's last day was Sunday, December 6, so it's no longer applied. Your total is now $53.97.",
+    );
+    expect(takenOffMessage('THAI20', { code: 'switchedOff', rule: 'R1' }, 5397, at)).toBe(
+      "THAI20 isn't available any more, so we took it off. Your total is now $53.97.",
+    );
+    expect(takenOffMessage('THAI20', { code: 'usedUp', rule: 'R4' }, 5397, at)).toBe(
+      'Sorry, THAI20 has run out, so we took it off. Your total is now $53.97.',
+    );
+    expect(takenOffMessage('THAI20', { code: 'notFound', rule: 'R1' }, 5397, at)).toBeNull();
   });
 });

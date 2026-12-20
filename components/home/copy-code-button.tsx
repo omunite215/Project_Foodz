@@ -37,7 +37,8 @@ export function CopyCodeButton({ code }: { code: string }) {
         variant="outline"
         size="touch"
         onClick={() => void copy()}
-        className="border-brand-strong bg-white text-neutral-1 hover:bg-neutral-7"
+        // Trimmed so it sits beside "Order now" in a 375 px banner (design 8.2).
+        className="gap-1.5 border-brand-strong bg-white px-2.5 text-neutral-1 hover:bg-neutral-7"
       >
         <span className="relative size-4" aria-hidden>
           <Copy

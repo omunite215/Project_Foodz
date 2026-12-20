@@ -1083,6 +1083,8 @@ async function cancelFlow(
 
     const effects: BoardEffect[] = [
       { kind: 'order', effect: published(orderId, now, order.status) },
+      // F12 (§8.3): a code given back may be open again on the storefront.
+      ...(codeReleased ? [{ kind: 'order' as const, effect: { kind: 'catalog' as const } }] : []),
       {
         kind: 'order',
         effect: {
@@ -1373,6 +1375,7 @@ export async function cancelOrderForBan(
     });
     const effects: BoardEffect[] = [
       { kind: 'order', effect: published(orderId, now, order.status) },
+      ...(released.code ? [{ kind: 'order' as const, effect: { kind: 'catalog' as const } }] : []),
       {
         kind: 'order',
         effect: {

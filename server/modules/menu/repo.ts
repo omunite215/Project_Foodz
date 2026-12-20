@@ -2,6 +2,7 @@ import 'server-only';
 import { db } from '@/server/db/client';
 import type { DbContext } from '@/server/db/context';
 import type { CampaignPlacement, Cuisine } from '@/server/db/enums';
+import { liveCampaignWhere } from '@/server/modules/campaigns/live-filter';
 
 /*
  * The menu, campaigns and store settings are public catalog data: these tables have no
@@ -100,7 +101,7 @@ export async function findBestSellerIds(ctx: DbContext): Promise<string[]> {
 /** Campaigns switched on whose schedule includes the instant, highest priority first. */
 export function findActiveCampaigns(ctx: DbContext, placement: CampaignPlacement, at: Date) {
   return db(ctx).campaign.findMany({
-    where: { placement, isActive: true, startsAt: { lte: at }, endsAt: { gt: at } },
+    where: { placement, ...liveCampaignWhere(at) },
     orderBy: [{ priority: 'desc' }, { endsAt: 'asc' }, { id: 'asc' }],
     take: 10,
     select: {
@@ -108,7 +109,7 @@ export function findActiveCampaigns(ctx: DbContext, placement: CampaignPlacement
       placement: true,
       title: true,
       subtitle: true,
-      imageKey: true,
+      imageUrl: true,
       ctaLabel: true,
       ctaHref: true,
       startsAt: true,
@@ -127,7 +128,7 @@ export function findActiveCampaigns(ctx: DbContext, placement: CampaignPlacement
 /** Running campaigns that carry a coupon, with the dishes they feature, soonest to end first. */
 export function findCouponCampaigns(ctx: DbContext, at: Date) {
   return db(ctx).campaign.findMany({
-    where: { isActive: true, startsAt: { lte: at }, endsAt: { gt: at }, couponId: { not: null } },
+    where: { ...liveCampaignWhere(at), couponId: { not: null } },
     orderBy: [{ endsAt: 'asc' }, { id: 'asc' }],
     take: 50,
     select: {
@@ -138,6 +139,57 @@ export function findCouponCampaigns(ctx: DbContext, at: Date) {
       menuItems: { select: { id: true } },
     },
   });
+}
+
+// ------------------------------------------------------------------ the catalog snapshot (F12 §8.1)
+
+/** Every dish with its card and page fields, sold-out ones after the others within each cuisine. */
+export function findSnapshotDishes(ctx: DbContext) {
+  return db(ctx).menuItem.findMany({
+    orderBy: [{ cuisine: 'asc' }, ...menuOrder],
+    select: { ...detailFields, soldCount: true },
+  });
+}
+
+/** The database's clock, as row-level security reads it for the rest of this transaction. */
+export async function databaseNow(ctx: DbContext): Promise<Date> {
+  const rows = await db(ctx).$queryRaw<{ now: Date }[]>`SELECT app_now() AS "now"`;
+  return rows[0]?.now ?? new Date();
+}
+
+/** Campaigns showing at `at`, with their public code and their dishes by name. */
+export function findSnapshotCampaigns(ctx: DbContext, at: Date) {
+  return db(ctx).campaign.findMany({
+    where: liveCampaignWhere(at),
+    orderBy: [{ priority: 'desc' }, { endsAt: 'asc' }, { id: 'asc' }],
+    take: 100,
+    select: {
+      id: true,
+      placement: true,
+      title: true,
+      subtitle: true,
+      imageUploadId: true,
+      imageUrl: true,
+      imageAlt: true,
+      imageDecorative: true,
+      ctaLabel: true,
+      ctaHref: true,
+      startsAt: true,
+      endsAt: true,
+      priority: true,
+      couponId: true,
+      coupon: { select: { id: true, firstOrderOnly: true, ...couponFields } },
+      menuItems: { orderBy: { title: 'asc' }, select: { id: true, slug: true } },
+    },
+  });
+}
+
+/** The keys of live campaigns' uploaded pictures (visitors can't read uploads themselves). */
+export async function findCampaignPictureKeys(ctx: DbContext, ids: string[]) {
+  if (ids.length === 0) return new Map<string, string>();
+  const rows = await db(ctx).$queryRaw<{ campaign_id: string; key: string }[]>`
+    SELECT campaign_id::text AS campaign_id, key FROM app_campaign_pictures(${ids}::uuid[])`;
+  return new Map(rows.map((row) => [row.campaign_id, row.key]));
 }
 
 // ------------------------------------------------------------------ search (F3 S6)

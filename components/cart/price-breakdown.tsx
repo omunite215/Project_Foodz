@@ -1,4 +1,4 @@
-import { HandCoins } from 'lucide-react';
+import { HandCoins, Info } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { Quote } from '@/server/modules/cart/schema';
 import {
@@ -202,6 +202,13 @@ export function PriceBreakdown({
           />
         ) : null}
       </dl>
+      {promo?.freeDelivery ? (
+        // F12 S8.1: the courier's fee is the store's to pay, never the courier's loss.
+        <p className="mt-2 flex items-start gap-2 px-3 text-body-5 text-neutral-2">
+          <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
+          Free delivery is on us. Your courier is still paid in full.
+        </p>
+      ) : null}
       {variant === 'cart' ? (
         <p className="flex items-start gap-2 px-3 py-2 text-body-5 text-neutral-3">
           <HandCoins className="mt-0.5 size-4 shrink-0" aria-hidden />

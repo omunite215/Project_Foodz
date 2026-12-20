@@ -4,9 +4,11 @@ import {
   Bike,
   LogOut,
   Map as MapIcon,
+  Megaphone,
   Settings,
   SquareKanban,
   Store,
+  TicketPercent,
   Wallet,
   LifeBuoy,
   UsersRound,
@@ -15,7 +17,7 @@ import type { Route } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useRef } from 'react';
+import { Fragment, useEffect, useRef } from 'react';
 import { Avatar } from '@/components/layout/account-entry';
 import { SignOutDialog } from '@/components/layout/sign-out';
 import {
@@ -35,6 +37,7 @@ import {
   SidebarMenuItem,
   SidebarMenuSub,
   SidebarMenuSubItem,
+  SidebarSeparator,
   useSidebar,
 } from '@/components/ui/sidebar';
 import { usePartnerBadge } from '@/components/partner-review/queries';
@@ -61,7 +64,16 @@ const SCREENS = {
   users: { label: 'Users', href: '/admin/users' satisfies Route, icon: UsersRound },
   liveMap: { label: 'Live map', href: '/admin/map' satisfies Route, icon: MapIcon },
   partners: { label: 'Partners', href: '/admin/partners' satisfies Route, icon: Bike },
+  // F12 1.1, 5.1: promotions after a separator, no count badge (nothing here is a work queue).
+  campaigns: { label: 'Campaigns', href: '/admin/campaigns' satisfies Route, icon: Megaphone },
+  coupons: { label: 'Coupons', href: '/admin/coupons' satisfies Route, icon: TicketPercent },
 } as const;
+
+/** The day's operations come first; promotions follow a separator when there is anything above. */
+const PROMOTIONS = new Set<string>(['campaigns', 'coupons']);
+
+/** Screens the sidebar links to; one the server lists before its page exists stays out. */
+const isListed = (screen: string): screen is keyof typeof SCREENS => screen in SCREENS;
 
 /**
  * Applications to review (F6 7.1): neutral, not amber, since a count of work isn't lateness.
@@ -137,6 +149,24 @@ export function AdminSidebar() {
   // The drawer closes on navigation (design 1.2).
   const closeDrawer = () => setOpenMobile(false);
 
+  const listedScreens = shell.screens.filter(isListed);
+  // The rail (1024 to 1279 px) can't show sub-items, so the report gets its own icon, right under
+  // Partners and above the promotions' separator (F9 3.1, F12 1.1).
+  const railReport = report ? (
+    <SidebarMenuItem className="hidden group-data-[collapsible=icon]:block">
+      <SidebarMenuButton
+        asChild
+        tooltip={REPORT.label}
+        className={cn(NAV_BUTTON, onReport && CURRENT)}
+      >
+        <Link href={REPORT.href} aria-current={onReport ? 'page' : undefined} onClick={closeDrawer}>
+          <Wallet aria-hidden />
+          <span className="sr-only">{REPORT.label}</span>
+        </Link>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  ) : null;
+
   return (
     <Sidebar collapsible="icon" className="border-sidebar-border bg-sidebar">
       <SidebarHeader className="h-14 flex-row items-center border-b border-neutral-6 px-3 py-0">
@@ -174,81 +204,74 @@ export function AdminSidebar() {
         <nav aria-label="Staff">
           <SidebarGroup>
             <SidebarMenu className="gap-1">
-              {shell.screens.map((screen) => {
+              {listedScreens.map((screen, index, listed) => {
                 const item = SCREENS[screen];
+                const firstPromotion =
+                  PROMOTIONS.has(screen) &&
+                  index > 0 &&
+                  !PROMOTIONS.has(listed[index - 1] ?? 'campaigns');
                 const Icon = item.icon;
                 const current = isCurrent(item.href, pathname);
                 const count =
                   screen === 'partners' ? toReview : screen === 'support' ? supportCount : 0;
                 return (
-                  <SidebarMenuItem key={screen}>
-                    <SidebarMenuButton
-                      asChild
-                      tooltip={
-                        screen === 'partners'
-                          ? badgeTooltip(count)
-                          : screen === 'support'
-                            ? sidebarSupportName(count, 0)
-                            : item.label
-                      }
-                      className={cn(NAV_BUTTON, current && CURRENT)}
-                    >
-                      <Link
-                        href={item.href}
-                        aria-current={current ? 'page' : undefined}
-                        // One name, "Partners, 2 applications to review": a hidden part in its own
-                        // element would be read with a pause before the comma.
-                        aria-label={
-                          count === 0
-                            ? undefined
+                  <Fragment key={screen}>
+                    <SidebarMenuItem>
+                      {firstPromotion ? (
+                        <SidebarSeparator decorative className="mx-3 mt-1 mb-2" />
+                      ) : null}
+                      <SidebarMenuButton
+                        asChild
+                        tooltip={
+                          screen === 'partners'
+                            ? badgeTooltip(count)
                             : screen === 'support'
                               ? sidebarSupportName(count, 0)
-                              : `${item.label}${badgeSrText(count)}`
+                              : item.label
                         }
-                        onClick={closeDrawer}
+                        className={cn(NAV_BUTTON, current && CURRENT)}
                       >
-                        <Icon aria-hidden />
-                        <span className="group-data-[collapsible=icon]:sr-only">{item.label}</span>
-                        <CountBadge count={count} />
-                      </Link>
-                    </SidebarMenuButton>
-                    {screen === 'partners' && report ? (
-                      // Hidden on the rail (shadcn hides sub-items there): its own button follows.
-                      <SidebarMenuSub className="mx-0 mt-1 translate-x-0 border-l-0 px-0 py-0">
-                        <SidebarMenuSubItem>
-                          <Link
-                            href={REPORT.href}
-                            aria-current={onReport ? 'page' : undefined}
-                            onClick={closeDrawer}
-                            className={cn(SUB_BUTTON, onReport && CURRENT)}
-                          >
-                            {REPORT.label}
-                          </Link>
-                        </SidebarMenuSubItem>
-                      </SidebarMenuSub>
-                    ) : null}
-                  </SidebarMenuItem>
+                        <Link
+                          href={item.href}
+                          aria-current={current ? 'page' : undefined}
+                          // One name, "Partners, 2 applications to review": a hidden part in its own
+                          // element would be read with a pause before the comma.
+                          aria-label={
+                            count === 0
+                              ? undefined
+                              : screen === 'support'
+                                ? sidebarSupportName(count, 0)
+                                : `${item.label}${badgeSrText(count)}`
+                          }
+                          onClick={closeDrawer}
+                        >
+                          <Icon aria-hidden />
+                          <span className="group-data-[collapsible=icon]:sr-only">
+                            {item.label}
+                          </span>
+                          <CountBadge count={count} />
+                        </Link>
+                      </SidebarMenuButton>
+                      {screen === 'partners' && report ? (
+                        // Hidden on the rail (shadcn hides sub-items there): its own button follows.
+                        <SidebarMenuSub className="mx-0 mt-1 translate-x-0 border-l-0 px-0 py-0">
+                          <SidebarMenuSubItem>
+                            <Link
+                              href={REPORT.href}
+                              aria-current={onReport ? 'page' : undefined}
+                              onClick={closeDrawer}
+                              className={cn(SUB_BUTTON, onReport && CURRENT)}
+                            >
+                              {REPORT.label}
+                            </Link>
+                          </SidebarMenuSubItem>
+                        </SidebarMenuSub>
+                      ) : null}
+                    </SidebarMenuItem>
+                    {screen === 'partners' && report ? railReport : null}
+                  </Fragment>
                 );
               })}
-              {report ? (
-                // The rail (1024 to 1279 px) can't show sub-items, so the report gets its own icon.
-                <SidebarMenuItem className="hidden group-data-[collapsible=icon]:block">
-                  <SidebarMenuButton
-                    asChild
-                    tooltip={REPORT.label}
-                    className={cn(NAV_BUTTON, onReport && CURRENT)}
-                  >
-                    <Link
-                      href={REPORT.href}
-                      aria-current={onReport ? 'page' : undefined}
-                      onClick={closeDrawer}
-                    >
-                      <Wallet aria-hidden />
-                      <span className="sr-only">{REPORT.label}</span>
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ) : null}
             </SidebarMenu>
           </SidebarGroup>
         </nav>

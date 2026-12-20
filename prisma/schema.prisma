@@ -45,26 +45,33 @@ model User {
   /// F11 (U22): written at most every 5 minutes per account.
   lastSeenAt           DateTime? @map("last_seen_at")
 
-  sessions        Session[]
-  accounts        Account[]
-  twoFactors      TwoFactor[]
-  addresses       Address[]
-  partner         DeliveryPartner?
-  favorites       Favorite[]
-  orders          Order[]
-  redemptions     CouponRedemption[]
-  reviews         Review[]
-  partnerRatings  PartnerRating[]
-  supportCases    SupportCase[]        @relation("CaseCustomer")
-  reportsFiled    PartnerReport[]      @relation("ReportReporter")
-  notifications   Notification[]
-  blogPosts       BlogPost[]
-  uploads         Upload[]
-  contentVersions ContentVersion[]
-  soldOutDishes   MenuItem[]           @relation("MenuItemSoldOutBy")
-  bans            UserBan[]
-  accountEvents   UserAccountEvent[]
-  cardPrints      PaymentFingerprint[]
+  sessions         Session[]
+  accounts         Account[]
+  twoFactors       TwoFactor[]
+  addresses        Address[]
+  partner          DeliveryPartner?
+  favorites        Favorite[]
+  orders           Order[]
+  redemptions      CouponRedemption[]
+  reviews          Review[]
+  partnerRatings   PartnerRating[]
+  supportCases     SupportCase[]        @relation("CaseCustomer")
+  reportsFiled     PartnerReport[]      @relation("ReportReporter")
+  notifications    Notification[]
+  blogPosts        BlogPost[]
+  uploads          Upload[]
+  contentVersions  ContentVersion[]
+  soldOutDishes    MenuItem[]           @relation("MenuItemSoldOutBy")
+  bans             UserBan[]
+  accountEvents    UserAccountEvent[]
+  cardPrints       PaymentFingerprint[]
+  campaignsPaused  Campaign[]           @relation("CampaignPausedBy")
+  campaignsEnded   Campaign[]           @relation("CampaignEndedBy")
+  campaignsCreated Campaign[]           @relation("CampaignCreatedBy")
+  campaignsUpdated Campaign[]           @relation("CampaignUpdatedBy")
+  couponsCreated   Coupon[]             @relation("CouponCreatedBy")
+  couponsUpdated   Coupon[]             @relation("CouponUpdatedBy")
+  couponsDisabled  Coupon[]             @relation("CouponDisabledBy")
 
   @@index([phone])
   @@index([createdAt])
@@ -839,6 +846,18 @@ model Coupon {
   removedReason     String?            @map("removed_reason")
   removedMessage    String?            @map("removed_message")
   pool              String             @default("REAL")
+  /// F12 (Z8): only a customer's first counted order may use it (per-customer limit 1).
+  firstOrderOnly    Boolean            @default(false) @map("first_order_only")
+  /// Moves on every F12 terms change and switch, never on use counting.
+  version           Int                @default(1)
+  createdBy         String?            @map("created_by") @db.Uuid
+  updatedBy         String?            @map("updated_by") @db.Uuid
+  disabledAt        DateTime?          @map("disabled_at")
+  disabledBy        String?            @map("disabled_by") @db.Uuid
+  createdByUser     User?              @relation("CouponCreatedBy", fields: [createdBy], references: [id], onDelete: SetNull)
+  updatedByUser     User?              @relation("CouponUpdatedBy", fields: [updatedBy], references: [id], onDelete: SetNull)
+  disabledByUser    User?              @relation("CouponDisabledBy", fields: [disabledBy], references: [id], onDelete: SetNull)
+  events            CouponEvent[]
   refundCase        SupportCase?       @relation(fields: [refundCaseId], references: [id], onDelete: Restrict)
   sourceOrder       Order?             @relation("CreditSourceOrder", fields: [sourceOrderId], references: [id], onDelete: SetNull)
   parentCoupon      Coupon?            @relation("CreditLeftover", fields: [parentCouponId], references: [id], onDelete: SetNull)
@@ -868,6 +887,7 @@ model CouponRedemption {
   order         Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
   @@index([couponId, userId, status])
+  @@index([couponId, createdAt], map: "coupon_redemptions_coupon_created_idx")
   @@map("coupon_redemptions")
 }
 
@@ -877,26 +897,132 @@ enum CampaignPlacement {
   MENU_TOP
 }
 
+/// F12 (Z1): a campaign is a draft until published; its status comes from the instants
+/// (`campaigns/rules.ts`, `app_campaign_status`). Written only by the campaign database functions.
 model Campaign {
-  id        String            @id @default(uuid(7)) @db.Uuid
-  title     String
-  subtitle  String?
-  imageKey  String?           @map("image_key")
-  ctaLabel  String?           @map("cta_label")
-  ctaHref   String?           @map("cta_href")
-  placement CampaignPlacement
-  couponId  String?           @map("coupon_id") @db.Uuid
-  priority  Int               @default(0)
-  isActive  Boolean           @default(true) @map("is_active")
-  startsAt  DateTime          @map("starts_at")
-  endsAt    DateTime          @map("ends_at")
-  createdAt DateTime          @default(now()) @map("created_at")
-  updatedAt DateTime          @updatedAt @map("updated_at")
-  coupon    Coupon?           @relation(fields: [couponId], references: [id], onDelete: SetNull)
-  menuItems MenuItem[]
+  id              String            @id @default(uuid(7)) @db.Uuid
+  title           String
+  subtitle        String?
+  ctaLabel        String?           @map("cta_label")
+  ctaHref         String?           @map("cta_href")
+  placement       CampaignPlacement
+  couponId        String?           @map("coupon_id") @db.Uuid
+  /// Gap-spaced per placement (multiples of 1024); higher shows first.
+  priority        Int               @default(0)
+  startsAt        DateTime?         @map("starts_at")
+  endsAt          DateTime?         @map("ends_at")
+  createdAt       DateTime          @default(now()) @map("created_at")
+  updatedAt       DateTime          @updatedAt @map("updated_at")
+  publishedAt     DateTime?         @map("published_at")
+  firstLiveAt     DateTime?         @map("first_live_at")
+  endRecordedAt   DateTime?         @map("end_recorded_at")
+  pausedAt        DateTime?         @map("paused_at")
+  pausedBy        String?           @map("paused_by") @db.Uuid
+  endedEarlyAt    DateTime?         @map("ended_early_at")
+  endedBy         String?           @map("ended_by") @db.Uuid
+  imageUploadId   String?           @map("image_upload_id") @db.Uuid
+  imageUrl        String?           @map("image_url")
+  imageAlt        String?           @map("image_alt")
+  imageDecorative Boolean           @default(false) @map("image_decorative")
+  /// The content version: saves, restores and order changes.
+  version         Int               @default(1)
+  /// Moves on publish, reschedule, pause, resume, end now and undo; keys the start and end jobs.
+  scheduleVersion Int               @default(0) @map("schedule_version")
+  createdBy       String?           @map("created_by") @db.Uuid
+  updatedBy       String?           @map("updated_by") @db.Uuid
+  coupon          Coupon?           @relation(fields: [couponId], references: [id], onDelete: SetNull)
+  menuItems       MenuItem[]
+  imageUpload     Upload?           @relation(fields: [imageUploadId], references: [id], onDelete: Restrict)
+  pausedByUser    User?             @relation("CampaignPausedBy", fields: [pausedBy], references: [id], onDelete: SetNull)
+  endedByUser     User?             @relation("CampaignEndedBy", fields: [endedBy], references: [id], onDelete: SetNull)
+  createdByUser   User?             @relation("CampaignCreatedBy", fields: [createdBy], references: [id], onDelete: SetNull)
+  updatedByUser   User?             @relation("CampaignUpdatedBy", fields: [updatedBy], references: [id], onDelete: SetNull)
+  versions        CampaignVersion[]
+  events          CampaignEvent[]
 
-  @@index([placement, isActive, startsAt, endsAt])
   @@map("campaigns")
+}
+
+/// F12 (Z1.2): every saved version of a campaign's content and schedule, append-only.
+model CampaignVersion {
+  id              String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  campaignId      String            @map("campaign_id") @db.Uuid
+  version         Int
+  kind            String
+  placement       CampaignPlacement
+  title           String
+  subtitle        String?
+  couponId        String?           @map("coupon_id") @db.Uuid
+  dishIds         String[]          @default([]) @map("dish_ids") @db.Uuid
+  imageUploadId   String?           @map("image_upload_id") @db.Uuid
+  imageUrl        String?           @map("image_url")
+  imageAlt        String?           @map("image_alt")
+  imageDecorative Boolean           @default(false) @map("image_decorative")
+  ctaLabel        String?           @map("cta_label")
+  ctaHref         String?           @map("cta_href")
+  startsAt        DateTime?         @map("starts_at")
+  endsAt          DateTime?         @map("ends_at")
+  priority        Int
+  changedFields   String[]          @default([]) @map("changed_fields")
+  restoredFrom    Int?              @map("restored_from")
+  duplicatedFrom  String?           @map("duplicated_from") @db.Uuid
+  actorKind       String            @map("actor_kind")
+  actorId         String?           @map("actor_id") @db.Uuid
+  actorName       String            @map("actor_name")
+  actorRole       String            @map("actor_role")
+  idempotencyKey  String?           @unique @map("idempotency_key") @db.Uuid
+  at              DateTime
+  campaign        Campaign          @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, version], map: "campaign_versions_campaign_version_key")
+  @@map("campaign_versions")
+}
+
+/// F12: schedule events (scheduled, started, paused, ended and the rest), append-only.
+model CampaignEvent {
+  id              String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  campaignId      String         @map("campaign_id") @db.Uuid
+  kind            String
+  scheduleVersion Int            @map("schedule_version")
+  actorKind       String         @map("actor_kind")
+  actorId         String?        @map("actor_id") @db.Uuid
+  actorName       String         @map("actor_name")
+  actorRole       String         @map("actor_role")
+  data            Json           @default("{}")
+  undoUntil       DateTime?      @map("undo_until")
+  undoOf          String?        @unique @map("undo_of") @db.Uuid
+  idempotencyKey  String?        @unique @map("idempotency_key") @db.Uuid
+  at              DateTime
+  campaign        Campaign       @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  undoes          CampaignEvent? @relation("CampaignEventUndo", fields: [undoOf], references: [id], onDelete: Cascade)
+  undoneBy        CampaignEvent? @relation("CampaignEventUndo")
+
+  @@index([campaignId, at], map: "campaign_events_campaign_idx")
+  @@map("campaign_events")
+}
+
+/// F12 (A117.5): the history of a public coupon, append-only. Never written for store credit.
+model CouponEvent {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  couponId       String       @map("coupon_id") @db.Uuid
+  kind           String
+  changes        Json         @default("[]")
+  stepUp         String       @default("none") @map("step_up")
+  actorKind      String       @map("actor_kind")
+  actorId        String?      @map("actor_id") @db.Uuid
+  actorName      String       @map("actor_name")
+  actorRole      String       @map("actor_role")
+  version        Int
+  undoUntil      DateTime?    @map("undo_until")
+  undoOf         String?      @unique @map("undo_of") @db.Uuid
+  idempotencyKey String?      @unique @map("idempotency_key") @db.Uuid
+  at             DateTime
+  coupon         Coupon       @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  undoes         CouponEvent? @relation("CouponEventUndo", fields: [undoOf], references: [id], onDelete: Cascade)
+  undoneBy       CouponEvent? @relation("CouponEventUndo")
+
+  @@index([couponId, at], map: "coupon_events_coupon_idx")
+  @@map("coupon_events")
 }
 
 // ------------------------------------------------------------------ feedback
@@ -1466,6 +1592,7 @@ model Upload {
   partnerPhotos    DeliveryPartner[] @relation("PartnerPhoto")
   partnerDocuments DeliveryPartner[] @relation("PartnerDocument")
   casePhoto        CasePhoto?
+  campaigns        Campaign[]
 
   @@index([ownerId, purpose])
   @@map("uploads")

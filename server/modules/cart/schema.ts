@@ -217,8 +217,10 @@ export type QuoteLine = z.infer<typeof quoteLineSchema>;
  * Only R9 keeps the code attached as "Not applied yet" (status notApplied).
  */
 export const promoReasonSchema = z.discriminatedUnion('code', [
-  /** R1: unknown, switched off, or someone else's personal code. Nothing else is revealed. */
+  /** R1: unknown, or someone else's personal code (switched off or not). Nothing else is revealed. */
   z.object({ code: z.literal('notFound'), rule: z.literal('R1') }),
+  /** F12 (S5.5): a public code switched off. It costs no guessing point. */
+  z.object({ code: z.literal('switchedOff'), rule: z.literal('R1') }),
   z.object({ code: z.literal('notStarted'), rule: z.literal('R2'), startsAt: instant }),
   z.object({ code: z.literal('ended'), rule: z.literal('R3'), endedAt: instant }),
   z.object({ code: z.literal('usedUp'), rule: z.literal('R4') }),
@@ -226,7 +228,11 @@ export const promoReasonSchema = z.discriminatedUnion('code', [
     code: z.literal('signInRequired'),
     rule: z.literal('R5'),
     perCustomer: z.int().min(1),
+    /** F12: why sign-in is needed. Always sent by the server; optional for older fixtures. */
+    why: z.enum(['perCustomer', 'firstOrder']).optional(),
   }),
+  /** F12 R10 (§13.1): first order only, and the customer has a counted order. */
+  z.object({ code: z.literal('notFirstOrder'), rule: z.literal('R10') }),
   z.object({
     code: z.literal('alreadyUsed'),
     rule: z.literal('R6'),
@@ -291,6 +297,12 @@ export const quotePromoSchema = z.object({
   /** With reason rateLimited: seconds until codes can be tried again. */
   retryAfterSeconds: z.int().min(1).nullable(),
   /**
+   * F12 (S3.7, S7.1): for a code that ended, was switched off or ran out, the sentence the cart
+   * shows when the code was applied before ("THAI20 ended at 9:00 pm, so it's no longer applied.
+   * Your total is now $53.97."). Always sent by the server; optional for older fixtures.
+   */
+  takenOffMessage: z.string().nullable().optional(),
+  /**
    * F10 (S5.2, M6): the code is one of the caller's store credits. `code` is then empty and the
    * receipt reads "Store credit (from order 1042)". `leftoverCents`: what comes back as a new
    * credit after delivery when the food is less than the credit (M6.3).
@@ -344,6 +356,8 @@ export const quoteOfferSchema = z.object({
   message: z.string().nullable(),
   /** What it would save on this cart now. */
   amountCents: cents,
+  /** F12 (§13.3): for a first order only. Always sent by the server; optional for fixtures. */
+  firstOrderOnly: z.boolean().optional(),
 });
 export type QuoteOffer = z.infer<typeof quoteOfferSchema>;
 
