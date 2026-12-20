@@ -4,6 +4,7 @@ import { isStaff, type Permission } from '@/server/auth/roles';
 import { getActor, getSession, requirePermission, type UserActor } from '@/server/auth/session';
 import { AppError, forbidden, unauthenticated } from '@/server/errors';
 import { networkOf } from '@/server/client-ip';
+import { limitKeyOf } from '@/server/limit-key';
 import { logger } from '@/server/logger';
 import { PENDING_BAN_ROUTES } from '@/server/modules/users/rules';
 import { clientIp } from '@/server/request';
@@ -126,7 +127,7 @@ export function partnerRoute<T>(options: {
         options.rateLimit,
         options.rateLimitBy === 'session' && sessionId
           ? `session:${sessionId}`
-          : `user:${actor.userId}`,
+          : await limitKeyOf(actor),
       );
       const body = await readBody(request);
       const result = await options.handler({
@@ -188,7 +189,7 @@ export function staffRoute(options: {
       if (!isSameOrigin(request)) throw forbidden();
       const actor = await requirePermission(options.permission, { write: false });
       if (!isStaff(actor.role)) throw forbidden();
-      await enforceRateLimit(options.rateLimit, `user:${actor.userId}`);
+      await enforceRateLimit(options.rateLimit, await limitKeyOf(actor));
       const body = await readBody(request);
       return await options.handler({ actor, body, params: await readParams(context) });
     } catch (error) {
@@ -277,7 +278,7 @@ export function staffReadRoute<Schema extends z.ZodType, T>(options: {
       const actor = await requirePermission(options.permission, { write: false });
       if (actor.kind !== 'user' || actor.pendingBan) throw unauthenticated();
       if (!isStaff(actor.role)) throw forbidden();
-      await enforceRateLimit(options.rateLimit, `user:${actor.userId}`);
+      await enforceRateLimit(options.rateLimit, await limitKeyOf(actor));
       const raw = method === 'POST' ? await readBody(request) : readQueryInput(request);
       const params = await readParams(context);
       if (!isRecord(raw)) throw new AppError('INVALID_INPUT', 'Check the request.', 422);

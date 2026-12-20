@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { periodAllowed, splitPeriod } from '@/lib/realtime/channels';
 import { getActor, getSession } from '@/server/auth/session';
 import { AppError, forbidden, invalidInput, unauthenticated } from '@/server/errors';
+import { limitKeyOf } from '@/server/limit-key';
 import { canSubscribe } from '@/server/modules/realtime/service';
 import { signSubscription } from '@/server/realtime/pusher';
 import { isSameOrigin } from '@/server/security/origin';
@@ -24,7 +25,7 @@ export async function POST(request: Request) {
 
     const actor = await getActor();
     if (actor.kind !== 'user') throw unauthenticated();
-    await enforceRateLimit('realtime.auth', `user:${actor.userId}`);
+    await enforceRateLimit('realtime.auth', await limitKeyOf(actor));
 
     const parsed = subscriptionRequest.safeParse(
       Object.fromEntries(new URLSearchParams(await request.text())),

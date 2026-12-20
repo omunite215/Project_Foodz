@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { getActor, requirePermission } from '@/server/auth/session';
 import type { Permission } from '@/server/auth/roles';
 import { AppError, demoReadOnly, unauthenticated } from '@/server/errors';
+import { limitKeyOf } from '@/server/limit-key';
 import { logger } from '@/server/logger';
 import { requestInfo } from '@/server/request';
 import { enforceRateLimit, type RateLimitPolicy } from '@/server/security/rate-limit';
@@ -76,6 +77,6 @@ export const userAction = base.use(async ({ next, metadata }) => {
   if (!metadata.permission && metadata.write && actor.isDemo) {
     throw demoReadOnly(metadata.demoMessage);
   }
-  await enforceRateLimit(metadata.rateLimit ?? 'action.default', `user:${actor.userId}`);
+  await enforceRateLimit(metadata.rateLimit ?? 'action.default', await limitKeyOf(actor));
   return next({ ctx: { actor } });
 });

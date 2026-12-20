@@ -29,7 +29,7 @@ const PROMO_UNAVAILABLE =
 const TOO_MANY_CODES = 'Too many codes tried. You can try again in {wait}.';
 
 /** Requests allowed per window, keyed by caller (user id, email hash or IP). */
-const POLICIES = {
+export const POLICIES = {
   // Failed sign-ins only (successes are refunded); per email and per network.
   'auth.sign-in.email': {
     points: 5,
@@ -460,6 +460,8 @@ const POLICIES = {
   // minute; a few tabs with a handful of channels each stay well under this.
   'realtime.auth': { points: 240, duration: 60 },
   'upload.request': { points: 30, duration: 600 },
+  // Polled every 1.5 s while an upload is checked, a few uploads at a time (F12.5 L4).
+  'upload.status': { points: 240, duration: 60 },
   // Address suggestions while typing (debounced in the browser).
   'geo.search': { points: 30, duration: 60 },
   'geo.check': { points: 60, duration: 60 },
@@ -523,7 +525,8 @@ const POLICIES = {
   },
   'coupon.suggest': { points: 30, duration: 600 },
   // F16: the overview's section reads; nine sections a page, each read again on every range.
-  'analytics.read': { points: 300, duration: 60 },
+  // F17 L4: each read can hold a connection for up to 25 s, and at most three run at once.
+  'analytics.read': { points: 120, duration: 60 },
   // F17: the inbox, its read marks, its settings and the staff Needs attention card.
   'notifications.read': { points: 120, duration: 60 },
   'notifications.mark': { points: 120, duration: 60 },

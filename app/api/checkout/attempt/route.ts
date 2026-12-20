@@ -1,5 +1,6 @@
 import { getActor } from '@/server/auth/session';
 import { AppError, forbidden, invalidInput, unauthenticated } from '@/server/errors';
+import { limitKeyOf } from '@/server/limit-key';
 import { attemptStatusInput } from '@/server/modules/orders/schema';
 import { getAttemptStatus } from '@/server/modules/orders/service';
 import { enforceRateLimit } from '@/server/security/rate-limit';
@@ -22,7 +23,7 @@ export async function GET(request: Request) {
 
     const actor = await getActor();
     if (actor.kind !== 'user') throw unauthenticated();
-    await enforceRateLimit('order.status', `user:${actor.userId}`);
+    await enforceRateLimit('order.status', await limitKeyOf(actor));
 
     const parsed = attemptStatusInput.safeParse({
       attemptKey: new URL(request.url).searchParams.get('key'),

@@ -4,6 +4,7 @@ import { displayPhone } from '@/lib/phone';
 import { isRole } from '@/server/auth/roles';
 import type { UserActor } from '@/server/auth/session';
 import { runAs } from '@/server/db/context';
+import { limitKeyOf } from '@/server/limit-key';
 import { getStoreStatus } from '@/server/modules/menu/service';
 import { stepUpFreshUntilFor } from '@/server/modules/staff/service';
 import { enforceRateLimit } from '@/server/security/rate-limit';
@@ -207,7 +208,7 @@ export async function getUsersPage(
   now = new Date(),
 ): Promise<UsersPage> {
   const kinds = query.q ? classifySearch(query.q) : null;
-  if (kinds) await enforceRateLimit('user.search', `user:${actor.userId}`);
+  if (kinds) await enforceRateLimit('user.search', await limitKeyOf(actor));
   const { timeZone } = await getStoreStatus(now);
   const staffTab = actor.role === 'admin';
   const tab = query.tab === 'staff' && !staffTab ? 'all' : query.tab;

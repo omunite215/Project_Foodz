@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { AppError } from '@/server/errors';
+import { limitedRead } from '@/server/limit-key';
 import {
   getCampaignsPage,
   getPlacementsNow,
@@ -33,8 +34,15 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Se
     );
   }
   const address = campaignsAddressFrom(await searchParams);
-  const listing = getCampaignsPage(access.actor, address.query).catch(async (error: unknown) => {
-    // Too many reads this hour: the list shows without the search.
+  // A search in the address counts against the list's own read limit (F12.5 L1).
+  const listing = (
+    address.query.q
+      ? limitedRead('campaign.read', access.actor, () =>
+          getCampaignsPage(access.actor, address.query),
+        )
+      : getCampaignsPage(access.actor, address.query)
+  ).catch(async (error: unknown) => {
+    // Too many reads: the list shows without the search.
     if (!(error instanceof AppError) || error.code !== 'RATE_LIMITED' || !address.query.q)
       throw error;
     return getCampaignsPage(access.actor, { ...address.query, q: '' });

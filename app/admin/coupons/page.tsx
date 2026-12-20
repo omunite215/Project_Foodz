@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { AppError } from '@/server/errors';
+import { limitedRead } from '@/server/limit-key';
 import { getCouponsPage } from '@/server/modules/coupons/directory';
 import { AdminPage } from '@/components/admin/admin-page';
 import { StaffGate } from '@/components/admin/staff-gate';
@@ -31,9 +32,12 @@ export default async function CouponsPage({ searchParams }: { searchParams: Sear
   let initial;
   let notice: string | null = null;
   try {
-    initial = await getCouponsPage(access.actor, query);
+    // A search in the address counts against the list's own read limit (F12.5 L1).
+    initial = await (query.q
+      ? limitedRead('coupon.read', access.actor, () => getCouponsPage(access.actor, query))
+      : getCouponsPage(access.actor, query));
   } catch (error) {
-    // Too many reads this hour: the list shows without the search, with the real wait.
+    // Too many reads: the list shows without the search, with the real wait.
     if (!(error instanceof AppError) || error.code !== 'RATE_LIMITED' || !query.q) throw error;
     initial = await getCouponsPage(access.actor, { ...query, q: '' });
     notice = error.message;

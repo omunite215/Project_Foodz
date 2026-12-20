@@ -112,3 +112,182 @@ new checksum against the source, and commit it.
 
 Nothing has been deployed, so the Inngest start
 flags and the CloudFront-to-ALB secret header are untested against a real account.
+
+## Rate limits
+
+Every limit in `server/security/rate-limit.ts`: the requests it allows in its window, what it does
+while Redis is down (most allow, so an outage doesn't take the site down; the guards against
+guessing refuse), and what it counts per. `tests/unit/rate-limit-inventory.test.ts` fails when
+this table and the code differ; run it with `UPDATE_RATE_LIMITS=1` to rewrite the table.
+
+<!-- rate-limits:start -->
+
+| Limit                         | Allowed                 | Window | Redis down | Counted per       |
+| ----------------------------- | ----------------------- | ------ | ---------- | ----------------- |
+| `auth.sign-in.email`          | 5, then blocked 5 min   | 1 min  | refuses    | email             |
+| `auth.sign-in.ip`             | 20, then blocked 5 min  | 1 min  | refuses    | network           |
+| `auth.sign-up`                | 3                       | 10 min | allows     | network           |
+| `auth.sign-up.any`            | 10                      | 10 min | allows     | network           |
+| `auth.password-reset.email`   | 3                       | 15 min | refuses    | email             |
+| `auth.password-reset.ip`      | 10                      | 15 min | refuses    | network           |
+| `auth.reset-password`         | 5                       | 15 min | refuses    | network           |
+| `auth.verify-email.cooldown`  | 1                       | 1 min  | allows     | account           |
+| `auth.verify-email`           | 5                       | 1 h    | allows     | account           |
+| `auth.change-email`           | 5                       | 1 h    | allows     | account           |
+| `auth.change-password`        | 5                       | 15 min | refuses    | account           |
+| `auth.two-factor`             | 10                      | 5 min  | refuses    | network           |
+| `auth.default`                | 60                      | 1 min  | allows     | caller or network |
+| `auth.demo-sign-in`           | 10                      | 1 min  | allows     | network           |
+| `email.account-exists`        | 1                       | 1 h    | allows     | email             |
+| `coupon.miss.user`            | 10, then blocked 10 min | 15 min | refuses    | account           |
+| `coupon.miss.ip`              | 30, then blocked 10 min | 15 min | refuses    | network           |
+| `cart.quote`                  | 120                     | 1 min  | allows     | network           |
+| `favorites.write`             | 60                      | 1 min  | allows     | caller            |
+| `favorites.read`              | 120                     | 1 min  | allows     | caller            |
+| `order.place.user`            | 10                      | 1 h    | allows     | caller            |
+| `order.place.ip`              | 30                      | 1 h    | allows     | network           |
+| `payment.decline.user`        | 4, then blocked 1 h     | 1 h    | allows     | account           |
+| `payment.decline.ip`          | 19, then blocked 1 h    | 1 h    | allows     | network           |
+| `order.status`                | 120                     | 1 min  | allows     | caller            |
+| `order.read`                  | 120                     | 1 min  | allows     | caller            |
+| `order.cancel`                | 10                      | 1 h    | allows     | caller            |
+| `order.pay`                   | 20                      | 10 min | allows     | caller            |
+| `cards.read`                  | 60                      | 1 min  | allows     | caller            |
+| `cards.write`                 | 20                      | 10 min | allows     | caller            |
+| `webhook.stripe`              | 600                     | 1 min  | allows     | network           |
+| `menu.check`                  | 60                      | 1 min  | allows     | network           |
+| `board.read`                  | 120                     | 1 min  | allows     | caller            |
+| `order.find`                  | 60                      | 1 min  | allows     | caller            |
+| `order.move`                  | 120                     | 1 min  | allows     | caller            |
+| `order.undo`                  | 60                      | 1 min  | allows     | caller            |
+| `order.move-back`             | 30                      | 1 h    | allows     | caller            |
+| `order.refuse`                | 20                      | 1 h    | allows     | caller            |
+| `order.staff-cancel`          | 30                      | 1 h    | allows     | caller            |
+| `order.handover`              | 30                      | 1 h    | allows     | caller            |
+| `order.reorder`               | 30                      | 1 min  | allows     | caller            |
+| `menu.availability`           | 60                      | 1 h    | allows     | caller            |
+| `staff.step-up`               | 10                      | 10 min | refuses    | account           |
+| `contact.submit`              | 3                       | 10 min | allows     | reserved          |
+| `support.create`              | 5                       | 1 h    | allows     | reserved          |
+| `delivery.otp`                | 5                       | 15 min | refuses    | account           |
+| `partner.location`            | 1                       | 2 s    | allows     | caller            |
+| `partner.apply`               | 5                       | 1 h    | allows     | caller            |
+| `partner.application-edit`    | 20                      | 1 h    | allows     | caller            |
+| `partner.withdraw`            | 5                       | 1 h    | allows     | caller            |
+| `partner.availability`        | 30                      | 10 min | allows     | caller            |
+| `partner.me`                  | 60                      | 1 min  | allows     | caller            |
+| `partner.review-read`         | 120                     | 1 min  | allows     | caller            |
+| `partner.document-link`       | 60                      | 1 min  | allows     | caller            |
+| `partner.decide`              | 120                     | 1 h    | allows     | caller            |
+| `partner.suspend`             | 20                      | 1 h    | allows     | caller            |
+| `partner.reinstate`           | 20                      | 1 h    | allows     | caller            |
+| `user.read`                   | 120                     | 1 min  | allows     | caller            |
+| `user.search`                 | 300                     | 1 h    | allows     | caller            |
+| `user.ban`                    | 60                      | 1 h    | allows     | caller            |
+| `user.undo`                   | 30                      | 1 h    | allows     | caller            |
+| `user.unban`                  | 30                      | 1 h    | allows     | caller            |
+| `user.ban-change`             | 30                      | 1 h    | allows     | caller            |
+| `user.sign-out-all`           | 30                      | 1 h    | allows     | caller            |
+| `user.role-change`            | 10                      | 1 h    | allows     | caller            |
+| `auth.ban-screen`             | 10                      | 1 min  | allows     | network           |
+| `account.two-factor-password` | 5, then blocked 5 min   | 5 min  | allows     | account           |
+| `account.two-factor-code`     | 5, then blocked 15 min  | 15 min | allows     | account           |
+| `partner.offer-answer`        | 30                      | 1 min  | allows     | caller            |
+| `partner.offer-current`       | 30                      | 1 min  | allows     | caller            |
+| `partner.give-back`           | 10                      | 1 h    | allows     | caller            |
+| `partner.practice-offer`      | 10                      | 1 h    | allows     | session           |
+| `delivery.read`               | 120                     | 1 min  | allows     | caller            |
+| `delivery.staff-offer`        | 60                      | 1 h    | allows     | caller            |
+| `delivery.take-off`           | 30                      | 1 h    | allows     | caller            |
+| `delivery.restart`            | 30                      | 1 h    | allows     | caller            |
+| `delivery.courier-photo`      | 60                      | 1 min  | allows     | caller            |
+| `partner.delivery-step`       | 30                      | 1 min  | allows     | caller            |
+| `partner.problem`             | 10                      | 1 h    | allows     | account           |
+| `partner.problem-route`       | 120                     | 1 h    | allows     | caller            |
+| `partner.problem-urgent`      | 30                      | 1 h    | allows     | account           |
+| `tracking.map`                | 120                     | 1 min  | allows     | caller            |
+| `tracking.confirm`            | 60                      | 1 h    | allows     | caller            |
+| `tracking.demo-run`           | 6                       | 1 h    | allows     | caller            |
+| `rating.submit`               | 30                      | 1 h    | allows     | caller            |
+| `rating.moderate`             | 120                     | 1 h    | allows     | caller            |
+| `earnings.cash-record`        | 60                      | 1 h    | allows     | caller            |
+| `earnings.adjust`             | 30                      | 1 h    | allows     | caller            |
+| `earnings.payout`             | 30                      | 1 h    | allows     | caller            |
+| `report.export`               | 20                      | 1 h    | allows     | caller            |
+| `earnings.read`               | 60                      | 1 min  | allows     | caller            |
+| `earnings.goal`               | 20                      | 10 min | allows     | caller            |
+| `earnings.staff-read`         | 120                     | 1 min  | allows     | caller            |
+| `help.request`                | 10                      | 24 h   | allows     | account           |
+| `help.message`                | 20                      | 1 h    | allows     | account           |
+| `help.read`                   | 120                     | 1 min  | allows     | caller            |
+| `report.courier`              | 5                       | 24 h   | allows     | caller            |
+| `partner.report`              | 10                      | 24 h   | allows     | account           |
+| `partner.report-route`        | 120                     | 24 h   | allows     | caller            |
+| `partner.report-urgent`       | 30                      | 24 h   | allows     | account           |
+| `partner.report-read`         | 60                      | 1 min  | allows     | caller            |
+| `upload.support-photo`        | 30                      | 1 h    | allows     | account           |
+| `support.decide`              | 120                     | 1 h    | allows     | caller            |
+| `support.read`                | 120                     | 1 min  | allows     | caller            |
+| `support.route`               | 30                      | 10 min | allows     | reserved          |
+| `support.photo-link`          | 120                     | 10 min | allows     | caller            |
+| `realtime.auth`               | 240                     | 1 min  | allows     | caller            |
+| `upload.request`              | 30                      | 10 min | allows     | caller            |
+| `upload.status`               | 240                     | 1 min  | allows     | caller            |
+| `geo.search`                  | 30                      | 1 min  | allows     | caller            |
+| `geo.check`                   | 60                      | 1 min  | allows     | caller            |
+| `geo.guest-search`            | 30                      | 1 min  | allows     | network           |
+| `geo.guest-check`             | 30                      | 1 min  | allows     | network           |
+| `geo.photon`                  | 60                      | 1 min  | allows     | site              |
+| `address.write`               | 30                      | 10 min | allows     | caller            |
+| `account.update`              | 20                      | 10 min | allows     | caller            |
+| `account.devices`             | 30                      | 10 min | allows     | caller            |
+| `account.export`              | 5                       | 1 h    | allows     | caller            |
+| `account.delete`              | 5                       | 15 min | refuses    | caller            |
+| `campaign.read`               | 120                     | 1 min  | allows     | caller            |
+| `campaign.notes`              | 240                     | 1 min  | allows     | caller            |
+| `campaign.write`              | 120                     | 1 h    | allows     | caller            |
+| `coupon.read`                 | 120                     | 1 min  | allows     | caller            |
+| `coupon.preview`              | 240                     | 1 min  | allows     | caller            |
+| `coupon.uses`                 | 300                     | 1 h    | allows     | caller            |
+| `coupon.create`               | 20                      | 1 h    | allows     | caller            |
+| `coupon.update`               | 60                      | 1 h    | allows     | caller            |
+| `coupon.switch`               | 60                      | 1 h    | allows     | caller            |
+| `coupon.suggest`              | 30                      | 10 min | allows     | caller            |
+| `analytics.read`              | 120                     | 1 min  | allows     | caller            |
+| `notifications.read`          | 120                     | 1 min  | allows     | caller            |
+| `notifications.mark`          | 120                     | 1 min  | allows     | caller            |
+| `notifications.settings`      | 60                      | 1 h    | refuses    | caller            |
+| `attention.read`              | 120                     | 1 min  | allows     | caller            |
+| `unsubscribe.bad`             | 20                      | 10 min | refuses    | network           |
+| `unsubscribe.ceiling`         | 300                     | 1 min  | allows     | network           |
+| `unsubscribe.user`            | 10                      | 1 min  | allows     | account           |
+| `unsubscribe.page`            | 30                      | 1 min  | allows     | account           |
+| `audit.read`                  | 120                     | 1 min  | allows     | caller            |
+| `audit.search`                | 60                      | 1 min  | allows     | caller            |
+| `audit.export`                | 5                       | 1 h    | refuses    | reserved          |
+| `settings.read`               | 120                     | 1 min  | allows     | caller            |
+| `settings.preview`            | 60                      | 1 min  | allows     | caller            |
+| `settings.write`              | 30                      | 1 h    | refuses    | caller            |
+| `orders.pause`                | 20                      | 1 h    | allows     | caller            |
+| `menu.read`                   | 120                     | 1 min  | allows     | caller            |
+| `menu.field-check`            | 240                     | 1 min  | allows     | caller            |
+| `menu.impact`                 | 120                     | 1 min  | allows     | caller            |
+| `menu.save`                   | 120                     | 1 h    | allows     | caller            |
+| `menu.price`                  | 60                      | 1 h    | allows     | caller            |
+| `menu.state`                  | 60                      | 1 h    | allows     | caller            |
+| `menu.delete`                 | 20                      | 1 h    | allows     | caller            |
+| `menu.order`                  | 60                      | 1 h    | allows     | caller            |
+| `menu.undo`                   | 120                     | 1 h    | allows     | caller            |
+| `search`                      | 60                      | 1 min  | allows     | network           |
+| `action.default`              | 60                      | 1 min  | allows     | caller or network |
+
+- **caller**: The signed-in account. A shared demo account counts per visitor (network and session), so one visitor can't use up the others.
+- **account**: The account itself, demo or not: guards against guessing and per-account caps.
+- **network**: The client's IPv4 address, or its IPv6 /64.
+- **email**: A hash of the email address.
+- **session**: The browser session.
+- **site**: One counter for the whole site.
+- **caller or network**: The caller when signed in, otherwise the network.
+- **reserved**: Kept for a page that is not in this build yet.
+
+<!-- rate-limits:end -->
