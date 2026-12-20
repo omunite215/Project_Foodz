@@ -210,14 +210,18 @@ export async function submitContact(
   // A repeat of a key already stored answers its first result and spends nothing.
   const replay = await runAsSystem('contact replay check', (ctx) => repo.findByKey(ctx, input.key));
   if (replay) {
+    // The same sender only with a readable address equal to the stored one; the answer echoes
+    // the address this request sent, never the stored one (F14 security L1).
+    const sent = address?.toLowerCase() ?? null;
     const sameSender =
-      replay.user_id === (viewer?.userId ?? null) &&
-      (address === null || replay.email === address.toLowerCase());
-    if (!sameSender) throw conflict('This form was already used. Reload the page to send again.');
+      replay.user_id === (viewer?.userId ?? null) && sent !== null && replay.email === sent;
+    if (!sameSender || sent === null) {
+      throw conflict('This form was already used. Reload the page to send again.');
+    }
     return {
       reference: Number(replay.number),
       firstName: firstNameOf(replay.name),
-      email: replay.email,
+      email: sent,
       topic: isContactTopic(replay.topic) ? replay.topic : 'other',
       demo: replay.pool === 'DEMO',
       replayed: true,
