@@ -221,7 +221,7 @@ export function SettingsScreen({ initial }: { initial: StoreSettingsPage }) {
   const router = useRouter();
   const id = useId();
   const [drafts, setDrafts] = useState(() => draftsOf(initial.values));
-  const [seen, setSeen] = useState(initial);
+  const [seenVersion, setSeenVersion] = useState(initial.version);
   const [reviewing, setReviewing] = useState<{
     change: SectionChange;
     preview: StoreChangePreview;
@@ -232,9 +232,10 @@ export function SettingsScreen({ initial }: { initial: StoreSettingsPage }) {
   const [saved, setSaved] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
 
-  // The server's page after a save or a refresh: take its values once.
-  if (initial !== seen) {
-    setSeen(initial);
+  // A new saved version (after a save, or "Load the latest"): take its values once. Other
+  // re-reads (a pause, a session check) keep what the person is typing.
+  if (initial.version !== seenVersion) {
+    setSeenVersion(initial.version);
     setDrafts(draftsOf(initial.values));
   }
 
@@ -508,57 +509,64 @@ export function SettingsScreen({ initial }: { initial: StoreSettingsPage }) {
                   hours: { ...current.hours, [weekday]: { ...current.hours[weekday], ...patch } },
                 }));
               return (
-                <li
-                  key={weekday}
-                  className="grid gap-3 py-3 first:pt-0 sm:grid-cols-[8rem_7rem_1fr] sm:items-center"
-                >
-                  <span className="text-body-4 font-medium text-neutral-1">{name}</span>
-                  <CheckboxRow
-                    id={`${id}-${weekday}-closed`}
-                    label="Closed"
-                    checked={day.closed}
-                    disabled={readOnly}
-                    onChange={(closed) => setDay({ closed })}
-                  />
-                  {day.closed ? (
-                    <span className="text-body-5 text-neutral-3">Closed all day</span>
-                  ) : (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <label className="sr-only" htmlFor={`${id}-${weekday}-open`}>
-                        {name} opens
-                      </label>
-                      <select
-                        id={`${id}-${weekday}-open`}
-                        value={day.open}
-                        onChange={(event) => setDay({ open: event.target.value })}
-                        className="h-11 rounded-xl border border-input bg-white px-3 text-body-4 text-neutral-2 tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid disabled:bg-neutral-7"
-                      >
-                        {QUARTER_HOURS.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
-                      <span aria-hidden className="text-body-5 text-neutral-3">
-                        to
-                      </span>
-                      <label className="sr-only" htmlFor={`${id}-${weekday}-close`}>
-                        {name} closes
-                      </label>
-                      <select
-                        id={`${id}-${weekday}-close`}
-                        value={day.close}
-                        onChange={(event) => setDay({ close: event.target.value })}
-                        className="h-11 rounded-xl border border-input bg-white px-3 text-body-4 text-neutral-2 tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid disabled:bg-neutral-7"
-                      >
-                        {QUARTER_HOURS.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
+                <li key={weekday}>
+                  <fieldset
+                    aria-labelledby={`${id}-${weekday}-name`}
+                    className="m-0 grid min-w-0 gap-3 border-0 p-0 py-3 sm:grid-cols-[8rem_7rem_1fr] sm:items-center"
+                  >
+                    <span
+                      id={`${id}-${weekday}-name`}
+                      className="text-body-4 font-medium text-neutral-1"
+                    >
+                      {name}
+                    </span>
+                    <CheckboxRow
+                      id={`${id}-${weekday}-closed`}
+                      label="Closed"
+                      checked={day.closed}
+                      disabled={readOnly}
+                      onChange={(closed) => setDay({ closed })}
+                    />
+                    {day.closed ? (
+                      <span className="text-body-5 text-neutral-3">Closed all day</span>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="sr-only" htmlFor={`${id}-${weekday}-open`}>
+                          {name} opens
+                        </label>
+                        <select
+                          id={`${id}-${weekday}-open`}
+                          value={day.open}
+                          onChange={(event) => setDay({ open: event.target.value })}
+                          className="h-11 rounded-xl border border-input bg-white px-3 text-body-4 text-neutral-2 tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid disabled:bg-neutral-7"
+                        >
+                          {QUARTER_HOURS.map((option) => (
+                            <option key={option.value} value={option.value}>
+                              {option.label}
+                            </option>
+                          ))}
+                        </select>
+                        <span aria-hidden className="text-body-5 text-neutral-3">
+                          to
+                        </span>
+                        <label className="sr-only" htmlFor={`${id}-${weekday}-close`}>
+                          {name} closes
+                        </label>
+                        <select
+                          id={`${id}-${weekday}-close`}
+                          value={day.close}
+                          onChange={(event) => setDay({ close: event.target.value })}
+                          className="h-11 rounded-xl border border-input bg-white px-3 text-body-4 text-neutral-2 tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid disabled:bg-neutral-7"
+                        >
+                          {QUARTER_HOURS.map((option) => (
+                            <option key={option.value} value={option.value}>
+                              {option.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </fieldset>
                 </li>
               );
             })}
