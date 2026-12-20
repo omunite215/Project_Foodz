@@ -999,20 +999,17 @@ export async function banEffects(ctx: DbContext, banId: string): Promise<EffectD
 }
 
 export async function signInAttempts(ctx: DbContext, userId: string, since: Date) {
+  // F18 §7.3: through a function, since the log is ADMIN's to read.
   const rows = await db(ctx).$queryRaw<{ count: number; lastAt: Date | null }[]>`
-    SELECT count(*)::int AS count, max(created_at) AS "lastAt" FROM audit_logs
-    WHERE action = 'auth.sign-in-failed' AND target_id = ${userId} AND data ->> 'reason' = 'suspended'
-      AND created_at >= ${since}`;
+    SELECT count::int AS count, last_at AS "lastAt" FROM app_suspended_attempts(${userId}::uuid, ${since})`;
   return rows[0] ?? { count: 0, lastAt: null };
 }
 
-export async function attemptDays(ctx: DbContext, userId: string, timeZone: string) {
+/** By store day, inside the 13-month entry floor (F18 finding 14). */
+export async function attemptDays(ctx: DbContext, userId: string) {
   return db(ctx).$queryRaw<{ day: string; count: number; lastAt: Date }[]>`
-    SELECT to_char(timezone(${timeZone}, timezone('UTC', created_at)), 'YYYY-MM-DD') AS day, count(*)::int AS count,
-      max(created_at) AS "lastAt"
-    FROM audit_logs
-    WHERE action = 'auth.sign-in-failed' AND target_id = ${userId} AND data ->> 'reason' = 'suspended'
-    GROUP BY 1 ORDER BY 1 DESC LIMIT 400`;
+    SELECT to_char(day, 'YYYY-MM-DD') AS day, count::int AS count, last_at AS "lastAt"
+    FROM app_suspended_attempt_days(${userId}::uuid)`;
 }
 
 export interface HistoryRow {

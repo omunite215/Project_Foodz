@@ -1494,25 +1494,33 @@ model ContactMessage {
 }
 
 model SiteSettings {
-  id                   Int                                    @id @default(1)
-  storeName            String                                 @map("store_name")
-  addressText          String                                 @map("address_text")
-  lat                  Float
-  lng                  Float
-  location             Unsupported("geography(Point, 4326)")?
-  timezone             String                                 @default("America/New_York")
-  deliveryRadiusKm     Float                                  @default(8) @map("delivery_radius_km")
-  baseDeliveryFeeCents Int                                    @default(199) @map("base_delivery_fee_cents")
-  perKmFeeCents        Int                                    @default(50) @map("per_km_fee_cents")
-  taxRateBps           Int                                    @default(700) @map("tax_rate_bps")
-  openingHours         Json                                   @map("opening_hours")
-  contactEmail         String                                 @map("contact_email")
-  contactPhone         String                                 @map("contact_phone")
-  socialLinks          Json                                   @default("{}") @map("social_links")
-  footerLinks          Json                                   @default("[]") @map("footer_links")
-  seo                  Json                                   @default("{}")
-  updatedById          String?                                @map("updated_by_id") @db.Uuid
-  updatedAt            DateTime                               @updatedAt @map("updated_at")
+  id                       Int                                    @id @default(1)
+  storeName                String                                 @map("store_name")
+  addressText              String                                 @map("address_text")
+  lat                      Float
+  lng                      Float
+  location                 Unsupported("geography(Point, 4326)")?
+  timezone                 String                                 @default("America/New_York")
+  deliveryRadiusKm         Float                                  @default(8) @map("delivery_radius_km")
+  baseDeliveryFeeCents     Int                                    @default(199) @map("base_delivery_fee_cents")
+  perKmFeeCents            Int                                    @default(50) @map("per_km_fee_cents")
+  taxRateBps               Int                                    @default(700) @map("tax_rate_bps")
+  openingHours             Json                                   @map("opening_hours")
+  contactEmail             String                                 @map("contact_email")
+  contactPhone             String                                 @map("contact_phone")
+  socialLinks              Json                                   @default("{}") @map("social_links")
+  footerLinks              Json                                   @default("[]") @map("footer_links")
+  seo                      Json                                   @default("{}")
+  updatedById              String?                                @map("updated_by_id") @db.Uuid
+  updatedAt                DateTime                               @updatedAt @map("updated_at")
+  /// F18: moved on by every save (`app_store_settings_save`), never by a pause.
+  storeVersion             Int                                    @default(1) @map("store_version")
+  /// F18: the idempotency key of the last save, so a repeated press replays it.
+  storeLastKey             String?                                @map("store_last_key") @db.Uuid
+  /// F18: new orders are paused until then (all three set or none).
+  ordersPausedUntil        DateTime?                              @map("orders_paused_until")
+  ordersPausedUntilClosing Boolean                                @default(false) @map("orders_paused_until_closing")
+  ordersPausedAt           DateTime?                              @map("orders_paused_at")
 
   @@index([location], type: Gist)
   @@map("site_settings")
@@ -1680,20 +1688,28 @@ model EmailSuppression {
 }
 
 model AuditLog {
-  id         BigInt   @id @default(autoincrement())
-  actorId    String?  @map("actor_id") @db.Uuid
-  actorRole  String?  @map("actor_role")
-  action     String
-  targetType String   @map("target_type")
-  targetId   String?  @map("target_id")
-  ip         String?
-  userAgent  String?  @map("user_agent")
-  data       Json?
-  createdAt  DateTime @default(now()) @map("created_at")
+  id          BigInt   @id @default(autoincrement())
+  actorId     String?  @map("actor_id") @db.Uuid
+  actorRole   String?  @map("actor_role")
+  action      String
+  targetType  String   @map("target_type")
+  targetId    String?  @map("target_id")
+  ip          String?
+  userAgent   String?  @map("user_agent")
+  data        Json?
+  createdAt   DateTime @default(now()) @map("created_at")
+  /// F18: the demo mark, set by the fill trigger on new rows (NULL on older ones).
+  isDemo      Boolean? @map("is_demo")
+  /// F18: the account the entry is about, from its target (trigger `audit_logs_fill`).
+  subjectId   String?  @map("subject_id") @db.Uuid
+  /// F18: the demo admin may read it (row-level security).
+  demoVisible Boolean  @default(false) @map("demo_visible")
 
   @@index([actorId, createdAt])
   @@index([targetType, targetId])
   @@index([action, createdAt])
+  @@index([createdAt, id])
+  @@index([action, targetId])
   @@map("audit_logs")
 }
 
