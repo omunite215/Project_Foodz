@@ -376,7 +376,7 @@ export async function recentChanges(ctx: DbContext, since: Date) {
       actor_name, at
     FROM menu_item_events
     WHERE at >= ${since} AND actor_kind = 'staff'
-    ORDER BY menu_item_id, at DESC, seq DESC`;
+    ORDER BY menu_item_id, seq DESC`;
   return new Map(rows.map((row) => [row.menu_item_id, row]));
 }
 
@@ -401,7 +401,8 @@ export function lastContentEvent(ctx: DbContext, dishId: string) {
       menuItemId: dishId,
       kind: { in: ['created', 'duplicated', 'saved', 'seeded', 'undone'] },
     },
-    orderBy: [{ at: 'desc' }, { seq: 'desc' }],
+    // Insertion order: writes to one dish queue on its version, and the database clock can step back.
+    orderBy: { seq: 'desc' },
     select: eventFields,
   });
 }
@@ -442,7 +443,8 @@ export function findMenuOrders(ctx: DbContext) {
 export function lastOrderSave(ctx: DbContext, cuisine: Cuisine) {
   return db(ctx).menuItemEvent.findFirst({
     where: { kind: 'moved', changes: { path: ['cuisine'], equals: cuisine } },
-    orderBy: [{ at: 'desc' }, { seq: 'desc' }],
+    // Insertion order: writes to one dish queue on its version, and the database clock can step back.
+    orderBy: { seq: 'desc' },
     select: eventFields,
   });
 }

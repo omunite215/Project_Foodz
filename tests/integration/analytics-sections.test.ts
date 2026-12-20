@@ -75,7 +75,7 @@ beforeAll(async () => {
   menu = await dishes(migrator, 13);
   const regular = await customer(migrator, 'Section Regular');
   const other = await customer(migrator, 'Section Other');
-  sampleName = `Sample Shopper ${uuid().slice(0, 6)}`;
+  sampleName = `Sample Shopper ${uuid().slice(-6)}`;
   const sample = await customer(migrator, sampleName, { sample: true });
   const demo = await customer(migrator, 'Section Demo', { demo: true });
   codeId = await coupon(migrator, `SECT${Date.now()}`);
@@ -144,7 +144,7 @@ beforeAll(async () => {
   });
 
   // A courier online for two hours who delivered one of the orders.
-  const luis = await approvedPartner(migrator, `Analytics Courier ${uuid().slice(0, 6)}`);
+  const luis = await approvedPartner(migrator, `Analytics Courier ${uuid().slice(-6)}`);
   await migrator.partnerOnlineSession.create({
     data: {
       partnerId: luis.partnerId,

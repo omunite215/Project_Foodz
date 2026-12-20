@@ -142,6 +142,12 @@ async function live(staff: StaffMember, extra: Record<string, unknown> = {}) {
     ...extra,
   });
   expect(result?.serverError).toBeUndefined();
+  // "Now" is the database clock, which on a laptop's Docker VM can step back a second; a start a
+  // few seconds back keeps the campaign live for the steps that follow.
+  await migrator.campaign.update({
+    where: { id: result.data!.campaign.id },
+    data: { startsAt: new Date(Date.now() - 10_000) },
+  });
   return result.data!.campaign;
 }
 

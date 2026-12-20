@@ -159,7 +159,9 @@ test('Luis reads today, the week and the cash card, and they match his figures',
   await expect(page.getByRole('button', { name: /^Next week, / })).toBeVisible();
 
   // P55.2: a delivery's sheet opens from its row and gives focus back to it.
-  const row = page.getByRole('button', { name: /^Order [\w-]+, \d{1,2}:\d{2} [ap]m, \$/ }).first();
+  const row = page
+    .getByRole('button', { name: /^Order [\w-]+, \d{1,2}(?::\d{2})? [ap]m, \$/ })
+    .first();
   if (await row.isVisible().catch(() => false)) {
     const name = (await row.locator('.sr-only').textContent()) ?? '';
     const order = /^Order ([\w-]+),/.exec(name)?.[1] ?? '';

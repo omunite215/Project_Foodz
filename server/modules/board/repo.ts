@@ -259,7 +259,7 @@ export async function findAvailabilityEvent(
     SELECT id::text AS id, app_iso(undo_until) AS undo_until
     FROM menu_item_events
     WHERE menu_item_id = ${dishId}::uuid AND kind = ${available ? 'back-on' : 'sold-out'}
-    ORDER BY at DESC, seq DESC
+    ORDER BY seq DESC
     LIMIT 1`;
   const row = rows[0];
   return row ? { eventId: row.id, undoUntil: row.undo_until } : null;

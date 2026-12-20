@@ -172,7 +172,7 @@ describe("the demo admin's scope across every read and file (L2)", () => {
     const real = await customer(migrator, 'Scope Real');
     const [dish] = await dishes(migrator, 1);
     const code = await coupon(migrator, `SCOPE${Date.now()}`);
-    const courier = await approvedPartner(migrator, `Scope Courier ${uuid().slice(0, 6)}`);
+    const courier = await approvedPartner(migrator, `Scope Courier ${uuid().slice(-6)}`);
     for (let index = 0; index < 6; index += 1) {
       const at = new Date(start.getTime() + index * DAY + index * MINUTE);
       const made = await order(migrator, {
