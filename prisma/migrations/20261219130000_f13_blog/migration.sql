@@ -5,6 +5,8 @@
 
 -- ---------------------------------------------------------------- blog_posts
 
+-- Only a published post keeps its publish date: a draft carrying one would turn public below.
+UPDATE "blog_posts" SET "published_at" = NULL WHERE "status" <> 'PUBLISHED';
 ALTER TABLE "blog_posts" RENAME COLUMN "published_at" TO "first_published_at";
 
 ALTER TABLE "blog_posts"
