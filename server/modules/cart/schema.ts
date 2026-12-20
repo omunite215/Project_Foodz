@@ -166,6 +166,11 @@ export const quoteInput = z
     tip: tipChoiceInput.default({ kind: 'none' }),
     /** F4 checkout: the payment method chosen; it changes no figure. */
     method: paymentMethodInput.optional(),
+    /**
+     * F12.5 (§7): a random id the browser keeps with the cart and replaces when it empties, so
+     * open carts can be counted. Never stored in Postgres or logged.
+     */
+    cartToken: z.uuid().optional(),
   })
   .strict()
   .refine((input) => !(input.code && input.creditId), {
@@ -209,6 +214,11 @@ export const quoteLineSchema = z.object({
   flavorsOffered: z.array(z.string()),
   /** The note as it will reach the kitchen, or null. Render as text. */
   note: z.string().nullable(),
+  /**
+   * F12.5 (§9.1): when sold out, whether it ran out since the store opened today; null unless
+   * `soldOut`. Always sent by the server; optional in the type only so older fixtures compile.
+   */
+  soldOutToday: z.boolean().nullable().optional(),
 });
 export type QuoteLine = z.infer<typeof quoteLineSchema>;
 

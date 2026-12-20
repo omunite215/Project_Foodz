@@ -119,6 +119,12 @@ export const REDACT_PATHS = [
   'event.data.sealed',
   // F12: a campaign's words sit one level inside its form (`content.title`).
   ...['title', 'subtitle', 'imageAlt', 'ctaLabel', 'description'].map((key) => `*.*.${key}`),
+  // F12.5 (H12): a dish's free text in its form (`content.photos`) or anywhere one level down;
+  // logs carry ids, kinds and outcome codes only.
+  ...['description', 'alt', 'reason', 'author', 'flavors', 'credit', 'photos'].flatMap((key) => [
+    `*.${key}`,
+    `*.*.${key}`,
+  ]),
 ];
 
 /*

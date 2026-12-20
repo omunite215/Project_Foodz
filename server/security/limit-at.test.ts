@@ -31,4 +31,28 @@ describe('limit messages with a clock time', () => {
       "You've looked up a lot of uses this hour. Try again at 5:31 pm.",
     );
   });
+
+  it('words the menu admin’s limits (F12.5 §12)', () => {
+    const now = new Date('2026-12-04T22:30:00Z');
+    const words = (policy: Parameters<typeof limitError>[0]) =>
+      limitError(policy, 60_000, { now, timeZone: 'America/New_York' }).message;
+    expect(words('menu.save')).toBe(
+      "You've saved a lot of dish changes this hour. Try again at 5:31 pm.",
+    );
+    expect(words('menu.price')).toBe(
+      "You've changed 60 prices this hour. Try again at 5:31 pm, or ask another admin.",
+    );
+    expect(words('menu.state')).toBe(
+      "You've hidden or put back a lot of dishes this hour. Try again at 5:31 pm.",
+    );
+    expect(words('menu.delete')).toBe(
+      "You've deleted 20 dishes this hour. Try again at 5:31 pm, or ask another admin.",
+    );
+    expect(words('menu.order')).toBe(
+      "You've saved the menu order a lot this hour. Try again at 5:31 pm.",
+    );
+    expect(words('menu.undo')).toBe(
+      "You've undone a lot of changes this hour. Try again at 5:31 pm.",
+    );
+  });
 });

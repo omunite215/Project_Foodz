@@ -1,6 +1,21 @@
 import sharp, { type Sharp } from 'sharp';
 import { describe, expect, it } from 'vitest';
-import { checkAndReencode } from './image';
+import {
+  cutOutPng,
+  largeJpeg,
+  phonePhotoWithGps,
+  photoWithBackgroundJpeg,
+  smallPhotoJpeg,
+  svgWithScript,
+} from '@/tests/fixtures/menu/make';
+import {
+  checkAndReencode,
+  cropToCircle,
+  isCutOut,
+  MENU_PHOTO_SHORT_SIDE_MIN,
+  MENU_PHOTO_SHORT_SIDE_SOFT,
+  shortSideOf,
+} from './image';
 
 const solid = (width: number, height: number) =>
   sharp({ create: { width, height, channels: 3, background: { r: 4, g: 185, b: 11 } } });
@@ -106,5 +121,112 @@ describe('checkAndReencode', () => {
     const bomb = await solid(7000, 6000).png({ compressionLevel: 9 }).toBuffer();
     expect(bomb.byteLength).toBeLessThan(1024 * 1024);
     expect((await checkAndReencode(bomb, 2000)).ok).toBe(false);
+  }, 30_000);
+});
+
+const MB = 1024 * 1024;
+
+async function alphaAt(image: Buffer, x: number, y: number) {
+  const { data, info } = await sharp(image)
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  return data[(y * info.width + x) * info.channels + 3];
+}
+
+describe('menu photos: the short side', () => {
+  it('measures the shorter edge', () => {
+    expect(shortSideOf(1400, 1050)).toBe(1050);
+    expect(shortSideOf(480, 360)).toBe(360);
+  });
+
+  it.each([
+    [599, false, true],
+    [600, true, true],
+    [831, true, true],
+    [832, true, false],
+  ])('%i px is kept: %s, soft: %s', (side, kept, soft) => {
+    expect(shortSideOf(side, 2000) >= MENU_PHOTO_SHORT_SIDE_MIN).toBe(kept);
+    expect(shortSideOf(2000, side) < MENU_PHOTO_SHORT_SIDE_SOFT).toBe(soft);
+  });
+});
+
+describe('menu photos: isCutOut', () => {
+  it('is true for a dish on a transparent background', async () => {
+    expect(await isCutOut(await cutOutPng())).toBe(true);
+    expect(
+      await isCutOut(
+        await sharp(await cutOutPng(900))
+          .webp()
+          .toBuffer(),
+      ),
+    ).toBe(true);
+  });
+
+  it('is false for an opaque photo, with or without an alpha channel', async () => {
+    expect(await isCutOut(await photoWithBackgroundJpeg())).toBe(false);
+    const opaqueWithAlpha = await sharp(await photoWithBackgroundJpeg(800, 600))
+      .ensureAlpha()
+      .png()
+      .toBuffer();
+    expect((await sharp(opaqueWithAlpha).metadata()).hasAlpha).toBe(true);
+    expect(await isCutOut(opaqueWithAlpha)).toBe(false);
+  });
+
+  it('is false when one corner is opaque', async () => {
+    const corner = await sharp({
+      create: { width: 80, height: 80, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 1 } },
+    })
+      .png()
+      .toBuffer();
+    const marked = await sharp(await cutOutPng())
+      .composite([{ input: corner, left: 1600 - 80, top: 1600 - 80 }])
+      .png()
+      .toBuffer();
+    expect(await isCutOut(marked)).toBe(false);
+  });
+});
+
+describe('menu photos: cropToCircle', () => {
+  it('takes the centred square and makes its corners transparent', async () => {
+    const crop = await cropToCircle(await photoWithBackgroundJpeg(), 2000);
+    expect([crop.width, crop.height]).toEqual([1050, 1050]);
+    const meta = await sharp(crop.data).metadata();
+    expect(meta.format).toBe('webp');
+    expect(meta.hasAlpha).toBe(true);
+    expect(meta.exif).toBeUndefined();
+    expect(await alphaAt(crop.data, 0, 0)).toBe(0);
+    expect(await alphaAt(crop.data, 1049, 1049)).toBe(0);
+    expect(await alphaAt(crop.data, 525, 525)).toBe(255);
+    expect(await isCutOut(crop.data)).toBe(true);
+  });
+
+  it('keeps within the size limit', async () => {
+    const crop = await cropToCircle(await photoWithBackgroundJpeg(), 800);
+    expect([crop.width, crop.height]).toEqual([800, 800]);
+  });
+});
+
+describe('the menu photo fixtures', () => {
+  it('has GPS in the phone photo until it is re-encoded', async () => {
+    const phone = await phonePhotoWithGps();
+    const exif = (await sharp(phone).metadata()).exif;
+    expect(exif).toBeDefined();
+    // The GPSInfo pointer (tag 0x8825, type LONG) in the TIFF header's byte order.
+    const littleEndian = exif?.subarray(6, 8).toString('latin1') === 'II';
+    const gpsPointer = littleEndian ? [0x25, 0x88, 0x04, 0x00] : [0x88, 0x25, 0x00, 0x04];
+    expect(exif?.includes(Buffer.from(gpsPointer))).toBe(true);
+
+    const result = await checkAndReencode(phone, 2000);
+    if (!result.ok) throw new Error(result.reason);
+    expect((await sharp(result.data).metadata()).exif).toBeUndefined();
+    expect(result.data.includes('PhoneCo')).toBe(false);
+  });
+
+  it('makes a JPEG over the 8 MB limit, a small photo and a scripted SVG', async () => {
+    expect((await largeJpeg()).byteLength).toBeGreaterThan(8 * MB);
+    const small = await sharp(await smallPhotoJpeg()).metadata();
+    expect([small.width, small.height]).toEqual([480, 360]);
+    expect((await checkAndReencode(await svgWithScript(), 2000)).ok).toBe(false);
   }, 30_000);
 });

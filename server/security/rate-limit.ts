@@ -584,6 +584,40 @@ const POLICIES = {
     duration: 3600,
     message: "You've changed the pause a lot this hour. Try again at {at}.",
   },
+  // F12.5: the menu admin (§12). A "Save and put on the menu" counts once, under `menu.save`.
+  'menu.read': { points: 120, duration: 60 },
+  'menu.field-check': { points: 240, duration: 60 },
+  'menu.impact': { points: 120, duration: 60 },
+  'menu.save': {
+    points: 120,
+    duration: 3600,
+    message: "You've saved a lot of dish changes this hour. Try again at {at}.",
+  },
+  'menu.price': {
+    points: 60,
+    duration: 3600,
+    message: "You've changed 60 prices this hour. Try again at {at}, or ask another admin.",
+  },
+  'menu.state': {
+    points: 60,
+    duration: 3600,
+    message: "You've hidden or put back a lot of dishes this hour. Try again at {at}.",
+  },
+  'menu.delete': {
+    points: 20,
+    duration: 3600,
+    message: "You've deleted 20 dishes this hour. Try again at {at}, or ask another admin.",
+  },
+  'menu.order': {
+    points: 60,
+    duration: 3600,
+    message: "You've saved the menu order a lot this hour. Try again at {at}.",
+  },
+  'menu.undo': {
+    points: 120,
+    duration: 3600,
+    message: "You've undone a lot of changes this hour. Try again at {at}.",
+  },
   search: { points: 60, duration: 60, message: "You're searching very fast. Try again in {wait}." },
   'action.default': { points: 60, duration: 60 },
 } as const satisfies Record<string, Policy>;

@@ -7,7 +7,7 @@ import { formatPrice, shortAddress } from '@/lib/format';
 import { Chopsticks } from './chopsticks';
 import { HeroBowl } from './hero-bowl';
 
-const HERO_DISH = '/Home/Hero/udon.svg';
+const HERO_DISH = '/dishes/bibimbap.webp';
 
 /** Delivery fee and radius from the store settings (in place of the design's invented stats). */
 function FactsPanel({ status }: { status: Status }) {

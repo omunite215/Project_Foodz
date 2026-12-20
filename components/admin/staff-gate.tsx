@@ -10,12 +10,13 @@ import { EmptyState } from '@/components/states/empty-state';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { GATE_TITLES, type GateKind } from './gate-text';
-import { useStaffShell } from './staff-shell-context';
+import { useOptionalStaffShell, useStaffShell } from './staff-shell-context';
 
 export type { GateKind };
 
 const BOARD_HREF: Route = '/admin/orders';
 const PARTNERS_HREF: Route = '/admin/partners';
+const MENU_HREF = '/admin/menu' as Route;
 
 /*
  * The staff gate pages (F5 design 1.8): two-factor needed, no access (403), nothing here yet
@@ -86,6 +87,27 @@ function PromotionsGateAction({ to }: { to: 'back' | 'campaigns' }) {
   return <BackButton />;
 }
 
+/** F12.5 1.1: the kitchen goes back to its board; SUPPORT just goes back. */
+function MenuGateAction() {
+  const shell = useStaffShell();
+  if (shell.user.role === 'kitchen') {
+    return (
+      <Button asChild size="touch">
+        <Link href={BOARD_HREF}>Back to the board</Link>
+      </Button>
+    );
+  }
+  return <BackButton />;
+}
+
+/** F12.5 1.1: the kitchen's words point to its own Sold out button. */
+function useMenuGateWords() {
+  const shell = useOptionalStaffShell();
+  return shell?.user.role === 'kitchen'
+    ? "You don't have access to the menu editor. Mark dishes sold out with the Sold out button on the order board."
+    : "You don't have access to the menu editor. Ask an admin if you need it.";
+}
+
 /** F11 1.1: the kitchen goes back to its board; a content editor just goes back. */
 function UsersGateAction() {
   const shell = useStaffShell();
@@ -113,6 +135,7 @@ export function StaffGate({
   /** The detail panel shows "Order not found" under its own heading. */
   titleAs?: 'h1' | 'h2';
 }) {
+  const menuWords = useMenuGateWords();
   const content = {
     twoFactor: {
       media: (
@@ -256,6 +279,24 @@ export function StaffGate({
       action: (
         <Button asChild size="touch">
           <Link href="/admin/coupons">Back to coupons</Link>
+        </Button>
+      ),
+    },
+    menuNoAccess: {
+      media: (
+        <Disc tone="grey">
+          <Lock className="size-8" />
+        </Disc>
+      ),
+      description: menuWords,
+      action: <MenuGateAction />,
+    },
+    dishNotFound: {
+      illustration: 'pageEaten' as const,
+      description: 'It may have been deleted, or the address is wrong.',
+      action: (
+        <Button asChild size="touch">
+          <Link href={MENU_HREF}>Back to the menu</Link>
         </Button>
       ),
     },

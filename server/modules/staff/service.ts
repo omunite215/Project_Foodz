@@ -85,6 +85,8 @@ export function staffShellOf(
   // F18 §15: the audit log and the store settings for ADMIN and the demo admin.
   const auditLog = can(role, { audit: ['read'] });
   const storeSettings = can(role, { settings: ['read'] });
+  // F12.5 (§11): the menu for CONTENT_EDITOR, ADMIN and the demo admin.
+  const menu = can(role, { menu: ['read'] });
   const screens: StaffScreen[] = [
     ...(overview ? (['overview'] as const) : []),
     ...(board ? (['orderBoard'] as const) : []),
@@ -92,6 +94,7 @@ export function staffShellOf(
     ...(users ? (['users'] as const) : []),
     ...(liveMap ? (['liveMap'] as const) : []),
     ...(partners ? (['partners'] as const) : []),
+    ...(menu ? (['menu'] as const) : []),
     ...(campaigns ? (['campaigns'] as const) : []),
     ...(coupons ? (['coupons'] as const) : []),
     ...(auditLog ? (['auditLog'] as const) : []),
@@ -179,7 +182,8 @@ export function stepUpFreshUntilFor(actor: UserActor, now = new Date()): Promise
 /**
  * `action`: what the code is for: `refund` (F5), `partner` (F6: approve, suspend, reinstate),
  * `earnings` (F9: adjust, payout), `users` (F11), `promotions` (F12: coupons that give more away),
- * `audit` (F18: the log's export) or `settings` (F18: risky store settings).
+ * `menu` (F12.5: price cuts), `audit` (F18: the log's export) or `settings` (F18: risky store
+ * settings).
  */
 export type StepUpAction =
   | 'refund'
@@ -187,6 +191,7 @@ export type StepUpAction =
   | 'earnings'
   | 'users'
   | 'promotions'
+  | 'menu'
   | 'audit'
   | 'settings';
 
@@ -198,6 +203,10 @@ export const stepUpRequired = (action: StepUpAction = 'refund') =>
       // F12 (§12): coupon changes that give money away.
       ...(action === 'promotions' && {
         hint: 'We ask for a code before changes that give money away, at most every 10 minutes.',
+      }),
+      // F12.5 (§4.4): price cuts on the menu.
+      ...(action === 'menu' && {
+        hint: 'We ask for a code before price cuts, at most every 10 minutes.',
       }),
     },
   });

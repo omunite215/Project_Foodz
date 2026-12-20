@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { can, type Permission } from '@/server/auth/roles';
 import { requirePermission, type UserActor } from '@/server/auth/session';
 import { type DbContext, runAs, runAsSystem } from '@/server/db/context';
-import type { OrderStatus } from '@/server/db/enums';
+import type { Cuisine, OrderStatus } from '@/server/db/enums';
 import { AppError, forbidden, invalidInput, unauthenticated } from '@/server/errors';
 import { logger } from '@/server/logger';
 import { audit } from '@/server/modules/audit/service';
@@ -16,6 +16,7 @@ import {
   courierSection,
   couriersCount,
 } from '@/server/modules/delivery/service';
+import { menuUndoSeconds } from '@/server/modules/dishes/timings';
 import { getStoreStatus } from '@/server/modules/menu/service';
 import type { OrderEffect } from '@/server/modules/orders/effects';
 import { readyLateMinutes } from '@/server/modules/orders/progress';
@@ -31,6 +32,7 @@ import {
   type BoardLineRow,
   type BoardOrderRow,
   countRecentAudits,
+  findAvailabilityEvent,
   findBanFacts,
   findBanFlags,
   findDish,
@@ -46,6 +48,7 @@ import {
   listOrdersInStatuses,
   listSoldOutDishes,
   lockOrder,
+  noteAvailabilitySource,
   releaseOrderCode,
   setDishesAvailable,
   type StatusChange,
@@ -78,6 +81,7 @@ import {
   REFUSAL_ALERT_AT,
   refuseOrderInput,
   setDishAvailabilityInput,
+  type SetDishAvailabilityOptions,
   type SetDishAvailabilityResult,
   STAFF_CANCEL_ALERT_AT,
   staffCancelEventData,
@@ -1032,9 +1036,11 @@ async function cancelFlow(
     });
 
     // "Also mark Pad Thai sold out" (design 3.2): in the same transaction, with its own entry.
-    let soldOut: { id: string; title: string }[] = [];
+    let soldOut: { id: string; title: string; cuisine: Cuisine }[] = [];
     if (input.markSoldOut) {
       const dishIds = [...new Set(ticked.map((line) => line.dishId))];
+      // F12.5 (§10): dishes off the menu are skipped, never a failure.
+      await noteAvailabilitySource(ctx, 'refusal');
       soldOut = await setDishesAvailable(ctx, dishIds, false, viewer.userId, now);
       if (soldOut.length > 0) {
         await insertEvent(ctx, {
@@ -1118,6 +1124,7 @@ async function cancelFlow(
       ...soldOut.map((dish) => ({
         kind: 'dish' as const,
         dishId: dish.id,
+        cuisine: dish.cuisine,
         available: false,
         at: now,
       })),
@@ -1277,33 +1284,61 @@ export async function markDelivered(
 
 // ------------------------------------------------------------------ "86 it"
 
-/** "86 it": sold out or back on the menu (lead decision, design 4). */
+/**
+ * "86 it": sold out or back on the menu (lead decision, design 4), from the board's sheet or the
+ * menu admin (F12.5 §4.8, §10). A dish off the menu is refused (`DISH_NOT_ON_MENU`); a draft is
+ * not found. The history trigger records `from`; only the menu admin's switch gets an Undo.
+ */
 export async function setDishAvailability(
   actor: UserActor,
   input: unknown,
   now = new Date(),
+  options: SetDishAvailabilityOptions = {},
 ): Promise<SetDishAvailabilityResult> {
   const { dishId, available } = setDishAvailabilityInput.parse(input);
+  const from = options.from ?? 'sheet';
   const viewer = await requireBoard(actor, { menu: ['update-availability'] }, true);
 
   const outcome = await runAs(actor, async (ctx) => {
     const dish = await findDish(ctx, dishId);
     if (!dish) throw new AppError('NOT_FOUND', 'Dish not found.', 404);
-    const changed = await setDishesAvailable(ctx, [dishId], available, viewer.userId, now);
-    if (changed.length > 0) {
-      await audit(ctx, {
-        action: available ? 'menu.dish-back-on' : 'menu.dish-sold-out',
-        targetType: 'menu_item',
-        targetId: dishId,
-        data: { dishId, title: dish.title, from: 'sheet' },
-      });
+    if (!dish.onMenu) {
+      throw new AppError(
+        'DISH_NOT_ON_MENU',
+        `${dish.title} isn't on the menu, so it can't be marked sold out.`,
+        409,
+      );
     }
-    return { title: dish.title, changed: changed.length > 0 };
+    // The history's source names the board, not its sheet.
+    await noteAvailabilitySource(
+      ctx,
+      from === 'sheet' ? 'board' : from,
+      from === 'menu-admin' ? menuUndoSeconds() : undefined,
+    );
+    const changed = await setDishesAvailable(ctx, [dishId], available, viewer.userId, now);
+    if (changed.length === 0) {
+      return { title: dish.title, cuisine: dish.cuisine, changed: false, event: null };
+    }
+    await audit(ctx, {
+      action: available ? 'menu.dish-back-on' : 'menu.dish-sold-out',
+      targetType: 'menu_item',
+      targetId: dishId,
+      data: { dishId, title: dish.title, from },
+    });
+    const event = await findAvailabilityEvent(ctx, dishId, available);
+    return { title: dish.title, cuisine: dish.cuisine, changed: true, event };
   });
   if (outcome.changed) {
-    await runBoardEffects([{ kind: 'dish', dishId, available, at: now }]);
+    await runBoardEffects([{ kind: 'dish', dishId, cuisine: outcome.cuisine, available, at: now }]);
   }
-  return { dishId, title: outcome.title, available, changed: outcome.changed };
+  return {
+    dishId,
+    title: outcome.title,
+    available,
+    changed: outcome.changed,
+    eventId: outcome.event?.eventId ?? null,
+    undoUntil: outcome.event?.undoUntil ?? null,
+  };
 }
 
 // ------------------------------------------------------------------ a ban's cancellations (F11 A90.1)

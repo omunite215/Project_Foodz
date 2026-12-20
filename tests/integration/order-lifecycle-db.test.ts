@@ -695,24 +695,31 @@ describe('who may change a dish (menu_items_guard_write)', () => {
     ).rejects.toThrow(/permission denied/);
   });
 
-  it('refuses support, customers and the demo admin; admins and editors edit the menu', async () => {
+  it('refuses support, customers, content editors and the demo admin; admins mark it too', async () => {
+    // F12.5: row-level security keeps these roles from updating a dish at all (no row to update);
+    // the demo admin reaches the row and the guard refuses it. Content edits go through the menu
+    // admin's functions only.
     for (const actor of [
       support(),
       as('customer', ids.real),
-      demoAdmin(),
+      as('content_editor', ids.editor),
       { kind: 'anonymous' } as const,
     ]) {
-      await expect(setAvailable(actor, false)).rejects.toThrow(/permission denied/);
+      await expect(setAvailable(actor, false)).rejects.toThrow(/not found|permission denied/i);
     }
-    const price = (
-      await migrator.menuItem.findUniqueOrThrow({ where: { id: dishes.tteokbokki!.id } })
-    ).priceCents;
-    await runAs(as('content_editor', ids.editor), (ctx) =>
-      db(ctx).menuItem.update({
-        where: { id: dishes.tteokbokki!.id },
-        data: { priceCents: price },
-      }),
-    );
+    await expect(setAvailable(demoAdmin(), false)).rejects.toThrow(/permission denied/);
+    await expect(
+      runAs(
+        as('content_editor', ids.editor),
+        (ctx) =>
+          db(ctx)
+            .$executeRaw`UPDATE menu_items SET price_cents = price_cents WHERE id = ${dishes.tteokbokki!.id}::uuid`,
+      ),
+    ).rejects.toThrow(/permission denied/);
+    expect(
+      (await migrator.menuItem.findUniqueOrThrow({ where: { id: dishes.tteokbokki!.id } }))
+        .isAvailable,
+    ).toBe(true);
     await setAvailable(admin(), true);
   });
 });

@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from 'next/server';
-import { REQUEST_PATH_HEADER } from '@/lib/request-path';
+import { REQUEST_PATH_HEADER, REQUEST_SEARCH_HEADER } from '@/lib/request-path';
 import { buildCsp, originOf, permissionsPolicy, storageOrigins } from '@/server/security/csp';
 
 // Runs before every page request. Authorization is NOT decided here (that happens in the
@@ -45,6 +45,13 @@ export function proxy(request: NextRequest) {
   requestHeaders.set('content-security-policy', csp);
   // The page asked for, so a signed-out visit to /account… can return there after sign-in.
   requestHeaders.set(REQUEST_PATH_HEADER, requestedPath(request.nextUrl));
+  // A dish address keeps its query through a redirect (F12.5 §8.3): layouts get no search params.
+  // Never one the client sent.
+  requestHeaders.delete(REQUEST_SEARCH_HEADER);
+  const search = requestedSearch(request.nextUrl);
+  if (search && isDishAddress(request.nextUrl.pathname)) {
+    requestHeaders.set(REQUEST_SEARCH_HEADER, search);
+  }
 
   const response = NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set('content-security-policy', csp);
@@ -53,12 +60,22 @@ export function proxy(request: NextRequest) {
   return response;
 }
 
-/** The requested path and query, without the router's own cache-busting parameter. */
-function requestedPath(url: URL) {
+/** The requested query (`?…`, or ''), without the router's own cache-busting parameter. */
+function requestedSearch(url: URL) {
   const search = new URLSearchParams(url.search);
   search.delete('_rsc');
   const query = search.toString();
-  return query ? `${url.pathname}?${query}` : url.pathname;
+  return query ? `?${query}` : '';
+}
+
+/** The requested path and query, without the router's own cache-busting parameter. */
+function requestedPath(url: URL) {
+  return `${url.pathname}${requestedSearch(url)}`;
+}
+
+/** `/menu/<one segment>`: a dish's page, its address checked by the page itself. */
+function isDishAddress(pathname: string) {
+  return /^\/menu\/[^/]+$/.test(pathname);
 }
 
 function isDecodable(pathname: string) {

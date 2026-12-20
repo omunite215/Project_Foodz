@@ -290,6 +290,22 @@ describe('the other order emails (design 6.2)', () => {
     expect(late.text).toContain(
       'Your payment arrived after this order had expired, so we refunded $55.82 to Visa •••• 4242. Refunds take 5 to 10 business days to appear.',
     );
+    const offMenu = renderOrderEmail(
+      'late-refund',
+      order({
+        status: 'CANCELLED',
+        flags: {
+          revivedAfterLatePayment: false,
+          lateRefund: true,
+          mismatchRefund: false,
+          lateRefundWhy: { kind: 'dishOffMenu', dishTitle: 'Bulgogi' },
+        },
+      }),
+      { ...options, refund: { amountCents: 5582, at: '2026-11-20T15:00:00Z' } },
+    );
+    expect(offMenu.text).toContain(
+      "Refunds take 5 to 10 business days to appear. We couldn't place it late because Bulgogi is no longer on our menu.",
+    );
     const mismatch = renderOrderEmail('mismatch-refund', order({ status: 'FAILED' }), {
       ...options,
       refund: { amountCents: 9999, at: '2026-11-20T15:00:00Z' },
@@ -344,6 +360,29 @@ describe('a cancellation by the store (F5 S5.5, S5.7, B24)', () => {
     expect(email.text).toContain(`Browse the menu: ${SITE}/menu`);
     expect(email.text).toContain(`View your order: ${SITE}/orders/${ID}`);
     expect(email.text).not.toMatch(/You cancelled|refused|staff|kitchen-refused/i);
+  });
+
+  it('names the dishes taken off the menu when a hide cancelled it (F12.5 §9.4)', () => {
+    const view = order({
+      ...cancelledByStore({
+        opener: 'sorry',
+        reasonLine: null,
+        dishes: [],
+        moneyLine: 'nothing',
+        amountCents: null,
+        cardLabel: null,
+        tipIncluded: false,
+      }),
+      offMenuDishes: ['Bulgogi'],
+    });
+    const email = renderOrderEmail('cancelled', view, options);
+    expect(email.text).toContain(
+      "We're sorry: Bulgogi is no longer on our menu, so we cancelled this order. Nothing was charged.",
+    );
+    expect(email.text).not.toContain('Sorry, we had to cancel');
+    expect(orderNotice('cancelled', view).body).toBe(
+      "We're sorry: Bulgogi is no longer on our menu, so we cancelled this order. Nothing was charged.",
+    );
   });
 
   it('says a store credit is back by its amount, never its code (F10 S5.5, S3.3)', () => {

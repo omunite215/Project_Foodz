@@ -869,6 +869,21 @@ export interface SetDishAvailabilityResult {
   available: boolean;
   /** False when it already was so. */
   changed: boolean;
+  /**
+   * F12.5 (§4.8): the history row the switch wrote, and until when it can be undone (ISO; the
+   * menu admin's switch only). Null when nothing changed or the caller can't read the history.
+   */
+  eventId: string | null;
+  undoUntil: string | null;
+}
+
+/** Who switched it (F12.5 §10): the board's sheet, the menu admin, or an order's refusal. */
+export type AvailabilityFrom = 'sheet' | 'menu-admin' | 'refusal';
+
+export interface SetDishAvailabilityOptions {
+  from?: AvailabilityFrom;
+  /** The menu admin's press; the switch is idempotent by itself (an unchanged dish changes nothing). */
+  idempotencyKey?: string;
 }
 
 /**

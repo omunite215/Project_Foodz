@@ -238,9 +238,10 @@ export function CampaignBanner({
           <Subtitle text={campaign.subtitle} code={code} ended={ended} />
         </p>
         {cta || code ? (
-          <div className="mt-6 flex flex-wrap items-start gap-3">
+          <div className="mt-6 flex flex-wrap items-start gap-2">
+            {/* Side by side in a 375 px banner, with room for wider font rendering (design 8.2). */}
             {cta ? (
-              <Button asChild size="touch" className="uppercase">
+              <Button asChild size="touch" className="px-3.5 uppercase">
                 {/* S4.5: the visible words first, then the offer it is for. */}
                 <Link href={cta.href} aria-label={`${cta.label}, ${campaign.title}`}>
                   {cta.label}

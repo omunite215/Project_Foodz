@@ -18,9 +18,16 @@ export const uploadIdInput = z.object({ uploadId: z.uuid() }).strict();
 /**
  * Why the check refused a file (F6 design 4.4), so the form can pick its message without
  * reading text: over the purpose's limit, not an accepted image type, or unreadable (a
- * disguised file, a decompression bomb). `NOT_RECEIVED`: the file never arrived.
+ * disguised file, a decompression bomb). `NOT_RECEIVED`: the file never arrived. `TOO_SMALL`
+ * (F12.5 H4.2): a menu photo under 600 px on its short side, with its size kept.
  */
-export const UPLOAD_REJECT_CODES = ['TOO_LARGE', 'BAD_TYPE', 'UNREADABLE', 'NOT_RECEIVED'] as const;
+export const UPLOAD_REJECT_CODES = [
+  'TOO_LARGE',
+  'BAD_TYPE',
+  'UNREADABLE',
+  'NOT_RECEIVED',
+  'TOO_SMALL',
+] as const;
 export type UploadRejectCode = (typeof UPLOAD_REJECT_CODES)[number];
 
 /**
@@ -30,5 +37,43 @@ export type UploadRejectCode = (typeof UPLOAD_REJECT_CODES)[number];
  */
 export type UploadStatusView =
   | { uploadId: string; status: 'CHECKING' }
-  | { uploadId: string; status: 'READY'; url: string; expiresAt: string | null }
-  | { uploadId: string; status: 'REJECTED'; code: UploadRejectCode; reason: string };
+  | {
+      uploadId: string;
+      status: 'READY';
+      url: string;
+      expiresAt: string | null;
+      /** MENU_IMAGE only (F12.5 §6.1). */
+      width?: number;
+      height?: number;
+      /** Short side under 832 px: "It may look soft on large screens." */
+      soft?: boolean;
+      shape?: 'cutout' | 'circle';
+    }
+  | {
+      uploadId: string;
+      status: 'REJECTED';
+      code: UploadRejectCode;
+      reason: string;
+      /** TOO_SMALL only. */
+      width?: number;
+      height?: number;
+    };
+
+/**
+ * F12.5 (A130.3): a menu photo with a background. Staff see it through a 5-minute link; it is
+ * never public and never usable in a save until it is cropped to a circle.
+ */
+export interface NotCutOutView {
+  uploadId: string;
+  status: 'NOT_CUT_OUT';
+  previewUrl: string;
+  expiresAt: string;
+  width: number;
+  height: number;
+  soft: boolean;
+  /** "This photo has a background. Crop it to a circle, or remove it." */
+  words: string;
+}
+
+/** What `menuPhotoStatusAction` answers: every state of a menu photo (F12.5 §6.1). */
+export type MenuPhotoStatusView = UploadStatusView | NotCutOutView;

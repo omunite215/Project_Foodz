@@ -1,9 +1,11 @@
 import 'server-only';
+import { parseSiteLink } from '@/lib/site-links';
 import { resolveStoreTime } from '@/lib/store-time';
 import type { UserActor } from '@/server/auth/session';
 import { runAs } from '@/server/db/context';
 import { couponStatusOf } from '@/server/modules/coupons/rules';
 import { givesWords, pickerWords, whoWords } from '@/server/modules/coupons/text';
+import { verifySiteLink } from '@/server/modules/menu/links';
 import { windowWords } from '@/server/modules/promotions/words';
 import { candidateOf, requireRead, showingLineOf, storeClock } from './directory';
 import * as repo from './repo';
@@ -23,6 +25,9 @@ import {
   codeWarningsFor,
   codeProblemWords,
   GONE_WORDS,
+  HIDDEN_DISH_WORDS,
+  hiddenLinkWords,
+  oldAddressWords,
   overlapSentence,
   PLACEMENT_WORDS,
   scheduleProblemWords,
@@ -69,14 +74,14 @@ const validWall = (date?: string, time?: string) =>
 export async function getCampaignNotes(
   actor: UserActor,
   input: unknown,
-  now = new Date(),
+  appNow = new Date(),
 ): Promise<CampaignNotes> {
   requireRead(actor);
   const parsed = campaignNotesInput.parse(input);
-  const { zone } = await storeClock(now);
+  const { zone } = await storeClock(appNow);
   const placement = parsed.placement ?? 'HOME_CAROUSEL';
   const empty: CampaignNotes = {
-    serverNow: now.toISOString(),
+    serverNow: appNow.toISOString(),
     scheduleProblem: null,
     summaryWords: null,
     order: null,
@@ -87,12 +92,14 @@ export async function getCampaignNotes(
     hiddenNow: null,
     slideWords: null,
     linkNoteWords: null,
+    linkCurrentHref: null,
     barNoteWords: null,
   };
 
   return runAs(actor, async (ctx) => {
+    const now = await repo.databaseNow(ctx);
     const stored = parsed.campaignId ? await repo.findCampaign(ctx, parsed.campaignId) : null;
-    const notes: CampaignNotes = { ...empty };
+    const notes: CampaignNotes = { ...empty, serverNow: now.toISOString() };
 
     // The schedule, as the save would read it.
     const startWall = parsed.schedule?.start;
@@ -175,8 +182,12 @@ export async function getCampaignNotes(
     const dishIds = parsed.content?.dishIds ?? [];
     const dishes = await repo.findDishes(ctx, dishIds);
     const liveRows = await repo.findCandidates(ctx, { from: now, to: new Date(now.getTime() + 1) });
+    const featured = new Set(stored?.menuItems.map((d) => d.id) ?? []);
     notes.dishes = dishIds.map((id) => {
-      const dish = dishes.find((d) => d.id === id);
+      const found = dishes.find((d) => d.id === id);
+      // A draft is never a dish here; a hidden one may stay only if it was featured already.
+      const dish =
+        found && (found.onMenu || (found.publishedAt && featured.has(id))) ? found : null;
       const other = liveRows.find(
         (r) =>
           r.id !== parsed.campaignId &&
@@ -187,12 +198,14 @@ export async function getCampaignNotes(
       );
       return {
         id,
-        soldOutWords: dish && !dish.isAvailable ? SOLD_OUT_WORDS : null,
+        title: dish?.title ?? null,
+        soldOutWords: dish?.onMenu && !dish.isAvailable ? SOLD_OUT_WORDS : null,
         sharedWords:
           dish && other
             ? sharedDishWords(dish.title, other.title, other.coupon?.code ?? null)
             : null,
         goneWords: dish ? null : GONE_WORDS,
+        hiddenWords: dish && !dish.onMenu ? HIDDEN_DISH_WORDS : null,
       };
     });
 
@@ -296,8 +309,25 @@ export async function getCampaignNotes(
       notes.hiddenNow = showingLineOf(stored.id, liveRows, now, zone);
       if (placement === 'ANNOUNCEMENT_BAR' && notes.hiddenNow) notes.barNoteWords = BAR_NOTE_WORDS;
     }
-    const unknown = linkNoteFor(parsed.content?.button?.href);
+    const href = parsed.content?.button?.href;
+    const unknown = linkNoteFor(href);
     notes.linkNoteWords = unknown ? unknownPageWords(unknown) : null;
+    // A dish's old address or a hidden dish is accepted with a note (F12.5 §18.9).
+    const link = href ? parseSiteLink(href) : null;
+    if (link?.ok && link.link.kind === 'dish') {
+      const checked = await verifySiteLink(ctx, link.link);
+      const dish = checked.ok ? checked.dish : null;
+      if (dish && (dish.oldAddress || dish.hidden)) {
+        const typed = `/menu/${link.link.slug}`;
+        notes.linkNoteWords = [
+          dish.oldAddress ? oldAddressWords(typed, dish.current) : null,
+          dish.hidden ? hiddenLinkWords(dish.title) : null,
+        ]
+          .filter((words) => words !== null)
+          .join(' ');
+        notes.linkCurrentHref = dish.oldAddress ? dish.current : null;
+      }
+    }
     return notes;
   });
 }

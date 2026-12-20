@@ -2,6 +2,7 @@ import 'server-only';
 import { db } from '@/server/db/client';
 import type { DbContext } from '@/server/db/context';
 import { liveCampaignWhere } from '@/server/modules/campaigns/live-filter';
+import { onMenuWhere } from '@/server/modules/menu/on-menu';
 
 /*
  * Reads for a price breakdown, made as the caller:
@@ -24,9 +25,13 @@ export function findPricingSettings(ctx: DbContext) {
   });
 }
 
+/**
+ * The cart's dishes that are on the menu (F12.5 §9.1): a hidden dish or a draft is not found, so
+ * its line is `removed`, exactly like a deleted dish's.
+ */
 export function findDishes(ctx: DbContext, ids: string[]) {
   return db(ctx).menuItem.findMany({
-    where: { id: { in: ids } },
+    where: { id: { in: ids }, ...onMenuWhere },
     select: {
       id: true,
       slug: true,
@@ -36,6 +41,7 @@ export function findDishes(ctx: DbContext, ids: string[]) {
       images: true,
       flavors: true,
       isAvailable: true,
+      soldOutAt: true,
       prepMinutes: true,
     },
   });

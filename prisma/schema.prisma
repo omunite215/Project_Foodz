@@ -74,6 +74,13 @@ model User {
   couponsCreated       Coupon[]              @relation("CouponCreatedBy")
   couponsUpdated       Coupon[]              @relation("CouponUpdatedBy")
   couponsDisabled      Coupon[]              @relation("CouponDisabledBy")
+  dishesHidden         MenuItem[]            @relation("MenuItemHiddenBy")
+  dishesCreated        MenuItem[]            @relation("MenuItemCreatedBy")
+  dishesUpdated        MenuItem[]            @relation("MenuItemUpdatedBy")
+  menuPhotosAdded      MenuItemPhoto[]       @relation("MenuPhotoAddedBy")
+  menuPhotosRemoved    MenuItemPhoto[]       @relation("MenuPhotoRemovedBy")
+  oldSlugsReplaced     MenuItemOldSlug[]     @relation("MenuOldSlugReplacedBy")
+  menuOrdersSaved      MenuOrder[]           @relation("MenuOrderUpdatedBy")
 
   @@index([phone])
   @@index([createdAt])
@@ -220,6 +227,26 @@ model MenuItem {
   soldCount       Int       @default(0) @map("sold_count")
   createdAt       DateTime  @default(now()) @map("created_at")
   updatedAt       DateTime  @updatedAt @map("updated_at")
+  /// F12.5 (§1.1): the first put on the menu; null exactly while the dish is a draft.
+  publishedAt     DateTime? @map("published_at")
+  /// The latest put on or put back; null while a draft or hidden.
+  onMenuSince     DateTime? @map("on_menu_since")
+  hiddenAt        DateTime? @map("hidden_at")
+  hiddenById      String?   @map("hidden_by") @db.Uuid
+  hiddenReason    String?   @map("hidden_reason")
+  /// "On the menu": put on and not hidden. A column the database generates (F12.5 §3); the
+  /// default is its expression exactly as Postgres prints it, and Prisma never writes it.
+  /// Readers use `onMenuWhere` (menu/on-menu.ts).
+  onMenu          Boolean   @default(dbgenerated("((published_at IS NOT NULL) AND (hidden_at IS NULL))")) @map("on_menu")
+  /// The content version: saves and photo changes move it; price, state and the kitchen's switch don't.
+  version         Int       @default(1)
+  /// Order within the category's tab, spaced in steps of 1024.
+  position        Int       @default(0)
+  tags            DishTag[] @default([])
+  createdById     String?   @map("created_by") @db.Uuid
+  updatedById     String?   @map("updated_by") @db.Uuid
+  /// The last staff edit (content, price, put on, hide, put back); never the kitchen's switch.
+  editedAt        DateTime  @default(dbgenerated("app_now()")) @map("edited_at")
 
   /// Search document (title, cuisine name, description), a column the database generates (F3
   /// migration f3_menu_search). The default below is that generation expression exactly as
@@ -227,15 +254,149 @@ model MenuItem {
   /// The trigram index on the accent-free title is an expression index Prisma can't describe.
   searchVector Unsupported("tsvector")? @default(dbgenerated("((setweight(to_tsvector('foodz_search'::regconfig, title), 'A'::\"char\") || setweight(to_tsvector('foodz_search'::regconfig,\nCASE cuisine\n    WHEN 'KOREAN'::\"Cuisine\" THEN 'Korean'::text\n    WHEN 'THAI'::\"Cuisine\" THEN 'Thai'::text\n    WHEN 'VIETNAMESE'::\"Cuisine\" THEN 'Vietnamese'::text\n    ELSE ''::text\nEND), 'B'::\"char\")) || setweight(to_tsvector('foodz_search'::regconfig, description), 'C'::\"char\"))")) @map("search_vector")
 
-  soldOutBy  User?       @relation("MenuItemSoldOutBy", fields: [soldOutById], references: [id], onDelete: SetNull)
+  soldOutBy  User?             @relation("MenuItemSoldOutBy", fields: [soldOutById], references: [id], onDelete: SetNull)
+  hiddenBy   User?             @relation("MenuItemHiddenBy", fields: [hiddenById], references: [id], onDelete: SetNull)
+  createdBy  User?             @relation("MenuItemCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy  User?             @relation("MenuItemUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
   favorites  Favorite[]
   orderItems OrderItem[]
   reviews    Review[]
   campaigns  Campaign[]
+  photos     MenuItemPhoto[]
+  oldSlugs   MenuItemOldSlug[]
+  events     MenuItemEvent[]
 
   @@index([cuisine, isAvailable])
   @@index([searchVector], type: Gin)
   @@map("menu_items")
+}
+
+enum DishTag {
+  VEGETARIAN
+  VEGAN
+  SPICY
+}
+
+enum PhotoMadeAs {
+  CUTOUT
+  CIRCLE
+  SEEDED
+}
+
+enum PhotoCreditSource {
+  OWN
+  UNSPLASH
+  PEXELS
+  FLICKR
+  WIKIMEDIA
+  OTHER
+}
+
+/// Only licenses the menu can use are stored (F12.5 §1.3).
+enum PhotoLicense {
+  UNSPLASH
+  PEXELS
+  CC0_1_0
+  CC_BY_2_0
+  CC_BY_4_0
+}
+
+/// A dish's photo (F12.5 §1.3). Written by the menu functions only. The (dish, position) unique
+/// constraint is deferred in SQL so a reorder is one statement; the credit shape, address and
+/// description rules are CHECKs Prisma can't describe.
+model MenuItemPhoto {
+  id                String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  menuItemId        String             @map("menu_item_id") @db.Uuid
+  /// 1–6 while live; null once removed.
+  position          Int?               @db.SmallInt
+  url               String
+  /// Null exactly for seeded photos.
+  uploadId          String?            @map("upload_id") @db.Uuid
+  madeAs            PhotoMadeAs        @map("made_as")
+  alt               String?
+  decorative        Boolean            @default(false)
+  creditSource      PhotoCreditSource? @map("credit_source")
+  creditAuthor      String?            @map("credit_author")
+  creditAuthorUrl   String?            @map("credit_author_url")
+  creditOriginalUrl String?            @map("credit_original_url")
+  creditTitle       String?            @map("credit_title")
+  creditLicense     PhotoLicense?      @map("credit_license")
+  addedById         String?            @map("added_by") @db.Uuid
+  addedAt           DateTime           @map("added_at")
+  /// A removed photo is kept 30 days for "Put this photo back".
+  removedAt         DateTime?          @map("removed_at")
+  removedById       String?            @map("removed_by") @db.Uuid
+  /// Set by the daily cleanup once the file is deleted; such a photo can't be put back.
+  fileDeletedAt     DateTime?          @map("file_deleted_at")
+  menuItem          MenuItem           @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  upload            Upload?            @relation(fields: [uploadId], references: [id], onDelete: Restrict)
+  addedBy           User?              @relation("MenuPhotoAddedBy", fields: [addedById], references: [id], onDelete: SetNull)
+  removedBy         User?              @relation("MenuPhotoRemovedBy", fields: [removedById], references: [id], onDelete: SetNull)
+
+  @@unique([menuItemId, position], map: "menu_item_photos_position_key")
+  @@index([uploadId])
+  @@map("menu_item_photos")
+}
+
+/// An address a dish used to have; it redirects to the dish (F12.5 §1.4).
+model MenuItemOldSlug {
+  slug         String   @id
+  menuItemId   String   @map("menu_item_id") @db.Uuid
+  replacedAt   DateTime @map("replaced_at")
+  replacedById String?  @map("replaced_by") @db.Uuid
+  menuItem     MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  replacedBy   User?    @relation("MenuOldSlugReplacedBy", fields: [replacedById], references: [id], onDelete: SetNull)
+
+  @@index([menuItemId])
+  @@map("menu_item_old_slugs")
+}
+
+/// A dish's history (F12.5 §1.5), append-only for every writer. Names are kept as they were.
+model MenuItemEvent {
+  id             String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  menuItemId     String         @map("menu_item_id") @db.Uuid
+  kind           String
+  version        Int
+  changes        Json           @default("{}")
+  stepUp         String?        @map("step_up")
+  source         String?
+  actorKind      String         @map("actor_kind")
+  actorId        String?        @map("actor_id") @db.Uuid
+  actorName      String         @map("actor_name")
+  actorRole      String         @map("actor_role")
+  undoUntil      DateTime?      @map("undo_until")
+  undoOf         String?        @unique @map("undo_of") @db.Uuid
+  idempotencyKey String?        @unique @map("idempotency_key") @db.Uuid
+  at             DateTime
+  /// Write order: one press's rows share `at`, and this keeps them in the order they were written.
+  seq            BigInt         @default(autoincrement())
+  menuItem       MenuItem       @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  undoes         MenuItemEvent? @relation("MenuItemEventUndo", fields: [undoOf], references: [id], onDelete: Cascade)
+  undoneBy       MenuItemEvent? @relation("MenuItemEventUndo")
+
+  @@index([menuItemId, at(sort: Desc), seq(sort: Desc)], map: "menu_item_events_dish_idx")
+  @@map("menu_item_events")
+}
+
+/// Deployment facts the dish functions check against (F12.5 security S3): `photo_base`, the
+/// public storage's address, and `deployment`. Only the migrator writes them (prisma/seed.ts).
+model AppSetting {
+  name      String   @id
+  value     String
+  updatedAt DateTime @default(now()) @map("updated_at")
+
+  @@map("app_settings")
+}
+
+/// One row per category: its order's version, for the menu order's races (F12.5 §1.6).
+model MenuOrder {
+  cuisine     Cuisine  @id
+  version     Int      @default(1)
+  updatedById String?  @map("updated_by") @db.Uuid
+  updatedAt   DateTime @default(dbgenerated("app_now()")) @map("updated_at")
+  updatedBy   User?    @relation("MenuOrderUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@map("menu_orders")
 }
 
 // ------------------------------------------------------------------ orders
@@ -1569,6 +1730,8 @@ enum UploadStatus {
   REJECTED
   /// F10 (G4.1): a support photo deleted after its retention; the row stays for the count.
   DELETED
+  /// F12.5 (A130.3): a menu photo with a background, waiting for "Crop to a circle" or "Remove".
+  NOT_CUT_OUT
 }
 
 enum UploadPurpose {
@@ -1594,8 +1757,12 @@ model Upload {
   width            Int?
   height           Int?
   rejectedReason   String?           @map("rejected_reason")
-  /// TOO_LARGE, BAD_TYPE, UNREADABLE or NOT_RECEIVED (F6 design 4.4).
+  /// TOO_LARGE, BAD_TYPE, UNREADABLE, NOT_RECEIVED (F6 design 4.4) or TOO_SMALL (F12.5 H4.2).
   rejectCode       String?           @map("reject_code")
+  /// F12.5 (§6.2): a circle crop names the upload it was cut from; a source is cropped once.
+  derivedFromId    String?           @unique @map("derived_from") @db.Uuid
+  /// MENU_IMAGE only: "cutout" or "circle", what the photo row is made as.
+  shape            String?
   processedAt      DateTime?         @map("processed_at")
   createdAt        DateTime          @default(now()) @map("created_at")
   owner            User              @relation(fields: [ownerId], references: [id], onDelete: Cascade)
@@ -1603,6 +1770,9 @@ model Upload {
   partnerDocuments DeliveryPartner[] @relation("PartnerDocument")
   casePhoto        CasePhoto?
   campaigns        Campaign[]
+  derivedFrom      Upload?           @relation("UploadCrop", fields: [derivedFromId], references: [id], onDelete: SetNull)
+  croppedAs        Upload?           @relation("UploadCrop")
+  menuPhotos       MenuItemPhoto[]
 
   @@index([ownerId, purpose])
   @@map("uploads")

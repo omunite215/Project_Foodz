@@ -639,6 +639,8 @@ export class FoodzStack extends Stack {
     migrateTask.addContainer('migrate', {
       image: ecs.ContainerImage.fromEcrRepository(repository, `${config.imageTag}-migrate`),
       logging: logDriver('migrate'),
+      // The seed records where photos are uploaded to, and that this is production (F12.5 S3).
+      environment: { S3_PUBLIC_URL: webEnvironment.S3_PUBLIC_URL, FOODZ_DEPLOYMENT: 'production' },
       secrets: {
         DATABASE_ADMIN_URL: fromSecret(adminUrl),
         DATABASE_MIGRATOR_URL: fromSecret(migratorUrl),

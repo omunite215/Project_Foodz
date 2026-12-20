@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   isValidTimeZone,
   lastClosing,
+  latestOpeningAtOrBefore,
   openState,
   pauseActive,
   storeStatusAt,
@@ -267,16 +268,97 @@ describe('lastClosing: when the store last closed (F4 S3.5)', () => {
 
 describe('pauseActive: a pause on new orders (F18 §11)', () => {
   const open = { isOpen: true };
-  const at = new Date('2026-11-16T18:00:00.000Z');
+  const moment = new Date('2026-11-16T18:00:00.000Z');
 
   it('holds while open and before its end, and ends itself', () => {
-    expect(pauseActive({ until: '2026-11-16T18:15:00.000Z' }, open, at)).toBe(true);
-    expect(pauseActive({ until: '2026-11-16T18:00:00.000Z' }, open, at)).toBe(false);
-    expect(pauseActive({ until: new Date('2026-11-16T17:59:00.000Z') }, open, at)).toBe(false);
+    expect(pauseActive({ until: '2026-11-16T18:15:00.000Z' }, open, moment)).toBe(true);
+    expect(pauseActive({ until: '2026-11-16T18:00:00.000Z' }, open, moment)).toBe(false);
+    expect(pauseActive({ until: new Date('2026-11-16T17:59:00.000Z') }, open, moment)).toBe(false);
   });
 
   it('never holds while closed, so it never carries into the next opening', () => {
-    expect(pauseActive({ until: '2026-11-17T18:15:00.000Z' }, { isOpen: false }, at)).toBe(false);
-    expect(pauseActive(null, open, at)).toBe(false);
+    expect(pauseActive({ until: '2026-11-17T18:15:00.000Z' }, { isOpen: false }, moment)).toBe(
+      false,
+    );
+    expect(pauseActive(null, open, moment)).toBe(false);
+  });
+});
+
+const opening = (h: OpeningHours, iso: string) =>
+  latestOpeningAtOrBefore(h, NEW_YORK, at(iso))?.toISOString() ?? null;
+
+describe('latestOpeningAtOrBefore: today’s opening (F12.5 U11, U18)', () => {
+  it("is today's opening once the store has opened, closed again or not", () => {
+    // Mon, Nov 16, 2026: 11:00 EST is 16:00 UTC.
+    expect(opening(hours, '2026-11-16T16:00:00Z')).toBe('2026-11-16T16:00:00.000Z');
+    expect(opening(hours, '2026-11-16T20:30:00Z')).toBe('2026-11-16T16:00:00.000Z');
+    // 23:30, after the 22:00 close.
+    expect(opening(hours, '2026-11-17T04:30:00Z')).toBe('2026-11-16T16:00:00.000Z');
+  });
+
+  it("is the last open day's before today's opening", () => {
+    // Mon 10:59 → Sun 12:00 EST.
+    expect(opening(hours, '2026-11-16T15:59:00Z')).toBe('2026-11-15T17:00:00.000Z');
+    // Mon 00:30, just after midnight → Sun 12:00.
+    expect(opening(hours, '2026-11-16T05:30:00Z')).toBe('2026-11-15T17:00:00.000Z');
+  });
+
+  it('skips closed days', () => {
+    const closedMonTue: OpeningHours = { ...hours, mon: null, tue: undefined };
+    // Wed, Nov 18, 10:00 → Sun, Nov 15, 12:00.
+    expect(opening(closedMonTue, '2026-11-18T15:00:00Z')).toBe('2026-11-15T17:00:00.000Z');
+    // Once a week only, before its opening → a week back.
+    const sundaysOnly: OpeningHours = { sun: { open: '12:00', close: '21:00' } };
+    expect(opening(sundaysOnly, '2026-11-15T16:00:00Z')).toBe('2026-11-08T17:00:00.000Z');
+  });
+
+  it('opens overnight hours on the day they start', () => {
+    const lateNight: OpeningHours = { fri: { open: '18:00', close: '02:00' } };
+    // Sat, Nov 21, 01:30 EST, still in Friday's opening → Fri 18:00 EST (23:00 UTC).
+    expect(opening(lateNight, '2026-11-21T06:30:00Z')).toBe('2026-11-20T23:00:00.000Z');
+  });
+
+  it('is null when no day has hours', () => {
+    expect(opening({}, '2026-11-16T16:00:00Z')).toBeNull();
+  });
+
+  describe('across the 2027 clock changes in New York', () => {
+    const elevens: OpeningHours = Object.fromEntries(
+      (['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const).map((d) => [
+        d,
+        { open: '11:00', close: '22:00' },
+      ]),
+    );
+
+    it('spring forward, Sun Mar 14: 11:00 EDT is 15:00 UTC, Saturday’s was 16:00', () => {
+      expect(opening(elevens, '2027-03-14T15:00:00Z')).toBe('2027-03-14T15:00:00.000Z');
+      // Sun 10:00 EDT, before opening → Sat 11:00 EST.
+      expect(opening(elevens, '2027-03-14T14:00:00Z')).toBe('2027-03-13T16:00:00.000Z');
+      // Mon 10:00 EDT → Sun 11:00 EDT.
+      expect(opening(elevens, '2027-03-15T14:00:00Z')).toBe('2027-03-14T15:00:00.000Z');
+    });
+
+    it('fall back, Sun Nov 7: 11:00 EST is 16:00 UTC, Saturday’s was 15:00', () => {
+      expect(opening(elevens, '2027-11-07T16:00:00Z')).toBe('2027-11-07T16:00:00.000Z');
+      // Sun 10:00 EST → Sat 11:00 EDT, the same UTC hour a day earlier.
+      expect(opening(elevens, '2027-11-07T15:00:00Z')).toBe('2027-11-06T15:00:00.000Z');
+    });
+
+    it('an opening in the skipped hour moves forward by the jump (02:30 is 03:30 EDT)', () => {
+      const skipped: OpeningHours = { sun: { open: '02:30', close: '05:00' } };
+      // 07:30 UTC is 03:30 EDT, the first minute the store counts as open that day.
+      expect(opening(skipped, '2027-03-14T08:00:00Z')).toBe('2027-03-14T07:30:00.000Z');
+      expect(openState(skipped, NEW_YORK, at('2027-03-14T07:30:00Z')).isOpen).toBe(true);
+      expect(openState(skipped, NEW_YORK, at('2027-03-14T07:29:00Z')).isOpen).toBe(false);
+      expect(opening(skipped, '2027-03-14T07:29:00Z')).toBe('2027-03-07T07:30:00.000Z');
+    });
+
+    it('an opening in the repeated hour is its first occurrence (01:30 EDT)', () => {
+      const repeated: OpeningHours = { sun: { open: '01:30', close: '05:00' } };
+      // 05:30 UTC is 01:30 EDT; 06:30 UTC is the second 01:30, in EST.
+      expect(opening(repeated, '2027-11-07T05:30:00Z')).toBe('2027-11-07T05:30:00.000Z');
+      expect(opening(repeated, '2027-11-07T06:30:00Z')).toBe('2027-11-07T05:30:00.000Z');
+      expect(opening(repeated, '2027-11-07T05:29:00Z')).toBe('2027-10-31T05:30:00.000Z');
+    });
   });
 });

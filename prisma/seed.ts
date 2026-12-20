@@ -6,6 +6,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../server/db/generated/client';
 import { sampleAccountsRefusal, seedDatabase } from './seeding';
 import { writePartnerFixtureImages } from './seeding/partner-images';
+import { writeStorageSettings } from './seeding/settings';
 
 function env(
   name: string,
@@ -41,6 +42,10 @@ async function main() {
           ? { field: process.env.FIELD_ENCRYPTION_KEY, hash: process.env.ID_NUMBER_HASH_KEY }
           : undefined,
     });
+
+    if (!(await writeStorageSettings(prisma, process.env))) {
+      process.stdout.write('Photo storage not recorded: S3_PUBLIC_URL is not set.\n');
+    }
 
     const created = Object.entries(result.created).filter(([, n]) => n > 0);
     process.stdout.write(

@@ -668,6 +668,15 @@ export function codeProblemWords(code: string, status: string): string | null {
 
 export const SOLD_OUT_WORDS = "Sold out today. It won't show until it's back.";
 export const GONE_WORDS = 'No longer on the menu. Remove it to save.';
+/** A featured dish hidden since (F12.5 §18.9, design 7): never blocking. */
+export const HIDDEN_DISH_WORDS =
+  "Hidden from the menu. The banner leaves it out until it's put back.";
+/** A button to an old address of a dish (A124.7). */
+export const oldAddressWords = (typed: string, current: string) =>
+  `${typed} now leads to ${current}. Use the new address?`;
+/** A button to a hidden dish (U20). */
+export const hiddenLinkWords = (title: string) =>
+  `${title} is hidden, so customers won't see this button until it's put back.`;
 export const sharedDishWords = (dish: string, other: string, code: string | null) =>
   `${dish} is also in ${other}, which ends sooner.${code ? ` Its page names ${code}.` : ''}`;
 export const slideWords = (position: number, of: number, after: string | null) =>

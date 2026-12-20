@@ -193,6 +193,7 @@ export const uploadsOf = (
   message,
   add: noop,
   remove: noop,
+  crop: noop,
   clear: noop,
   refresh: noop,
   keep: noop,

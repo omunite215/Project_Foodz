@@ -110,6 +110,13 @@ export async function canSubscribe(subscriber: Subscriber, channelName: string):
         can(subscriber.role, { coupon: ['read'] }) &&
         (subscriber.isDemo || subscriber.twoFactorEnabled)
       );
+    case 'menu':
+      // F12.5 (§13): the menu admin's readers with two-factor, or the demo admin; never the
+      // kitchen or support.
+      return (
+        can(subscriber.role, { menu: ['read'] }) &&
+        (subscriber.isDemo || subscriber.twoFactorEnabled)
+      );
     default:
       return false;
   }

@@ -3,6 +3,10 @@ import { defineConfig } from 'vitest/config';
 
 const root = import.meta.dirname;
 
+// Production and CI run in UTC; a machine in another zone would hide code that reads the
+// process's zone instead of the store's. Set before the workers start, so they inherit it.
+process.env.TZ = 'UTC';
+
 const resolve = {
   alias: {
     '@': root,

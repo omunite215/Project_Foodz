@@ -150,6 +150,27 @@ export interface NotificationReadEvent {
   upTo?: string;
 }
 
+export type MenuChangeKind =
+  | 'created'
+  | 'saved'
+  | 'price'
+  | 'put-on'
+  | 'hidden'
+  | 'put-back'
+  | 'deleted'
+  | 'sold-out'
+  | 'back-on'
+  | 'order'
+  | 'undone';
+
+export interface MenuChangedEvent {
+  dishId: string | null;
+  cuisine: 'KOREAN' | 'THAI' | 'VIETNAMESE' | null;
+  kind: MenuChangeKind;
+  version: number | null;
+  at: string;
+}
+
 export interface RealtimeEvents {
   'notification.created': NotificationCreatedEvent;
   'notification.read': NotificationReadEvent;
@@ -179,6 +200,15 @@ export interface RealtimeEvents {
   'couriers.changed': CouriersChangedEvent;
   /** On `private-ops`: "86 it" from any board (design 4.3). */
   'menu.availability-changed': { dishId: string; available: boolean; at: string };
+  /** F12.5, on `private-ops`: a dish left the menu (hidden or deleted); the kitchen's lists drop it. */
+  'menu.dish-left': { dishId: string; at: string };
+  /** F12.5, on `private-ops`: a dish came on the menu (put on or put back). */
+  'menu.dish-back': { dishId: string; at: string };
+  /**
+   * F12.5, on `private-menu`: a dish or a tab's order changed. Ids, kinds, versions and instants
+   * only (H14.1); open lists refetch the row, which says who changed it.
+   */
+  'menu.changed': MenuChangedEvent;
   /**
    * F8, on `private-track-{orderId}` only (not the order channel, which staff can watch): the
    * courier's latest accepted point, at most every 4 s, picked up to delivered (L2.1).

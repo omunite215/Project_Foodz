@@ -238,6 +238,10 @@ describe('the subscription route', () => {
     const member = await staffMember(migrator, 'customer');
     switchBrowser(member.browser);
     const channel = `private-user-${member.userId}`;
+    // The test and the route read one held clock, mid-period: a period edge between their reads
+    // would move every name by one.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime((channelPeriod(Date.now()) + 1.5) * CHANNEL_PERIOD_MS);
     const now = channelPeriod(Date.now());
 
     for (const period of [now - 1, now, now + 1]) {

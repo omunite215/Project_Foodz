@@ -103,6 +103,26 @@ describe('logger redaction', () => {
     expect(JSON.stringify(line)).toContain('c1');
   });
 
+  it("hides F12.5's dish words, keeping ids and kinds (H12)", () => {
+    const line = capture({
+      parsedInput: {
+        dishId: 'd1',
+        reason: SECRET,
+        content: {
+          description: SECRET,
+          flavors: [SECRET],
+          photos: [{ alt: SECRET, credit: { author: SECRET } }],
+        },
+      },
+      photo: { alt: SECRET, credit: { author: SECRET } },
+      credit: { author: SECRET },
+      kind: 'hidden',
+    });
+    expect(JSON.stringify(line)).not.toContain(SECRET);
+    expect(JSON.stringify(line)).toContain('d1');
+    expect(line).toMatchObject({ kind: 'hidden' });
+  });
+
   it('hides one level down for any parent', () => {
     const line = capture({
       user: { email: SECRET, newEmail: SECRET },

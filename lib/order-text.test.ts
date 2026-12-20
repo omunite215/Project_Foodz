@@ -5,6 +5,7 @@ import {
   paidCardOrder,
   VISA,
 } from '@/components/orders/orders.fixtures';
+import type { OrderView } from '@/server/modules/orders/schema';
 import {
   arrivingText,
   chipWord,
@@ -24,6 +25,20 @@ import {
   telOf,
   timelineLabel,
 } from './order-text';
+
+/** The late-refund notice of a paid card order with this why (F12.5 §9.3). */
+const late = (lateRefundWhy: OrderView['flags']['lateRefundWhy']) =>
+  moneyNotices(
+    paidCardOrder({
+      flags: {
+        revivedAfterLatePayment: false,
+        lateRefund: true,
+        mismatchRefund: false,
+        lateRefundWhy,
+      },
+    }),
+    'cancelled',
+  )[0]?.text;
 
 const TZ = 'America/New_York';
 // Thursday 19 November 2026, 7:30 pm in Boston.
@@ -162,6 +177,19 @@ describe('money notices (S9.5, S10.1, S10.4, S10.6, S12.5)', () => {
     expect(moneyNotices(revived, 'placed')[0]?.text).toBe(
       "Your payment arrived just after the deadline, and we've placed order 1042.",
     );
+    const refunded =
+      'Your payment arrived after this order had expired, so we refunded $61.17 to Visa •••• 4242. Refunds take 5 to 10 business days to appear.';
+    // F12.5 (§9.3): and why it couldn't be placed late.
+    expect(late({ kind: 'dishOffMenu', dishTitle: 'Bulgogi' })).toBe(
+      `${refunded} We couldn't place it late because Bulgogi is no longer on our menu.`,
+    );
+    expect(late({ kind: 'soldOut', dishTitle: 'Bulgogi' })).toBe(
+      `${refunded} We couldn't place it late because Bulgogi is sold out.`,
+    );
+    expect(late({ kind: 'closed' })).toBe(
+      `${refunded} We couldn't place it late because we had closed.`,
+    );
+    expect(late(null)).toBe(refunded);
     const mismatch = paidCardOrder({
       flags: { revivedAfterLatePayment: false, lateRefund: false, mismatchRefund: true },
     });

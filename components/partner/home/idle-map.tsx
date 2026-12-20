@@ -135,6 +135,7 @@ export default function IdleMap({
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const dotRef = useRef<Marker | null>(null);
+  const kitchenRef = useRef<Marker | null>(null);
   const proxy = useRef({ lng: at.lng, lat: at.lat });
   const latest = useRef({ at, accuracy, kitchen });
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
@@ -166,7 +167,10 @@ export default function IdleMap({
         });
         mapRef.current = map;
         map.getCanvas().setAttribute('tabindex', '-1');
-        new maplibre.Marker({ element: kitchenElement(dark), anchor: 'bottom' })
+        kitchenRef.current = new maplibre.Marker({
+          element: kitchenElement(dark),
+          anchor: 'bottom',
+        })
           .setLngLat([start.kitchen.lng, start.kitchen.lat])
           .addTo(map);
         dotRef.current = new maplibre.Marker({ element: dotElement(dark) })
@@ -219,8 +223,14 @@ export default function IdleMap({
       map?.remove();
       mapRef.current = null;
       dotRef.current = null;
+      kitchenRef.current = null;
     };
   }, [dark]);
+
+  // The kitchen's pin follows the kitchen's facts as they're read again (U36).
+  useEffect(() => {
+    kitchenRef.current?.setLngLat([kitchen.lng, kitchen.lat]);
+  }, [kitchen]);
 
   // Each new fix: the dot glides there and the view follows (600 ms; a jump under reduced motion).
   useEffect(() => {

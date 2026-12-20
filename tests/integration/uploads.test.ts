@@ -5,6 +5,7 @@ import type { UserActor } from '@/server/auth/session';
 import { db } from '@/server/db/client';
 import { runAsSystem } from '@/server/db/context';
 import { objectSize, readObject } from '@/server/storage/s3';
+import { cutOutPng } from '../fixtures/menu/make';
 
 // The job queue is outside this test: the event is recorded and the job is run directly.
 const send = vi.hoisted(() => vi.fn<(event: unknown) => Promise<unknown>>());
@@ -92,6 +93,7 @@ describe('upload pipeline', () => {
       contentType: 'image/webp',
       width: 800,
       height: 600,
+      shape: null,
     });
 
     const stored = await readObject('PRIVATE', row.key, 10 * 1024 * 1024);
@@ -121,11 +123,8 @@ describe('upload pipeline', () => {
   });
 
   it('serves menu photos from the public bucket', async () => {
-    const image = await sharp({
-      create: { width: 3000, height: 2000, channels: 3, background: '#04b90b' },
-    })
-      .png()
-      .toBuffer();
+    // A cut-out (transparent corners): a photo with a background stays private (F12.5 §6.1).
+    const image = await cutOutPng(3000);
     const editor = asUser(uuid(), 'content_editor');
     await runAsSystem('editor', (ctx) =>
       db(ctx).user.create({
@@ -140,6 +139,10 @@ describe('upload pipeline', () => {
     expect(status).toMatchObject({
       status: 'READY',
       url: `${process.env.S3_PUBLIC_URL}/menu-image/${uploadId}.webp`,
+      width: 2000,
+      height: 2000,
+      soft: false,
+      shape: 'cutout',
     });
     const row = await runAsSystem('check', (ctx) =>
       db(ctx).upload.findUniqueOrThrow({ where: { id: uploadId }, select: { width: true } }),

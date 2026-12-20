@@ -237,6 +237,8 @@ export const CANCEL_REASONS = [
   'kitchen-refused',
   // F11 A90.1: a ban's cancellation; customers read it as the store's, never the reason.
   'account-banned',
+  // F12.5 (§9.4): an unpaid order cancelled because a dish it holds was hidden; the store's too.
+  'dish-off-menu',
 ] as const;
 export type StoredCancelReason = (typeof CANCEL_REASONS)[number];
 
@@ -254,6 +256,16 @@ export const AUTO_REFUND_REASONS = [
   'account-banned',
 ] as const;
 export type AutoRefundReason = (typeof AUTO_REFUND_REASONS)[number];
+
+/**
+ * F12.5 (§9.3): why a late payment couldn't place its order, kept on the `late-payment` event:
+ * a dish hidden or deleted, a dish sold out (both by the order line's name), or the store closed.
+ */
+// A type, not an interface: it is stored as JSON on the order's event.
+export type LateRefundWhy = {
+  kind: 'dishOffMenu' | 'soldOut' | 'closed';
+  dishTitle?: string;
+};
 
 /** The bank's answer, for "Your card was declined for insufficient funds" (S6.8). */
 export interface Decline {
@@ -369,7 +381,17 @@ export interface OrderView {
     lateRefund: boolean;
     /** The payment didn't match the order and was refunded in full (S10.4). */
     mismatchRefund: boolean;
+    /**
+     * F12.5 (§9.3): why the late payment couldn't place it, when known; null otherwise. Always
+     * sent by the server; optional in the type only so older fixtures still compile.
+     */
+    lateRefundWhy?: LateRefundWhy | null;
   };
+  /**
+   * F12.5 (§9.4): the dishes a hide cancelled this unpaid order for, as its lines name them;
+   * null for any other order. Always sent by the server; optional only for older fixtures.
+   */
+  offMenuDishes?: string[] | null;
   store: { phone: string; timeZone: string };
   /** The live order (F5): stepper, arrival, cancellation card and when to refresh. */
   progress: OrderProgress;

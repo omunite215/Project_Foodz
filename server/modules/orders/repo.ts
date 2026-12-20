@@ -9,6 +9,7 @@ import type {
   Prisma,
   RedemptionStatus,
 } from '@/server/db/generated/client';
+import { onMenuWhere } from '@/server/modules/menu/on-menu';
 
 /*
  * Orders, their lines, timeline and code uses. Row-level security lets customers read their own
@@ -526,13 +527,28 @@ export async function updateOrder(
   if (result.count !== 1) throw new Error('The order changed while it was being updated.');
 }
 
-/** Every dish of the order is still on the menu and available (U10 revive). */
-export async function allDishesAvailable(ctx: DbContext, orderId: string) {
+export interface Orderability {
+  ok: boolean;
+  /** The first line that stops it, by the line's name: off the menu before sold out. */
+  why: { kind: 'dishOffMenu' | 'soldOut'; dishTitle: string } | null;
+}
+
+/**
+ * Whether every dish of the order is still on the menu and available (U10 revive). A hidden or
+ * deleted dish is not available (F12.5 §9.3, H5.3).
+ */
+export async function dishesStillOrderable(ctx: DbContext, orderId: string): Promise<Orderability> {
   const items = await db(ctx).orderItem.findMany({
     where: { orderId },
-    select: { menuItem: { select: { isAvailable: true } } },
+    orderBy: { id: 'asc' },
+    select: { title: true, menuItem: { select: { onMenu: true, isAvailable: true } } },
   });
-  return items.length > 0 && items.every((item) => item.menuItem.isAvailable);
+  if (items.length === 0) return { ok: false, why: null };
+  const offMenu = items.find((item) => !item.menuItem?.onMenu);
+  if (offMenu) return { ok: false, why: { kind: 'dishOffMenu', dishTitle: offMenu.title } };
+  const soldOut = items.find((item) => !item.menuItem?.isAvailable);
+  if (soldOut) return { ok: false, why: { kind: 'soldOut', dishTitle: soldOut.title } };
+  return { ok: true, why: null };
 }
 
 export function findEvents(ctx: DbContext, orderId: string, type: string) {
@@ -737,7 +753,9 @@ export function findReorderSource(ctx: DbContext, orderId: string, userId: strin
           quantity: true,
           flavors: true,
           note: true,
-          menuItem: { select: { id: true, title: true, isAvailable: true, flavors: true } },
+          menuItem: {
+            select: { id: true, title: true, isAvailable: true, onMenu: true, flavors: true },
+          },
         },
       },
     },
@@ -914,8 +932,11 @@ export async function findPricingFacts(
   input: { userId: string; addressId: string; menuItemIds: string[] },
 ) {
   // One query at a time: they share the transaction's connection.
+  // F12.5 (§9.2): a hide or a price change waits for this order, and the other way round.
+  await db(ctx).$executeRaw`SELECT app_lock_dishes(${input.menuItemIds}::uuid[])`;
+  // A dish off the menu is not found: the order stops as if it had left the menu.
   const dishes = await db(ctx).menuItem.findMany({
-    where: { id: { in: input.menuItemIds } },
+    where: { id: { in: input.menuItemIds }, ...onMenuWhere },
     select: { id: true, priceCents: true, isAvailable: true },
   });
   const settings = await db(ctx).siteSettings.findUnique({

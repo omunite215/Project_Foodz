@@ -75,6 +75,8 @@ export type StaffScreen =
   | 'users'
   | 'liveMap'
   | 'partners'
+  // F12.5: the menu (CONTENT_EDITOR, ADMIN, the demo admin), listed before campaigns.
+  | 'menu'
   // F12: campaigns (CONTENT_EDITOR, ADMIN, the demo admin) and coupons (SUPPORT, ADMIN, the demo admin).
   | 'campaigns'
   | 'coupons'

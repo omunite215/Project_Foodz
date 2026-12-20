@@ -1,6 +1,16 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { v7 as uuid } from 'uuid';
-import { afterAll, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  inject,
+  it,
+  vi,
+} from 'vitest';
 import { toStoreWall } from '@/lib/store-time';
 import { PrismaClient } from '@/server/db/generated/client';
 import { seedCatalog } from '../../prisma/seeding';
@@ -39,6 +49,7 @@ vi.mock('@/server/security/turnstile', async (importOriginal) => ({
 
 const actions = await import('@/server/modules/coupons/actions');
 const campaignActions = await import('@/server/modules/campaigns/actions');
+const directory = await import('@/server/modules/coupons/directory');
 const { promotionsTimings } = await import('@/server/modules/promotions/timings');
 
 let migrator: PrismaClient;
@@ -621,5 +632,52 @@ describe('the coupon page reads (design review)', () => {
     expect(credit?.data?.counts.credit).toBeGreaterThan(0);
     expect(on?.data?.counts.credit).toBe(credit?.data?.counts.credit);
     expect(searched?.data?.counts.credit).toBe(credit?.data?.counts.credit);
+  });
+});
+
+// ------------------------------------------------------------------ the database's clock
+
+/** Holds this server's clock `ms` off the database's (a container's clock drifts). */
+async function skewAppClock(ms: number) {
+  const [read] = await migrator.$queryRaw<{ now: Date }[]>`SELECT app_now() AS now`;
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(read!.now.getTime() + ms);
+}
+
+describe('the database’s clock decides at a period edge', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('starts a code made to start now by the database’s clock when this server’s clock is 2 s ahead', async () => {
+    await skewAppClock(2_000);
+    const made = await create(daniel);
+    expect(made?.serverError).toBeUndefined();
+    expect(made.data!.coupon.status).toBe('on');
+    const [stored] = await migrator.$queryRaw<{ started: boolean }[]>`
+      SELECT starts_at <= app_now() AS started FROM coupons WHERE id = ${made.data!.coupon.id}::uuid`;
+    expect(stored?.started).toBe(true);
+  });
+
+  it('reads a start the database has reached as on when this server’s clock is 2 s behind', async () => {
+    const made = (await create(daniel)).data!.coupon;
+    await skewAppClock(-2_000);
+    await migrator.$executeRaw`UPDATE coupons SET starts_at = app_now() WHERE id = ${made.id}::uuid`;
+    const [row] = await directory.getCouponRows(daniel.actor, [made.id]);
+    expect(row?.status).toBe('on');
+    switchBrowser(taylor.browser);
+    const picker = await actions.pickableCouponsAction();
+    expect(picker?.data?.find((c) => c.id === made.id)?.status).toBe('on');
+  });
+
+  it('reads an end the database hasn’t reached as on when this server’s clock is 2 s ahead', async () => {
+    const made = (await create(daniel)).data!.coupon;
+    await skewAppClock(2_000);
+    await migrator.$executeRaw`UPDATE coupons SET ends_at = app_now() + interval '1 second' WHERE id = ${made.id}::uuid`;
+    const view = await directory.getCouponView(daniel.actor, made.id);
+    expect(view.status).toBe('on');
+    switchBrowser(taylor.browser);
+    const picker = await actions.pickableCouponsAction();
+    expect(picker?.data?.find((c) => c.id === made.id)?.status).toBe('on');
   });
 });

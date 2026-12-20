@@ -155,14 +155,17 @@ describe('menu reads', () => {
     expect(dish).toMatchObject({
       title: 'Bánh Khọt',
       cuisine: 'VIETNAMESE',
-      image: '/Menu/Vietnamese/BanhKhot.svg',
-      images: ['/Menu/Vietnamese/BanhKhot.svg'],
+      image: '/dishes/banh-khot.webp',
+      images: ['/dishes/banh-khot.webp'],
       flavors: seeded?.flavors,
       prepMinutes: seeded?.prepMinutes,
       description: seeded?.description,
     });
 
-    expect(await getDishBySlug('bulgogi')).toMatchObject({ image: null, images: [] });
+    expect(await getDishBySlug('korean-bbq')).toMatchObject({
+      image: '/dishes/samgyeopsal.webp',
+      images: ['/dishes/samgyeopsal.webp'],
+    });
   });
 
   it.each(['does-not-exist', 'BULGOGI', 'x'.repeat(300), '\u0000', '../admin', 'pad thai'])(
@@ -540,7 +543,7 @@ describe('store status', () => {
 });
 
 describe('catalog tables', () => {
-  it('have no row-level security, except coupons and campaigns (F12: drafts stay off visitors’ reads)', async () => {
+  it('have no row-level security, except coupons, campaigns and dishes (F12, F12.5: drafts stay off visitors’ reads)', async () => {
     const tables = await migrator.$queryRaw<{ name: string; rls: boolean }[]>`
       SELECT relname AS name, relrowsecurity AS rls
       FROM pg_class
@@ -551,7 +554,7 @@ describe('catalog tables', () => {
       { name: '_CampaignToMenuItem', rls: false },
       { name: 'campaigns', rls: true },
       { name: 'coupons', rls: true },
-      { name: 'menu_items', rls: false },
+      { name: 'menu_items', rls: true },
       { name: 'site_settings', rls: false },
     ]);
   });

@@ -112,6 +112,30 @@ export function openRangesFrom(
   return merge(openingsAround(hours, timeZone, calendarDateOf(from.getTime(), timeZone)));
 }
 
+/**
+ * The latest opening at or before an instant (F12.5 §8.2, U11, U18): today's if the store has
+ * opened today, otherwise the last open day's, looking back a week. "Sold out today" means since
+ * this instant. Overnight hours open on the day they start. Wall times resolve as `openState`
+ * resolves them: a time skipped when clocks go forward moves forward by the jump, a time that
+ * happens twice is the first one. Null when no day has hours.
+ */
+export function latestOpeningAtOrBefore(
+  hours: OpeningHours,
+  timeZone: string,
+  at: Date,
+): Date | null {
+  const now = at.getTime();
+  const today = calendarDateOf(now, timeZone);
+  for (let offset = 0; offset >= -7; offset--) {
+    const date = today + offset * DAY_MS;
+    const day = hours[weekdayOf(date)];
+    if (!day) continue;
+    const start = zonedTimeToUtc(date, minutesOf(day.open), timeZone);
+    if (start <= now) return new Date(start);
+  }
+  return null;
+}
+
 /** The store's weekday at an instant. */
 export function weekdayAt(at: Date, timeZone: string): Weekday {
   return weekdayOf(calendarDateOf(at.getTime(), timeZone));

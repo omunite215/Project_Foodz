@@ -35,7 +35,11 @@ export type GateKind =
   /** F18 C §15.1: anyone but ADMIN at the audit log or the store settings. */
   | 'adminOnlyNoAccess'
   /** F18 C §4.5: one 404 for every entry that can't be shown. */
-  | 'entryNotFound';
+  | 'entryNotFound'
+  /** F12.5 1.1: KITCHEN and SUPPORT at a menu address. */
+  | 'menuNoAccess'
+  /** F12.5 3.15: an unknown or deleted dish. */
+  | 'dishNotFound';
 
 export const GATE_TITLES: Record<GateKind, string> = {
   twoFactor: 'Two-factor sign-in needed',
@@ -56,6 +60,8 @@ export const GATE_TITLES: Record<GateKind, string> = {
   couponNotFound: 'Coupon not found',
   adminOnlyNoAccess: "You don't have access to this page",
   entryNotFound: "We couldn't find that entry",
+  menuNoAccess: "You don't have access to this page",
+  dishNotFound: 'Dish not found',
 };
 
 /** Before " | Foodz Admin". */
@@ -78,4 +84,6 @@ export const GATE_TAB_TITLES: Record<GateKind, string> = {
   couponNotFound: 'Coupon not found',
   adminOnlyNoAccess: 'No access',
   entryNotFound: 'Entry not found',
+  menuNoAccess: 'No access',
+  dishNotFound: 'Dish not found',
 };

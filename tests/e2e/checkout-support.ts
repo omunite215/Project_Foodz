@@ -167,10 +167,19 @@ export async function expectAccessiblePage(page: Page) {
   // Figures dim to 75 % while a new total is on its way (F3 2.18); a quote refreshed on the
   // minute or on focus can land mid-check, so measure them settled.
   await expect(page.locator('#main .opacity-75')).toHaveCount(0, { timeout: 15_000 });
-  const results = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
-    .exclude('.__PrivateStripeElement-input')
-    .analyze();
+  const scan = () =>
+    new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+      .exclude('.__PrivateStripeElement-input')
+      .analyze();
+  let results = await scan();
+  if (results.violations.length > 0) {
+    // A colour transition can start after the settle (a button turning ready as the scan runs),
+    // so a finding is checked once more on a settled page; a real one is still there.
+    await page.waitForTimeout(500);
+    await settleBeforeScan(page);
+    results = await scan();
+  }
   const summary = results.violations.map(
     (violation) =>
       `${violation.id}: ${violation.nodes

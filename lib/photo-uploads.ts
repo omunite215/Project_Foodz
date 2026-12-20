@@ -2,19 +2,33 @@
  * The photo tiles' upload queue (F10 design 1.8, 2.4), kept free of React so its timing can be
  * tested: each file goes up through F6's pipeline (ask for a link, PUT with progress, confirm,
  * poll the check), and a thumbnail exists only once the server says the file is ready (F6 D13).
- * `usePhotoUploads` in components/support/photo-tiles.tsx wraps it.
+ * `usePhotoUploads` in components/support/photo-tiles.tsx wraps it. Menu photos (F12.5 design
+ * 3.9) ride the same queue with their own status read, the server's refusal words, and a photo
+ * with a background held for "Crop to a circle".
  */
 
 import type { ActionOutcome } from './action-result';
 import { PHOTO_WORDS } from './help-text';
 import type { PutOutcome, PutRequest } from './partner/upload';
 
-export type PhotoPurpose = 'REFUND_PHOTO' | 'REPORT_PHOTO';
+export type PhotoPurpose = 'REFUND_PHOTO' | 'REPORT_PHOTO' | 'MENU_IMAGE';
 
 export type PhotoTileState =
   | { kind: 'uploading'; percent: number; stalled: boolean }
   | { kind: 'checking' }
-  | { kind: 'ready'; url: string | null; expiresAt: string | null }
+  | {
+      kind: 'ready';
+      url: string | null;
+      expiresAt: string | null;
+      /** Menu photos: under 832 px on the short side ("It may look soft on large screens."). */
+      soft?: boolean;
+      /** Menu photos: the private preview of the photo this circle was cropped from. */
+      croppedFrom?: string;
+    }
+  /** Menu photos (A130.3): a photo with a background, kept until it's cropped or removed. */
+  | { kind: 'background'; previewUrl: string; words: string }
+  /** Menu photos: "Crop to a circle" was pressed; the new upload is being made and checked. */
+  | { kind: 'cropping'; previewUrl: string }
   | {
       kind: 'refused';
       /** Without the "Photo 2: " prefix, which follows the tile's position. */
@@ -41,8 +55,9 @@ export interface PhotoQueueSnapshot {
 
 type UploadStatus =
   | { uploadId: string; status: 'CHECKING' }
-  | { uploadId: string; status: 'READY'; url: string; expiresAt: string | null }
-  | { uploadId: string; status: 'REJECTED'; code: string; reason: string };
+  | { uploadId: string; status: 'READY'; url: string; expiresAt: string | null; soft?: boolean }
+  | { uploadId: string; status: 'REJECTED'; code: string; reason: string }
+  | { uploadId: string; status: 'NOT_CUT_OUT'; previewUrl: string; words: string };
 
 export interface PhotoQueueDeps {
   requestUpload: (input: {
@@ -54,6 +69,8 @@ export interface PhotoQueueDeps {
   confirm: (uploadId: string) => Promise<ActionOutcome<unknown>>;
   status: (uploadId: string) => Promise<ActionOutcome<UploadStatus>>;
   announce: (message: string) => void;
+  /** Menu photos: "Crop to a circle", answering the new upload to poll. */
+  crop?: (uploadId: string) => Promise<ActionOutcome<{ uploadId: string }>>;
 }
 
 export const ACCEPTED_PHOTO_TYPES = [
@@ -82,6 +99,12 @@ interface Entry {
 export interface PhotoQueueOptions {
   purpose: PhotoPurpose;
   max?: number;
+  /** The purpose's own size limit (menu photos: 8 MB). */
+  maxBytes?: number;
+  /** The purpose's own words for refusals found in the browser. */
+  words?: Partial<Record<'tooBig' | 'couldNotUse' | 'stopped', string>>;
+  /** Show the server's own sentence for a refused file (menu photos: "… at least 600 px …"). */
+  serverWords?: boolean;
   kept?: readonly { uploadId: string }[];
   onReadyChange?: (uploadIds: string[]) => void;
 }
@@ -91,6 +114,8 @@ const isAccepted = (type: string): type is (typeof ACCEPTED_PHOTO_TYPES)[number]
 
 export function createPhotoQueue(options: PhotoQueueOptions, deps: PhotoQueueDeps) {
   const max = options.max ?? 3;
+  const maxBytes = options.maxBytes ?? PHOTO_MAX_BYTES;
+  const words = { ...PHOTO_WORDS, ...options.words };
   let entries: Entry[] = (options.kept ?? []).slice(0, max).map((kept) => ({
     tile: { key: `kept-${kept.uploadId}`, uploadId: kept.uploadId, state: { kind: 'checking' } },
     abort: null,
@@ -113,7 +138,10 @@ export function createPhotoQueue(options: PhotoQueueOptions, deps: PhotoQueueDep
       tile.state.kind === 'ready' && tile.uploadId ? [tile.uploadId] : [],
     );
     const pendingCount = tiles.filter(
-      (tile) => tile.state.kind === 'uploading' || tile.state.kind === 'checking',
+      (tile) =>
+        tile.state.kind === 'uploading' ||
+        tile.state.kind === 'checking' ||
+        tile.state.kind === 'cropping',
     ).length;
     return {
       tiles,
@@ -190,24 +218,38 @@ export function createPhotoQueue(options: PhotoQueueOptions, deps: PhotoQueueDep
         if (outcome.ok) {
           const view = outcome.data;
           if (view.status === 'READY') {
-            setState(key, { kind: 'ready', url: view.url, expiresAt: view.expiresAt });
+            const before = current.tile.state;
+            setState(key, {
+              kind: 'ready',
+              url: view.url,
+              expiresAt: view.expiresAt,
+              ...(view.soft ? { soft: true } : {}),
+              ...(before.kind === 'cropping' ? { croppedFrom: before.previewUrl } : {}),
+            });
             deps.announce(PHOTO_WORDS.readyAnnouncement(numberOf(key)));
+            return;
+          }
+          if (view.status === 'NOT_CUT_OUT') {
+            setState(key, { kind: 'background', previewUrl: view.previewUrl, words: view.words });
+            deps.announce(PHOTO_WORDS.numbered(numberOf(key), view.words));
             return;
           }
           if (view.status === 'REJECTED') {
             refuse(
               key,
-              view.code === 'TOO_LARGE'
-                ? PHOTO_WORDS.tooBig
-                : view.code === 'NOT_RECEIVED'
-                  ? PHOTO_WORDS.stopped
-                  : PHOTO_WORDS.couldNotUse,
+              options.serverWords && view.code !== 'NOT_RECEIVED' && view.reason
+                ? view.reason
+                : view.code === 'TOO_LARGE'
+                  ? words.tooBig
+                  : view.code === 'NOT_RECEIVED'
+                    ? words.stopped
+                    : words.couldNotUse,
               view.code === 'NOT_RECEIVED' ? 'stopped' : 'check',
             );
             return;
           }
         } else if (outcome.error.code === 'NOT_FOUND') {
-          refuse(key, PHOTO_WORDS.stopped, 'stopped');
+          refuse(key, words.stopped, 'stopped');
           return;
         }
         poll(key, uploadId, PHOTO_POLL_MS);
@@ -237,11 +279,7 @@ export function createPhotoQueue(options: PhotoQueueOptions, deps: PhotoQueueDep
         return;
       }
       const sizeError = asked.error.fieldErrors?.sizeBytes?.[0];
-      refuse(
-        key,
-        sizeError ? PHOTO_WORDS.tooBig : PHOTO_WORDS.stopped,
-        sizeError ? 'check' : 'stopped',
-      );
+      refuse(key, sizeError ? words.tooBig : words.stopped, sizeError ? 'check' : 'stopped');
       return;
     }
     const entry = find(key);
@@ -272,13 +310,13 @@ export function createPhotoQueue(options: PhotoQueueOptions, deps: PhotoQueueDep
     if (after.stallTimer) clearTimeout(after.stallTimer);
     after.stallTimer = null;
     if (put === 'failed') {
-      refuse(key, PHOTO_WORDS.stopped, 'stopped');
+      refuse(key, words.stopped, 'stopped');
       return;
     }
     const confirmed = await deps.confirm(asked.data.uploadId);
     if (!find(key) || disposed) return;
     if (!confirmed.ok) {
-      refuse(key, PHOTO_WORDS.stopped, 'stopped');
+      refuse(key, words.stopped, 'stopped');
       return;
     }
     setState(key, { kind: 'checking' }, asked.data.uploadId);
@@ -297,12 +335,12 @@ export function createPhotoQueue(options: PhotoQueueOptions, deps: PhotoQueueDep
     for (const file of list.slice(0, Math.max(0, room))) {
       const position = entries.length + 1;
       if (!isAccepted(file.type) || file.size === 0) {
-        message = PHOTO_WORDS.numbered(position, PHOTO_WORDS.couldNotUse);
+        message = PHOTO_WORDS.numbered(position, words.couldNotUse);
         deps.announce(PHOTO_WORDS.refusedAnnouncement(position));
         continue;
       }
-      if (file.size > PHOTO_MAX_BYTES) {
-        message = PHOTO_WORDS.numbered(position, PHOTO_WORDS.tooBig);
+      if (file.size > maxBytes) {
+        message = PHOTO_WORDS.numbered(position, words.tooBig);
         deps.announce(PHOTO_WORDS.refusedAnnouncement(position));
         continue;
       }
@@ -342,6 +380,28 @@ export function createPhotoQueue(options: PhotoQueueOptions, deps: PhotoQueueDep
     entries = [];
     message = null;
     emit();
+  }
+
+  /**
+   * Menu photos (A130.3): "Crop to a circle" for a photo with a background. The tile keeps its
+   * place, shows "Cropping…", and becomes the circle once the new upload is checked.
+   */
+  function crop(key: string) {
+    const entry = find(key);
+    const uploadId = entry?.tile.uploadId;
+    if (!entry || !uploadId || entry.tile.state.kind !== 'background' || !deps.crop) return;
+    const previewUrl = entry.tile.state.previewUrl;
+    setState(key, { kind: 'cropping', previewUrl });
+    void (async () => {
+      const outcome = await deps.crop?.(uploadId);
+      if (!find(key) || disposed || !outcome) return;
+      if (!outcome.ok) {
+        refuse(key, outcome.error.message, 'check');
+        return;
+      }
+      setState(key, { kind: 'cropping', previewUrl }, outcome.data.uploadId);
+      poll(key, outcome.data.uploadId, PHOTO_POLL_MS);
+    })();
   }
 
   /** A thumbnail's 5-minute link lapsed: ask for a fresh one (F6 9). */
@@ -433,6 +493,7 @@ export function createPhotoQueue(options: PhotoQueueOptions, deps: PhotoQueueDep
     add,
     remove,
     clear,
+    crop,
     refresh,
     start,
     keep,

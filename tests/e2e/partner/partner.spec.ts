@@ -319,7 +319,7 @@ test('Marco applies with a photo and his license, then withdraws', async ({ page
   test.skip(projectOf(testInfo) !== 'partner-375', "One project sends Marco's application.");
   test.setTimeout(150_000);
   // A drawn picture from the site's own files: never a real face or ID.
-  const picture = path.join(process.cwd(), 'public', 'noimage.png');
+  const picture = path.join(process.cwd(), 'public', 'partner', 'icons', 'icon-512.png');
   await signInTo(page, PARTNERS.marco, '/partner/apply');
   await expect(page.getByRole('heading', { level: 1, name: 'About you' })).toBeVisible();
 

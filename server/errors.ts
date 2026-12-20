@@ -132,6 +132,19 @@ export type AppErrorCode =
   | 'READ_TOO_SLOW'
   // F17: a notification setting that reads "Always" or "Not sent".
   | 'SETTING_LOCKED'
+  // F12.5: the menu admin. `details`: DishRefusalDetails in dishes/schema.ts.
+  | 'PRICE_NOT_ALLOWED'
+  | 'FIELD_NOT_ALLOWED'
+  | 'PRICE_CHECK_NEEDED'
+  | 'NOT_READY'
+  | 'KITCHEN_ANSWER_NEEDED'
+  | 'SOLD_OUT_CONFIRM_NEEDED'
+  | 'IMPACT_CHANGED'
+  | 'STALE_ORDER'
+  | 'DISH_WAS_ORDERED'
+  | 'DISH_IN_CAMPAIGN'
+  | 'DISH_NOT_ON_MENU'
+  | 'MENU_FULL'
   // Sign-in and account flows.
   | 'INVALID_CREDENTIALS'
   | 'ACCOUNT_SUSPENDED'

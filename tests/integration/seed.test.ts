@@ -12,6 +12,7 @@ import {
   SAMPLE_ACCOUNTS,
   SAMPLE_STAFF,
   sampleAccountsRefusal,
+  seedCatalog,
   type SeedResult,
   seedDatabase,
   staffTotpSecret,
@@ -125,8 +126,9 @@ describe('seed', () => {
 
     const publicCodes = coupons(new Date()).map((coupon) => coupon.code);
     expect(await migrator.coupon.count({ where: { code: { in: publicCodes } } })).toBe(4);
+    // Found by its seeded title: suites running beside this one add carousel campaigns of their own.
     const carousel = await migrator.campaign.findFirstOrThrow({
-      where: { placement: 'HOME_CAROUSEL' },
+      where: { placement: 'HOME_CAROUSEL', title: 'Korean BBQ weekend' },
       select: { coupon: { select: { code: true } }, _count: { select: { menuItems: true } } },
     });
     expect(carousel.coupon?.code).toBe('KBBQ5');
@@ -199,6 +201,40 @@ describe('seed', () => {
     ).toBe(1);
   });
 
+  it("stores each dish's photo with its credit, and credits one an earlier seed left bare (F12.5 §1.8)", async () => {
+    const photos = await migrator.menuItemPhoto.findMany({
+      where: { madeAs: 'SEEDED', menuItem: { slug: { in: menuItems.map((item) => item.slug) } } },
+      select: { id: true, url: true, creditSource: true, creditAuthor: true, creditLicense: true },
+    });
+    expect(photos).toHaveLength(menuItems.filter((item) => item.images.length > 0).length);
+    expect(photos.filter((photo) => photo.creditSource === null)).toEqual([]);
+    const bulgogi = photos.find((photo) => photo.url === '/dishes/bulgogi.webp')!;
+    expect(bulgogi).toMatchObject({
+      creditSource: 'UNSPLASH',
+      creditAuthor: 'Zhuojun Yu',
+      creditLicense: 'UNSPLASH',
+    });
+
+    await migrator.menuItemPhoto.update({
+      where: { id: bulgogi.id },
+      data: {
+        creditSource: null,
+        creditAuthor: null,
+        creditAuthorUrl: null,
+        creditOriginalUrl: null,
+        creditTitle: null,
+        creditLicense: null,
+      },
+    });
+    await migrator.$transaction((tx) => seedCatalog(tx, { now: new Date() }), { timeout: 60_000 });
+    expect(
+      await migrator.menuItemPhoto.findUniqueOrThrow({
+        where: { id: bulgogi.id },
+        select: { creditSource: true, creditAuthor: true },
+      }),
+    ).toEqual({ creditSource: 'UNSPLASH', creditAuthor: 'Zhuojun Yu' });
+  });
+
   it('resets demo passwords on every run but never the admin password', async () => {
     const demo = await credentialOf('demo.customer@foodz.example');
     expect(await verifyPassword({ hash: demo.password!, password: 'demo-password-2' })).toBe(true);
@@ -233,7 +269,7 @@ describe('F3 cart settings and copy', () => {
       }),
     ).toEqual({ description: WELCOME10_DESCRIPTION, perUserLimit: 1 });
     const bar = await migrator.campaign.findFirstOrThrow({
-      where: { placement: 'ANNOUNCEMENT_BAR' },
+      where: { placement: 'ANNOUNCEMENT_BAR', title: 'Free delivery on orders over $30' },
       select: { subtitle: true },
     });
     expect(bar.subtitle).toBe(FREE_DELIVERY_BAR);

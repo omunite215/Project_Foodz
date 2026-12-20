@@ -6,10 +6,11 @@ import { AppError, forbidden, limitReached } from '@/server/errors';
 import { listDishCards } from '@/server/modules/menu/service';
 import {
   countOwn,
-  dishExists,
+  findDishToSave,
   findOwn,
   insert,
   listOwn,
+  listOwnHidden,
   listOwnWithTitles,
   lockFavorites,
   remove,
@@ -43,8 +44,14 @@ export async function setFavorite(actor: UserActor, input: unknown): Promise<Fav
   return runAs(actor, async (ctx) => {
     await lockFavorites(ctx, actor.userId);
     if (on && !(await findOwn(ctx, actor.userId, menuItemId))) {
-      if (!(await dishExists(ctx, menuItemId))) {
-        throw new AppError('NOT_FOUND', DISH_GONE, 404);
+      const dish = await findDishToSave(ctx, menuItemId);
+      if (!dish) throw new AppError('NOT_FOUND', DISH_GONE, 404);
+      if (!dish.onMenu) {
+        throw new AppError(
+          'DISH_NOT_ON_MENU',
+          `${dish.title} is no longer on our menu, so we couldn't save it.`,
+          409,
+        );
       }
       if ((await countOwn(ctx, actor.userId)) >= FAVORITE_LIMIT) throw limitReached(LIMIT_MESSAGE);
       await insert(ctx, actor.userId, menuItemId);
@@ -55,17 +62,28 @@ export async function setFavorite(actor: UserActor, input: unknown): Promise<Fav
   });
 }
 
-/** `/account/favorites`: dish cards, most recently saved first (S5.4). */
+/**
+ * `/account/favorites`: cards of the dishes on the menu, most recently saved first (S5.4), and
+ * apart, the hidden ones by name (F12.5 §9.5, S6.1).
+ */
 export async function getMyFavorites(actor: UserActor, at = new Date()): Promise<FavoritesList> {
   assertCanUse(actor);
-  const rows = await runAs(actor, (ctx) => listOwn(ctx, actor.userId));
+  const [rows, hidden] = await runAs(actor, async (ctx) => [
+    await listOwn(ctx, actor.userId),
+    await listOwnHidden(ctx, actor.userId),
+  ]);
   const ids = rows.map((row) => row.menuItemId);
   const cards = new Map((await listDishCards(ids, at)).map((card) => [card.id, card]));
   const dishes = rows.flatMap((row) => {
     const card = cards.get(row.menuItemId);
     return card ? [{ ...card, savedAt: row.createdAt.toISOString() }] : [];
   });
-  return { dishes, count: dishes.length, limit: FAVORITE_LIMIT };
+  const offMenu = hidden.map((row) => ({
+    id: row.menuItemId,
+    title: row.menuItem.title,
+    savedAt: row.createdAt.toISOString(),
+  }));
+  return { dishes, offMenu, count: dishes.length, limit: FAVORITE_LIMIT };
 }
 
 /** The dishes to show with a filled heart, for server-rendered cards (S5.9). */

@@ -825,7 +825,12 @@ function entryCall(money: MoneyValues): Omit<repo.StaffEntryCall, 'partnerId'> {
   };
 }
 
-function overLimit(outcome: repo.StaffEntryOutcome, name: string, money: MoneyValues): AppError {
+function overLimit(
+  outcome: repo.StaffEntryOutcome,
+  name: string,
+  money: MoneyValues,
+  today: string,
+): AppError {
   const first = firstNameOf(name);
   const holding = formatPrice(outcome.holdingCents ?? 0);
   const balance = formatPrice(Math.max(0, outcome.balanceCents ?? 0));
@@ -844,7 +849,7 @@ function overLimit(outcome: repo.StaffEntryOutcome, name: string, money: MoneyVa
       });
     case 'paid-on': {
       const message =
-        money.kind === 'payout' && money.values.paidOn < new Date().toISOString().slice(0, 10)
+        money.kind === 'payout' && money.values.paidOn < today
           ? 'Enter a date within the last year.'
           : EARNINGS_FIELD_ERRORS.futureDate;
       return invalidInput(message, { paidOn: [message] });
@@ -902,7 +907,7 @@ async function moneyAction(
         },
       });
     }
-    return { partner, outcome, zone: clock.zone };
+    return { partner, outcome, zone: clock.zone, today: clock.today };
   });
   const { partner, outcome } = done;
   if (outcome.outcome === 'not-found') throw partnerNotFound();
@@ -910,7 +915,7 @@ async function moneyAction(
     const message = `${firstNameOf(partner.name)} didn't have order ${call.orderNumber ?? ''}.`;
     throw invalidInput(message, { orderNumber: [message] });
   }
-  if (outcome.outcome === 'over-limit') throw overLimit(outcome, partner.name, money);
+  if (outcome.outcome === 'over-limit') throw overLimit(outcome, partner.name, money, done.today);
   if (outcome.outcome === 'changed') {
     const balanceCents = outcome.balanceCents ?? 0;
     const holdingCents = outcome.holdingCents ?? 0;

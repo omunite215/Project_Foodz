@@ -19,7 +19,7 @@ import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { PartnerDeliveryF8 } from '@/server/modules/tracking/schema';
-import type { PartnerState } from '@/server/modules/partners/schema';
+import type { PartnerKitchen, PartnerState } from '@/server/modules/partners/schema';
 import { kitchenDistance } from '@/server/modules/partners/location';
 import { clockAt } from '@/server/modules/orders/text';
 import { Button } from '@/components/ui/button';
@@ -39,6 +39,12 @@ import {
   wentOffline,
 } from '@/lib/partner/dispatch';
 import { coverDelayMs } from '@/lib/partner/cover';
+import {
+  type KitchenWatch,
+  readKitchenFacts,
+  sameKitchen,
+  watchKitchen,
+} from '@/lib/partner/kitchen-facts';
 import { LOOKING_AFTER_MS, STALE_AFTER_MS, fixQuality } from '@/lib/partner/location-queue';
 import { keepRecent, ownMapStale, type PartnerFix } from '@/lib/partner/moving';
 import { pickedUpAnnouncement } from '@/lib/partner/delivery-text';
@@ -297,6 +303,64 @@ function useTick(ms: number) {
   return now;
 }
 
+/**
+ * U36, P117.1: the kitchen's facts, read again while the idle screen or the offline home is in
+ * front (`watchKitchen`). A read that brings nothing new keeps the facts shown, so the map, the
+ * focus and screen readers never notice it (P110.4); a newer render of the page wins.
+ */
+function useFreshKitchen(
+  page: PartnerKitchen,
+  front: boolean,
+  holds: boolean,
+  connection: SharingState['connection'],
+): PartnerKitchen {
+  const [read, setRead] = useState<{ base: PartnerKitchen; kitchen: PartnerKitchen } | null>(null);
+  const pageRef = useRef(page);
+  const watchRef = useRef<KitchenWatch | null>(null);
+  useEffect(() => {
+    const watch = watchKitchen(async () => {
+      if (isSessionEnded()) return;
+      const base = pageRef.current;
+      const kitchen = await readKitchenFacts();
+      if (!kitchen) return;
+      setRead((current) => {
+        const shown = current?.base === base ? current.kitchen : base;
+        if (sameKitchen(shown, kitchen)) return current;
+        // The map keeps its view unless the kitchen itself moved.
+        const moved =
+          shown.point.lat !== kitchen.point.lat || shown.point.lng !== kitchen.point.lng;
+        return { base, kitchen: moved ? kitchen : { ...kitchen, point: shown.point } };
+      });
+    });
+    watchRef.current = watch;
+    return () => {
+      watch.stop();
+      watchRef.current = null;
+    };
+  }, []);
+  // A render carries the page's own read (a refresh after a delivery, as built).
+  useEffect(() => {
+    pageRef.current = page;
+    watchRef.current?.fresh();
+  }, [page]);
+  const heldBefore = useRef(holds);
+  useEffect(() => {
+    // P117.2: nothing extra while he holds an order. Its end refreshes the page (as built), so
+    // the minute counts from there.
+    if (heldBefore.current && !holds) watchRef.current?.fresh();
+    heldBefore.current = holds;
+    watchRef.current?.setFront(front);
+  }, [front, holds]);
+  const connectionBefore = useRef(connection);
+  useEffect(() => {
+    if (connectionBefore.current === 'offline' && connection === 'online') {
+      watchRef.current?.reconnected();
+    }
+    connectionBefore.current = connection;
+  }, [connection]);
+  return read?.base === page ? read.kitchen : page;
+}
+
 interface BatteryLike {
   level: number;
   charging: boolean;
@@ -509,7 +573,14 @@ export function PartnerHome({
     document.title = `${title} | Foodz Partner`;
   }, [adopted, heldNumber, heldStatus]);
 
-  const kitchen = state.kitchen;
+  const holds = holding !== null;
+  // In front: the idle screen or the offline home, with no offer open and no cover over them.
+  const kitchen = useFreshKitchen(
+    state.kitchen,
+    !holds && !offerOpen && !sharing.suspended,
+    holds,
+    sharing.connection,
+  );
   const position = sharing.isDemo ? state.demoPoint : sharing.lastFix;
   const distance = position ? kitchenDistance(position, kitchen.point) : null;
   const tooFar = distance && !distance.atKitchen && distance.km > kitchen.radiusKm;
@@ -529,7 +600,6 @@ export function PartnerHome({
     }
     if (line.kind !== 'stale') staleAnnounced.current = false;
   }, [line]);
-  const holds = holding !== null;
   useEffect(() => {
     if (online && tooFar && distance && !tooFarAnnounced.current && !holds) {
       tooFarAnnounced.current = true;

@@ -1,4 +1,8 @@
 import { koreanMenu, SpecialOffersContent, ThaiMenu, VietnameseMenu } from '../../constants';
+import { slugify } from '../../lib/dish-address';
+import { DISH_PHOTOS, dishPhotoPath, type PhotoSite } from '../../lib/dish-photos';
+
+export { slugify };
 
 export type Cuisine = 'KOREAN' | 'THAI' | 'VIETNAMESE';
 
@@ -20,17 +24,6 @@ export interface SeedMenuItem {
   ratingBaseCount: number;
   soldCount: number;
 }
-
-/** A URL slug from a dish name. Accents are dropped: "Bánh Khọt" becomes "banh-khot". */
-export const slugify = (value: string) =>
-  value
-    .normalize('NFKD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    // The one Vietnamese letter that does not decompose into a base letter and an accent.
-    .replace(/đ/g, 'd')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '');
 
 const cents = (dollars: number) => Math.round(dollars * 100);
 
@@ -66,7 +59,7 @@ function demoStats(slug: string, cuisine: Cuisine) {
   };
 }
 
-type DishContent = Pick<SeedMenuItem, 'title' | 'description' | 'priceCents' | 'images'>;
+type DishContent = Pick<SeedMenuItem, 'title' | 'description' | 'priceCents'>;
 
 /**
  * Corrections to the original menu constants, keyed by the name used there. Null leaves the
@@ -101,63 +94,52 @@ const vietnameseDishes: DishContent[] = [
     description:
       'Rice noodles in a clear beef broth simmered with star anise, cinnamon, charred onion and ginger, topped with sliced beef and beef balls. Served with bean sprouts, Thai basil, lime and chili.',
     priceCents: 1699,
-    images: ['/Menu/Vietnamese/pho.svg'],
   },
   {
     title: 'Chả Giò',
     description:
       'Crisp fried spring rolls filled with pork, shrimp, glass noodles, wood ear mushroom and carrot. Wrap them in lettuce and herbs and dip them in nước chấm.',
     priceCents: 999,
-    images: ['/Menu/Vietnamese/roll.svg'],
   },
   {
     title: 'Cơm Gà',
     description:
-      'Hội An chicken rice: rice cooked in chicken broth with a little turmeric, topped with shredded chicken and herbs, with a boiled egg, cucumber and a ginger and chili sauce.',
+      'Chicken rice: turmeric rice cooked in chicken broth, topped with sliced grilled chicken and pickled carrot, with a ginger and chili dipping sauce.',
     priceCents: 1599,
-    images: ['/Menu/Vietnamese/chicken.svg'],
   },
 ];
 
-/**
- * Dishes that appear in the design file but not in the original menu. Their photos are added
- * once the image licenses are confirmed; until then the UI shows its placeholder.
- */
+/** Dishes that appear in the design file but not in the original menu. */
 const figmaDishes: DishContent[] = [
   {
     title: 'Bibimbap',
     description:
       'Warm rice topped with seasoned vegetables, marinated beef and a fried egg, served with gochujang to mix through at the table.',
     priceCents: 1699,
-    images: [],
   },
   {
     title: 'Bulgogi',
     description:
       'Thin slices of beef marinated in soy, pear, garlic and sesame, seared over high heat and served with rice and lettuce wraps.',
     priceCents: 2299,
-    images: [],
   },
   {
     title: 'Naengmyeon',
     description:
       'Chewy buckwheat noodles in an icy, tangy beef broth with cucumber, pear and a boiled egg. Best on a hot day.',
     priceCents: 1599,
-    images: [],
   },
   {
     title: 'Samgyeopsal',
     description:
       'Thick-cut grilled pork belly with ssamjang, garlic and kimchi, ready to wrap in fresh lettuce leaves.',
     priceCents: 2499,
-    images: [],
   },
   {
     title: 'Tteokbokki',
     description:
       'Soft rice cakes and fish cakes simmered in a sweet and spicy gochujang sauce, finished with scallions and sesame.',
     priceCents: 1299,
-    images: [],
   },
 ];
 
@@ -168,9 +150,11 @@ const specials = new Map(SpecialOffersContent.map((offer) => [offer.title, offer
 
 function dish(content: DishContent, cuisine: Cuisine, isSpecial = false): SeedMenuItem {
   const slug = slugify(content.title);
+  const photo = dishPhotoPath(slug);
   return {
     ...content,
     slug,
+    images: photo ? [photo] : [],
     cuisine,
     isSpecial,
     isAvailable: !SOLD_OUT.has(slug),
@@ -179,7 +163,7 @@ function dish(content: DishContent, cuisine: Cuisine, isSpecial = false): SeedMe
 }
 
 function fromConstants(
-  items: { title: string; price: number; imgSrc: string; description: string }[],
+  items: { title: string; price: number; description: string }[],
   cuisine: Cuisine,
 ): SeedMenuItem[] {
   return items.flatMap((item) => {
@@ -192,7 +176,6 @@ function fromConstants(
           title: correction?.title ?? item.title,
           description: correction?.description ?? item.description,
           priceCents: cents(special?.price ?? item.price),
-          images: [item.imgSrc],
         },
         cuisine,
         Boolean(special),
@@ -216,7 +199,6 @@ export const menuItems: SeedMenuItem[] = [
             description:
               'A grill platter of marinated short rib, pork belly and chicken with banchan, rice and dipping sauces.',
             priceCents: cents(koreaBbq.price),
-            images: [koreaBbq.imageSrc],
           },
           'KOREAN',
           true,
@@ -225,3 +207,60 @@ export const menuItems: SeedMenuItem[] = [
     : []),
   ...figmaDishes.map((content) => dish(content, 'KOREAN')),
 ];
+
+const SEED_CUISINES: readonly Cuisine[] = ['KOREAN', 'THAI', 'VIETNAMESE'];
+
+/**
+ * F12.5 (§1.8): the seed's dishes as they go in: on the menu from the seed's moment, placed by
+ * name within each tab in steps of 1024, as the migration placed dishes that already existed.
+ */
+export function seedDishesOnMenu(now: Date) {
+  const positions = new Map<string, number>();
+  for (const cuisine of SEED_CUISINES) {
+    menuItems
+      .filter((item) => item.cuisine === cuisine)
+      .toSorted((a, b) => a.title.localeCompare(b.title, 'en'))
+      .forEach((item, index) => positions.set(item.slug, (index + 1) * 1024));
+  }
+  return menuItems.map((item) =>
+    Object.assign({}, item, {
+      publishedAt: now,
+      onMenuSince: now,
+      editedAt: now,
+      position: positions.get(item.slug) ?? 0,
+    }),
+  );
+}
+
+const SOURCES = {
+  Unsplash: 'UNSPLASH',
+  Flickr: 'FLICKR',
+  'Wikimedia Commons': 'WIKIMEDIA',
+} as const satisfies Record<PhotoSite, string>;
+
+const LICENSES: Record<string, 'UNSPLASH' | 'CC0_1_0' | 'CC_BY_2_0' | 'CC_BY_4_0'> = {
+  'Unsplash License': 'UNSPLASH',
+  'CC0 1.0': 'CC0_1_0',
+  'CC BY 2.0': 'CC_BY_2_0',
+  'CC BY 4.0': 'CC_BY_4_0',
+};
+
+/**
+ * F12.5 (§1.8, Lead 1): each seeded photo's credit, as `menu_item_photos` stores it, from the
+ * photo list the dish pages and /credits read.
+ */
+export function seedPhotoCredits() {
+  return DISH_PHOTOS.map((photo) => {
+    const license = LICENSES[photo.license.name];
+    if (!license) throw new Error(`No stored license for ${photo.license.name} (${photo.src}).`);
+    return {
+      url: photo.src,
+      source: SOURCES[photo.site.name],
+      author: photo.author,
+      authorUrl: photo.authorUrl,
+      originalUrl: photo.photoUrl,
+      title: photo.title,
+      license,
+    };
+  });
+}

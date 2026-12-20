@@ -415,7 +415,22 @@ test.describe('Checkout', () => {
     }
     await choose(page, /^Cash on delivery/);
     await expect(payButton(page)).toHaveText(/^Place order · \$\d+\.\d\d$/);
-    const shown = ((await payButton(page).textContent()) ?? '').replace('Place order · ', '');
+    // Under load the first figure can still be moving while the quote settles, so the total is
+    // read once the summary has loaded and the button has held the same amount for a moment.
+    await expect(inMain(page).locator('[aria-busy="true"]')).toHaveCount(0, { timeout: 15_000 });
+    let shown = '';
+    await expect
+      .poll(
+        async () => {
+          const before = (await payButton(page).textContent()) ?? '';
+          await page.waitForTimeout(750);
+          const after = (await payButton(page).textContent()) ?? '';
+          shown = after.replace('Place order · ', '');
+          return before === after && /^\$\d+\.\d\d$/.test(shown);
+        },
+        { timeout: 15_000 },
+      )
+      .toBe(true);
 
     // The page's figure is a cent off what the server works out: one press is refused.
     let rewritten = false;

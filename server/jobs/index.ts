@@ -4,6 +4,8 @@ import { accountEmail } from './functions/account-email';
 import { auditRetention } from './functions/audit';
 import { campaignSchedule, campaignSweep } from './functions/campaigns';
 import { demoNightlyReset, earningsReconcile, ratingReminder } from './functions/earnings';
+import { cancelUnpaidForHiddenDishJob } from './functions/menu';
+import { cropMenuPhotoJob, menuPhotoCleanup } from './functions/menu-photos';
 import {
   deliveryEta,
   deliveryLocationsRetention,
@@ -60,6 +62,9 @@ export const functions: InngestFunction.Any[] = [
   notificationEmail,
   notificationsPurge,
   processUploadJob,
+  cropMenuPhotoJob,
+  menuPhotoCleanup,
+  cancelUnpaidForHiddenDishJob,
   orderEmail,
   orderExpiry,
   orderRefund,

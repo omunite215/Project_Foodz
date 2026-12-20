@@ -2,6 +2,7 @@ import 'server-only';
 import { Prisma } from '@/server/db/generated/client';
 import { db } from '@/server/db/client';
 import type { DbContext } from '@/server/db/context';
+import { onMenuWhere } from '@/server/modules/menu/on-menu';
 import type { CampaignPlacement } from './schema';
 
 /*
@@ -23,6 +24,15 @@ const withDbNow = (rows: { r: Outcome | null; at: string | null }[]): Outcome =>
   const at = rows[0]?.at;
   return at ? { ...outcome, dbNow: at } : outcome;
 };
+
+/**
+ * The database's clock, constant for the rest of this transaction. Starts, pauses and ends are
+ * stamped by it, so every status is decided at it, never at this server's clock (which drifts).
+ */
+export async function databaseNow(ctx: DbContext): Promise<Date> {
+  const rows = await db(ctx).$queryRaw<{ now: Date }[]>`SELECT app_now() AS "now"`;
+  return rows[0]?.now ?? new Date();
+}
 
 /** The database's clock in the functions' ISO format (`app_iso`'s). */
 const DB_NOW = Prisma.sql`to_char(app_now(), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
@@ -157,6 +167,7 @@ export function findCoupons(ctx: DbContext, ids: readonly string[]) {
   return db(ctx).coupon.findMany({ where: { id: { in: [...ids] } }, select: couponFacts });
 }
 
+/** Dishes by id whatever their state, with it: a featured dish may be hidden since (F12.5 §18.9). */
 export function findDishes(ctx: DbContext, ids: readonly string[]) {
   if (ids.length === 0) return Promise.resolve([]);
   return db(ctx).menuItem.findMany({
@@ -168,12 +179,15 @@ export function findDishes(ctx: DbContext, ids: readonly string[]) {
       cuisine: true,
       priceCents: true,
       isAvailable: true,
+      onMenu: true,
+      publishedAt: true,
     },
   });
 }
 
 export function findAllDishes(ctx: DbContext) {
   return db(ctx).menuItem.findMany({
+    where: onMenuWhere,
     orderBy: [{ cuisine: 'asc' }, { title: 'asc' }],
     select: {
       id: true,
@@ -184,10 +198,6 @@ export function findAllDishes(ctx: DbContext) {
       isAvailable: true,
     },
   });
-}
-
-export function findDishBySlug(ctx: DbContext, slug: string) {
-  return db(ctx).menuItem.findUnique({ where: { slug }, select: { id: true, slug: true } });
 }
 
 export function findUpload(ctx: DbContext, id: string) {

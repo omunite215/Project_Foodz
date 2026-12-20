@@ -210,6 +210,22 @@ async function adminScreenAccess(screen: 'auditLog' | 'storeSettings'): Promise<
   return { kind: 'allowed', actor, shell };
 }
 
+export type MenuAccess =
+  | { kind: 'allowed'; actor: UserActor; shell: Extract<StaffShell, { kind: 'staff' }> }
+  | { kind: 'handledByLayout' }
+  /** KITCHEN and SUPPORT at a menu address (F12.5 1.1, A139). */
+  | { kind: 'noAccess' };
+
+/** May this request read the menu admin? CONTENT_EDITOR, ADMIN and the demo admin (F12.5 §11). */
+export async function menuAccess(): Promise<MenuAccess> {
+  const shell = await loadStaffShell();
+  if (shell.kind !== 'staff') return { kind: 'handledByLayout' };
+  if (!shell.screens.includes('menu')) return { kind: 'noAccess' };
+  const actor = await getActor();
+  if (actor.kind !== 'user') return { kind: 'handledByLayout' };
+  return { kind: 'allowed', actor, shell };
+}
+
 /** May this request read the audit log? ADMIN and the demo admin (F18 §4.1). */
 export const auditAccess = () => adminScreenAccess('auditLog');
 
@@ -226,6 +242,17 @@ export async function adminOnlyPageMetadata(
   if (shell.kind === 'twoFactorRequired') return { title: GATE_TAB_TITLES.twoFactor };
   if (shell.kind === 'staff' && !shell.screens.includes(screen)) {
     return { title: GATE_TAB_TITLES.adminOnlyNoAccess };
+  }
+  return { title };
+}
+
+/** A menu page's tab title, or the gate's (never a dish's name for someone without access). */
+export async function menuPageMetadata(title: string): Promise<Metadata> {
+  const shell = await loadStaffShell();
+  if (shell.kind === 'notStaff') return STOREFRONT_NOT_FOUND;
+  if (shell.kind === 'twoFactorRequired') return { title: GATE_TAB_TITLES.twoFactor };
+  if (shell.kind === 'staff' && !shell.screens.includes('menu')) {
+    return { title: GATE_TAB_TITLES.menuNoAccess };
   }
   return { title };
 }

@@ -22,7 +22,7 @@ function tab(data = new Map<string, string>()) {
   };
 }
 
-const gimbap = { id: GIMBAP, title: 'Gimbap', slug: 'gimbap', image: '/Menu/Korean/gimbap.svg' };
+const gimbap = { id: GIMBAP, title: 'Gimbap', slug: 'gimbap', image: '/dishes/gimbap.webp' };
 
 describe('the cart display cache (F3 S2.10, B8)', () => {
   it('remembers what was shown when a dish was added, across a reload', () => {
