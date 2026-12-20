@@ -2,6 +2,7 @@
 // accounts, then every fixture in order, then the story's notices, messages, shared reviews and
 // audit entries (prisma/seeding/demo.ts), all dated from now. Run it again at any time: each
 // step puts its own rows back. Local and CI databases only; refused on a production deployment.
+// With `--reset` (`npm run demo:reset`, D4) it first puts back what the demo accounts changed.
 // The seed's output, sample passwords included, is printed as the seed prints it.
 import 'dotenv/config';
 import { spawnSync } from 'node:child_process';
@@ -10,7 +11,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../server/db/generated/client';
 import { isDeployedProduction } from '../server/deployment';
 import { sampleAccountsRefusal } from './seeding';
-import { writeDemoStory } from './seeding/demo';
+import { resetDemoAccounts, writeDemoStory } from './seeding/demo';
 
 /** In order: each step needs the ones before it (see the header of each script). */
 const DEMO_STEPS = [
@@ -44,9 +45,17 @@ async function main() {
   }
   const refusal = sampleAccountsRefusal(databaseUrl, process.env);
   if (refusal) throw new Error(`The demo seed is for local and CI databases, but ${refusal}.`);
+  const reset = process.argv.includes('--reset');
 
   const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
   try {
+    if (reset) {
+      const undone = await prisma.$transaction((tx) => resetDemoAccounts(tx), { timeout: 120_000 });
+      process.stdout.write(
+        `Demo accounts put back: ${undone.notices} notices, ${undone.settings} settings, ` +
+          `${undone.demoMessages} demo messages, ${undone.favorites} favorites cleared.\n`,
+      );
+    }
     // The sample accounts are part of the demo's story (staff, couriers, customers).
     const env = { ...process.env, SEED_SAMPLE_ACCOUNTS: '1' };
     for (const [label, script] of DEMO_STEPS) run(label, script, env);

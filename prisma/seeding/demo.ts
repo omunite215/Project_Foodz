@@ -1,10 +1,10 @@
 import { v5 as uuidv5 } from 'uuid';
 import { KINDS, type KindType } from '../../lib/notifications/kinds';
 import type { Prisma } from '../../server/db/generated/client';
-import type { Tx } from './index';
+import { DEMO_ACCOUNTS, DEMO_FAVORITE_SLUGS, type Tx } from './index';
 
 /*
- * F19 D1-D3: the parts of the demo's story no other fixture writes. Every
+ * F19 D1-D4: the parts of the demo's story no other fixture writes, and the demo reset. Every
  * date is relative to `now`. Runs as the migrator, after the seed (with SEED_SAMPLE_ACCOUNTS=1),
  * `seed:partners`, `seed:support` and `seed:users`; local and CI databases only.
  *
@@ -644,5 +644,69 @@ export async function writeDemoStory(tx: Tx, now: Date) {
     messages: await writeMessages(tx, people, now),
     reviews: await writeReviews(tx, people, now),
     auditEntries: await writeAudit(tx, people, now),
+  };
+}
+
+/**
+ * The demo reset's own part (F19 D4): what the shared demo accounts may change goes back. As the
+ * platform, the nightly job's F9 and F10 steps (demo ratings, ledger rows, finished demo orders,
+ * demo cases and credit); then F17's notices and settings, F14's DEMO messages (I4), Dana's
+ * favorites and the demo accounts' names. `writeDemoStory` puts the samples back afterwards.
+ */
+export async function resetDemoAccounts(tx: Tx) {
+  const demo = await tx.user.findMany({
+    where: { email: { in: DEMO_ACCOUNTS.map((account) => account.email) } },
+    select: { id: true, email: true },
+  });
+  const idOf = (email: string) => demo.find((row) => row.email === email)?.id;
+  const dana = idOf(EMAILS.dana);
+  if (!dana || demo.length < DEMO_ACCOUNTS.length) {
+    throw new Error('The demo accounts are missing. Run the seed first.');
+  }
+  const ids = demo.map((row) => row.id);
+  await tx.$executeRaw`SELECT set_config('foodz.seed_clear', 'on', true)`;
+
+  await tx.$executeRaw`SELECT set_config('app.role', 'system', true)`;
+  const [support] = await tx.$queryRaw<
+    { result: unknown }[]
+  >`SELECT app_reset_demo_f10() AS result`;
+  const [earnings] = await tx.$queryRaw<
+    { result: unknown }[]
+  >`SELECT app_reset_demo_f9() AS result`;
+  await tx.$executeRaw`SELECT set_config('app.role', '', true)`;
+
+  const notices = await tx.notification.deleteMany({ where: { userId: { in: ids } } });
+  const settings = await tx.notificationSetting.deleteMany({ where: { userId: { in: ids } } });
+  const messages = await tx.contactMessage.deleteMany({ where: { pool: 'DEMO' } });
+
+  const favoriteDishes = await tx.menuItem.findMany({
+    where: { slug: { in: [...DEMO_FAVORITE_SLUGS] } },
+    select: { id: true, slug: true },
+  });
+  const favorites = await tx.favorite.deleteMany({ where: { userId: dana } });
+  const now = Date.now();
+  await tx.favorite.createMany({
+    data: favoriteDishes.map((dish) => ({
+      userId: dana,
+      menuItemId: dish.id,
+      // As the seed writes them: Bulgogi saved last, so it leads the list.
+      createdAt: new Date(now - (dish.slug === 'bulgogi' ? 1 : 2) * DAY_MS),
+    })),
+  });
+
+  for (const account of DEMO_ACCOUNTS) {
+    await tx.user.update({
+      where: { email: account.email },
+      data: { name: account.name, phone: null, image: null },
+    });
+  }
+
+  return {
+    support: support?.result,
+    earnings: earnings?.result,
+    notices: notices.count,
+    settings: settings.count,
+    demoMessages: messages.count,
+    favorites: favorites.count,
   };
 }

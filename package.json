@@ -29,6 +29,7 @@
     "seed:menu-admin": "tsx prisma/seed-menu-admin.ts",
     "seed:analytics": "tsx prisma/seed-analytics.ts",
     "seed:demo": "tsx prisma/seed-demo.ts",
+    "demo:reset": "tsx prisma/seed-demo.ts --reset",
     "db:studio": "prisma studio",
     "test": "vitest run",
     "test:unit": "vitest run --project unit",

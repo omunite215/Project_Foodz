@@ -156,7 +156,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export const FANEUIL_HALL = { lat: 42.3600335, lng: -71.0562341 } as const;
 
 /** The demo customer's favorites in local and CI databases (F3): one of them sold out. */
-const DEMO_FAVORITE_SLUGS = ['bulgogi', 'naengmyeon'] as const;
+export const DEMO_FAVORITE_SLUGS = ['bulgogi', 'naengmyeon'] as const;
 
 /** Database hosts of a developer machine, the compose network and CI. */
 const LOCAL_DATABASE_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', 'db']);
