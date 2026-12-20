@@ -30,6 +30,7 @@ import { gsap } from 'gsap';
 import {
   type ReactNode,
   useEffect,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useMemo,
@@ -102,6 +103,7 @@ import { parseSiteLink, SITE_LINK_WORDS } from '@/lib/site-links';
 import { addStoreDays, closingTimeOn, resolveStoreTime, toStoreWall } from '@/lib/store-time';
 import { Flip, flipFrom, prefersReducedMotion, useMotion } from '@/lib/motion';
 import { useMediaQuery } from '@/lib/use-media-query';
+import { useMinuteClock } from '@/lib/use-minute-clock';
 import { useOnline } from '@/lib/use-online';
 import { cn } from '@/lib/utils';
 import { UndoStrip, useCampaignQuickActions } from './campaign-actions';
@@ -429,12 +431,11 @@ function Builder({
   }, [current]);
 
   // A job starts or ends it while open (A117.3): the header follows; the start turns read-only.
-  const lastStatus = useRef(current?.status);
-  useEffect(() => {
+  // Only a status change matters here; the rest of the read is taken as it is then.
+  const status = current?.status;
+  const lastStatus = useRef(status);
+  const statusChanged = useEffectEvent((before: CampaignView['status']) => {
     if (!current) return;
-    const before = lastStatus.current;
-    lastStatus.current = current.status;
-    if (!before || before === current.status) return;
     // Her own Resume or Undo accounts for the next change of status, whatever it is.
     const own = ownLive.current;
     ownLive.current = false;
@@ -464,9 +465,14 @@ function Builder({
         setSaved((saving) => withStartOf(saving, fresh));
       }
     }
-    // Only a status change matters here.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current?.status]);
+  });
+  useEffect(() => {
+    if (!status) return;
+    const before = lastStatus.current;
+    lastStatus.current = status;
+    if (!before || before === status) return;
+    statusChanged(before);
+  }, [status]);
 
   // Someone else saved (A117.2): a banner; her form doesn't change.
   useChannelEvent(
@@ -598,13 +604,17 @@ function Builder({
         },
       );
     }
+    // Runs once the order a move set has drawn; the move itself waits in the ref.
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies
   }, [values.order]);
 
+  // "Now" for the preview, to the minute (the preview draws its start to the minute).
+  const minute = useMinuteClock();
   const startsAt =
     values.startKind === 'keep'
       ? (current?.schedule.startsAt ?? null)
       : values.startKind === 'now'
-        ? new Date().toISOString()
+        ? new Date(minute).toISOString()
         : instantOf(values.startDate, values.startTime, values.startFold, timeZone);
   const endsAt = instantOf(values.endDate, values.endTime, values.endFold, timeZone);
   const banner = bannerOf(values, campaignId, dishes, coupons, startsAt, endsAt);
@@ -765,9 +775,11 @@ function Builder({
   };
   useEffect(() => {
     const waiting = view === 'campaign' && current ? takeRestore(current.id) : null;
+    // The restore waits in session storage across the navigation, read once the view has mounted.
+    // oxlint-disable-next-line react/set-state-in-effect
     if (waiting) applyRestore(waiting);
     // Once, as the Campaign view mounts.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps, react/exhaustive-effect-dependencies
   }, []);
   // The note takes focus once it's drawn (design 4).
   useEffect(() => {
@@ -844,14 +856,13 @@ function Builder({
     const act = (fn: () => void | Promise<void>) => () => {
       if (!demo) void fn();
     };
-    const swap = (kind: 'pause' | 'resume', next: string) =>
-      act(async () => {
-        if (!ref || quick.pending) return;
-        focusNext.current = next;
-        setPressed(kind);
-        const answer = await quick[kind](ref).finally(() => setPressed(null));
-        if (!answer && focusNext.current === next) focusNext.current = null;
-      });
+    const swap = async (kind: 'pause' | 'resume', next: string) => {
+      if (demo || !ref || quick.pending) return;
+      focusNext.current = next;
+      setPressed(kind);
+      const answer = await quick[kind](ref).finally(() => setPressed(null));
+      if (!answer && focusNext.current === next) focusNext.current = null;
+    };
     if (a.pause || (demo && (current.status === 'live' || current.status === 'scheduled'))) {
       buttons.push(
         <Button
@@ -863,7 +874,7 @@ function Builder({
           data-action="pause"
           {...disabledProps}
           {...sending('pause')}
-          onClick={swap('pause', 'resume')}
+          onClick={() => void swap('pause', 'resume')}
         >
           <CirclePause className="size-5" aria-hidden />
           {pressed === 'pause' && slowQuick ? 'Pausing…' : 'Pause'}
@@ -880,7 +891,7 @@ function Builder({
           data-action="resume"
           {...disabledProps}
           {...sending('resume')}
-          onClick={swap('resume', 'pause')}
+          onClick={() => void swap('resume', 'pause')}
         >
           <CirclePlay className="size-5" aria-hidden />
           {pressed === 'resume' && slowQuick ? 'Resuming…' : 'Resume'}
@@ -1649,7 +1660,6 @@ function Builder({
   const orderItems = noteData?.order?.items ?? [];
   const orderIds =
     values.order ?? orderItems.map((item) => (item.isThis && !campaignId ? NEW_ID : item.id));
-  const thisId = campaignId ?? NEW_ID;
   const orderSection =
     noteData?.order && values.placement && orderItems.length > 1 ? (
       <Section
@@ -1746,7 +1756,6 @@ function Builder({
         ))}
       </Section>
     ) : null;
-  void thisId;
 
   // ---------------------------------------------------------------- the save bar
 
