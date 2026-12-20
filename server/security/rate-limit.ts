@@ -106,6 +106,12 @@ const POLICIES = {
     unavailableMessage: SIGN_IN_UNAVAILABLE,
   },
   'auth.default': { points: 60, duration: 60 },
+  // F19 D5: "Try the demo" presses, per network (local and CI only).
+  'auth.demo-sign-in': {
+    points: 10,
+    duration: 60,
+    message: "You've tried the demo several times in a minute. Try again in {wait}.",
+  },
   // "Someone tried to sign up with your email": at most one per address per hour.
   'email.account-exists': { points: 1, duration: 3600 },
   // Promo codes that don't exist (or aren't the caller's), per account and per network (F3 B5).

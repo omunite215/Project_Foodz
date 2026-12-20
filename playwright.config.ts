@@ -413,6 +413,8 @@ export default defineConfig({
             PHOTON_TEST_URL: `http://127.0.0.1:${photonPort}/api/`,
             // Test-only: /e2e-error fails on purpose, for the 500 page (server/e2e-error-route.ts).
             E2E_ERROR_ROUTE: '1',
+            // "Try the demo" on /sign-in (server/demo-sign-in.ts), whatever the local .env says.
+            DEMO_SIGN_IN: '1',
           },
         },
       ],

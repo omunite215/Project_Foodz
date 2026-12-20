@@ -62,6 +62,11 @@ export const signInInput = z
   .object({ email: emailSchema, password: currentPasswordSchema, captchaToken, callbackUrl })
   .strict();
 
+/** F19 D5: "Try the demo", one button per side (server/demo-sign-in.ts). */
+export const DEMO_SIDES = ['customer', 'partner', 'admin'] as const;
+export type DemoSide = (typeof DEMO_SIDES)[number];
+export const demoSignInInput = z.object({ side: z.enum(DEMO_SIDES) }).strict();
+
 export const signUpInput = z
   .object({
     name: nameSchema,

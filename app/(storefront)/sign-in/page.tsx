@@ -3,10 +3,12 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { roleHome } from '@/server/auth/roles';
 import { getActor } from '@/server/auth/session';
+import { demoSignInOn } from '@/server/demo-sign-in';
 import { getAuthOptions } from '@/server/modules/account/service';
 import { signInReason } from '@/server/modules/auth/schema';
 import { AuthShell } from '@/components/auth/auth-shell';
 import { BanScreenSwitch } from '@/components/auth/ban-screen';
+import { DemoSignIn } from '@/components/auth/demo-sign-in';
 import { SignInForm } from '@/components/auth/sign-in-form';
 import { returnRoute } from '@/lib/auth-links';
 import { safeRedirectPath, signInLanding } from '@/lib/redirect';
@@ -56,6 +58,7 @@ export default async function SignInPage({ searchParams }: { searchParams: Searc
           googleError={googleSuspended ? null : error}
           google={getAuthOptions().google}
         />
+        {demoSignInOn() ? <DemoSignIn /> : null}
       </AuthShell>
     </BanScreenSwitch>
   );
