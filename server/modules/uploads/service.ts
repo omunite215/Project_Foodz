@@ -35,6 +35,7 @@ import {
   findCropOf,
   findRemovedMenuFiles,
   findUnattachedMenuUploads,
+  findUnattachedStaffImages,
   findUpload,
   markNotCutOut,
   markReady,
@@ -429,5 +430,21 @@ export async function cleanUpMenuPhotos(now = new Date()) {
     failed: removed.failed + unattached.failed,
   };
   logger.info(counts, 'menu photo cleanup');
+  return counts;
+}
+
+/**
+ * Daily (F15 I3): blog covers and site pictures that staff uploaded and never used, a day on.
+ * Their rows stay; only the files go.
+ */
+export async function cleanUpStaffImages(now = new Date()) {
+  const { uploadedBefore } = cleanupCutoffs(now);
+  const unattached = await deleteFiles('staff image cleanup', () =>
+    runAsSystem('staff image cleanup', (ctx) =>
+      findUnattachedStaffImages(ctx, uploadedBefore, MENU_CLEANUP_BATCH),
+    ),
+  );
+  const counts = { unattachedFiles: unattached.deleted, failed: unattached.failed };
+  logger.info(counts, 'staff image cleanup');
   return counts;
 }
