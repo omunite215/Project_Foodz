@@ -400,3 +400,125 @@ describe('the anonymous readers, through the views', () => {
     expect(await publicReads.getLegalPage('nope')).toBeNull();
   });
 });
+
+/** A site text's publish as the editor, with the store settings the caller claims. */
+const settingsCall = (slug: string, version: number, live: number, settings: unknown) =>
+  call(
+    editor.actor,
+    'app_content_publish($1, $2, $3, $4::uuid, NULL, $5::jsonb)',
+    slug,
+    version,
+    live,
+    uuid(),
+    JSON.stringify(settings),
+  );
+
+describe('what a publish writes to the store settings (security review)', () => {
+  it('refuses contact settings that differ from the working copy, then takes the matching ones', async () => {
+    const version = await versionOf('contact-and-footer');
+    const copy = {
+      phone: '(617) 555-0123',
+      email: 'help@foodz.example',
+      contactLine: 'Questions about an order or catering? Write to us and we reply within a day.',
+      hoursNote: null,
+      footerLine: 'Korean, Thai and Vietnamese food, cooked to order in Boston.',
+    };
+    expect((await save(editor.actor, 'contact-and-footer', version, null, copy)).outcome).toBe(
+      'done',
+    );
+    const live = await liveOf('contact-and-footer');
+    const matching = {
+      contactPhone: '+16175550123',
+      contactEmail: copy.email,
+      contactLine: copy.contactLine,
+      hoursNote: null,
+      footerLine: copy.footerLine,
+    };
+    for (const swapped of [
+      { contactEmail: 'replies@attacker.example' },
+      { contactPhone: '+16175550999' },
+      { contactLine: 'A different line that is long enough to pass the length rule.' },
+      { footerLine: 'A footer line nobody saved in the editor.' },
+      { hoursNote: 'Closed on Mondays' },
+    ]) {
+      expect(
+        await settingsCall('contact-and-footer', version + 1, live, { ...matching, ...swapped }),
+      ).toMatchObject({ outcome: 'invalid', problem: 'settings' });
+    }
+    expect((await settingsCall('contact-and-footer', version + 1, live, matching)).outcome).toBe(
+      'done',
+    );
+    const settings = await migrator.siteSettings.findUniqueOrThrow({
+      where: { id: 1 },
+      select: { contactPhone: true, contactEmail: true },
+    });
+    expect(settings).toEqual({ contactPhone: '+16175550123', contactEmail: copy.email });
+  });
+
+  it('refuses search settings that differ from the working copy', async () => {
+    const version = await versionOf('search-and-sharing');
+    const copy = {
+      homeTitle: 'Foodz: Korean, Thai and Vietnamese',
+      description:
+        'Korean, Thai and Vietnamese dishes cooked to order and delivered hot across Boston.',
+      picture: null,
+    };
+    expect((await save(editor.actor, 'search-and-sharing', version, null, copy)).outcome).toBe(
+      'done',
+    );
+    const live = await liveOf('search-and-sharing');
+    const matching = {
+      seoTitle: copy.homeTitle,
+      seoDescription: copy.description,
+      sharingUploadId: null,
+      sharingAlt: null,
+      sharingCredit: null,
+    };
+    for (const swapped of [
+      { seoTitle: 'Cheap pills, best prices' },
+      { sharingUploadId: await upload(editor, 1200, 630) },
+      { sharingAlt: 'Something nobody saved' },
+      { sharingCredit: { source: 'OWN', author: 'Someone' } },
+    ]) {
+      expect(
+        await settingsCall('search-and-sharing', version + 1, live, { ...matching, ...swapped }),
+      ).toMatchObject({ outcome: 'invalid', problem: 'settings' });
+    }
+    expect((await settingsCall('search-and-sharing', version + 1, live, matching)).outcome).toBe(
+      'done',
+    );
+  });
+
+  it('gives the demo admin the live title only, never a draft title', async () => {
+    type StateRow = { slug: string; title: string | null; has_live: boolean };
+    class Rollback extends Error {
+      constructor(readonly rows: StateRow[]) {
+        super('rollback');
+      }
+    }
+    const rows = await migrator
+      .$transaction(async (tx) => {
+        // About as a fresh database has it: a working copy with its own title and nothing live.
+        await tx.$executeRaw`UPDATE content_pages SET published_version_id = NULL,
+          title = 'Draft title nobody published' WHERE slug = 'about'`;
+        await tx.$executeRaw`SELECT set_config('app.role', 'admin', true),
+          set_config('app.user_id', ${demoAdmin.userId}, true), set_config('app.is_demo', 'true', true)`;
+        throw new Rollback(
+          await tx.$queryRaw<
+            StateRow[]
+          >`SELECT slug, title, has_live FROM app_content_item_states()`,
+        );
+      })
+      .catch((error: unknown) => {
+        if (error instanceof Rollback) return error.rows;
+        throw error;
+      });
+    expect(rows).toHaveLength(8);
+    expect(rows.find((row) => row.slug === 'about')).toEqual({
+      slug: 'about',
+      title: null,
+      has_live: false,
+    });
+    expect(rows.some((row) => row.title === 'Draft title nobody published')).toBe(false);
+  });
+});

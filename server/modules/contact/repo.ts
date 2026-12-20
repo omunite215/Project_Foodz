@@ -190,7 +190,7 @@ export interface EventRecord {
 export function messageEvents(ctx: DbContext, id: string) {
   return db(ctx).$queryRaw<EventRecord[]>`
     SELECT id::text AS id, kind, actor_kind, actor_name, data, created_at
-    FROM contact_events WHERE message_id = ${id}::uuid ORDER BY created_at DESC, id DESC LIMIT 100`;
+    FROM contact_events WHERE message_id = ${id}::uuid ORDER BY created_at DESC, seq DESC LIMIT 100`;
 }
 
 /** The form's replay check (as the system): the message a key already made, if any. */

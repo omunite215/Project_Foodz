@@ -525,3 +525,27 @@ describe('abuse cases', () => {
     expect(spam?.serverError?.code).toBe('MESSAGE_IN_SPAM');
   });
 });
+
+describe('the step a stale version names', () => {
+  // Closing a message nobody holds records "taken" and then "closed" in one transaction, at the
+  // same instant. The newer of the two must win every time, not by the order of random ids.
+  it('is the last step of a write that records two, every time', async () => {
+    const { id } = await submit();
+    switchBrowser(support.browser);
+    for (let round = 0; round < 8; round += 1) {
+      const closed = await actions.closeMessageAction({
+        messageId: id,
+        expectedVersion: await versionOf(id),
+        outcome: 'answered',
+      });
+      expect(closed?.data?.view.status).toBe('CLOSED');
+      const rows = await migrator.$queryRaw<{ step: string }[]>`
+        SELECT app_contact_stale(${id}::uuid, 0) ->> 'step' AS step`;
+      expect(rows[0]?.step).toBe('closed');
+      const history = closed?.data?.view.history.map((line) => line.words) ?? [];
+      expect(history[0]).toMatch(/closed/i);
+      await actions.reopenMessageAction({ messageId: id, expectedVersion: await versionOf(id) });
+      await actions.releaseMessageAction({ messageId: id, expectedVersion: await versionOf(id) });
+    }
+  });
+});

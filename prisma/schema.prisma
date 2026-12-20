@@ -1797,6 +1797,8 @@ model ContactEvent {
   versionAfter   Int            @map("version_after")
   idempotencyKey String?        @map("idempotency_key") @db.Uuid
   createdAt      DateTime       @default(now()) @map("created_at")
+  /// Insert order: breaks the tie between two steps one write records at the same instant.
+  seq            BigInt         @default(autoincrement())
   message        ContactMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
 
   @@map("contact_events")
