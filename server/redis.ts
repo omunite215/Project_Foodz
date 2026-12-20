@@ -19,10 +19,22 @@ interface ReadyEmitter {
 }
 
 /**
+ * How long a request waits for a connection that is still opening: 1.5 s, or
+ * REDIS_READY_TIMEOUT_MS (at most 10 s; the cold-start test gives a busy test machine longer).
+ */
+function readyTimeoutMs(): number {
+  const ms = Number(process.env.REDIS_READY_TIMEOUT_MS);
+  return Number.isFinite(ms) && ms > 0 ? Math.min(ms, 10_000) : 1500;
+}
+
+/**
  * Waits briefly for the connection to open. Without the offline queue, a command sent while a
  * fresh instance (a cold start) is still connecting would fail as if Redis were down.
  */
-export function waitUntilReady(client: ReadyEmitter = redis, timeoutMs = 1500): Promise<void> {
+export function waitUntilReady(
+  client: ReadyEmitter = redis,
+  timeoutMs = readyTimeoutMs(),
+): Promise<void> {
   if (client.status === 'ready') return Promise.resolve();
   return new Promise((resolve, reject) => {
     const onReady = () => {

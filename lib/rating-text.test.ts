@@ -12,12 +12,16 @@ import {
   draftChanged,
   draftFrom,
   editUntilLine,
+  isShared,
   keepTags,
   rateGroupName,
   rateHref,
   rateOrderName,
   ratingRequest,
   sendRefusal,
+  shareHint,
+  shareRefusal,
+  shareStateLine,
   starsCount,
   starsLabel,
   starWord,
@@ -50,6 +54,8 @@ function view(overrides: Partial<OrderRatingView> = {}): OrderRatingView {
         tags: [],
         comment: null,
         editedAt: null,
+        reviewId: null,
+        share: null,
       },
       {
         menuItemId: PAD_THAI,
@@ -60,6 +66,8 @@ function view(overrides: Partial<OrderRatingView> = {}): OrderRatingView {
         tags: [],
         comment: null,
         editedAt: null,
+        reviewId: null,
+        share: null,
       },
     ],
     courier: {
@@ -219,6 +227,44 @@ describe('the request', () => {
     ]);
   });
 
+  it('shares words only when asked, and says so only when on or stopping', () => {
+    const draft = draftFrom(view());
+    draft.dishes[GIMBAP] = {
+      stars: 5,
+      tags: [],
+      comment: 'Lovely.',
+      commentOpen: true,
+      share: true,
+    };
+    draft.dishes[PAD_THAI] = { stars: 4, tags: [], comment: '  ', commentOpen: true, share: true };
+    expect(ratingRequest(ORDER, view(), draft)?.dishes).toEqual([
+      { menuItemId: GIMBAP, stars: 5, tags: [], comment: 'Lovely.', share: true },
+      { menuItemId: PAD_THAI, stars: 4, tags: [], comment: null },
+    ]);
+    expect(ratingRequest(ORDER, view({ demo: true }), draft)?.dishes?.[0]).toEqual({
+      menuItemId: GIMBAP,
+      stars: 5,
+      tags: [],
+    });
+
+    const old = view();
+    old.dishes[0] = { ...old.dishes[0]!, share: 'unshareable' };
+    expect(ratingRequest(ORDER, old, draft)?.dishes?.[0]).not.toHaveProperty('share');
+
+    const shared = view();
+    shared.dishes[0] = { ...shared.dishes[0]!, share: 'published' };
+    const off = draftFrom(view());
+    off.dishes[GIMBAP] = {
+      stars: 5,
+      tags: [],
+      comment: 'Lovely.',
+      commentOpen: true,
+      share: false,
+    };
+    expect(ratingRequest(ORDER, shared, off)?.dishes?.[0]).toMatchObject({ share: false });
+    expect(ratingRequest(ORDER, view(), off)?.dishes?.[0]).not.toHaveProperty('share');
+  });
+
   it('leaves the courier out when the order had none', () => {
     const draft = draftFrom(view());
     draft.courier = { stars: 4, tags: [], comment: '', commentOpen: false };
@@ -247,6 +293,7 @@ describe('editing', () => {
       tags: ['cold'],
       comment: 'A bit cold.',
       commentOpen: true,
+      share: false,
     });
     expect(draft.courier?.commentOpen).toBe(false);
   });
@@ -271,6 +318,56 @@ describe('editing', () => {
     const newRow = draftFrom(rated);
     newRow.dishes[PAD_THAI] = { stars: 5, tags: [], comment: '', commentOpen: false };
     expect(draftChanged(rated, newRow)).toBe(true);
+  });
+
+  it('opens a shared comment with its switch on, and sees the switch move', () => {
+    const shared = view({
+      ...rated,
+      dishes: [{ ...rated.dishes[0]!, share: 'waiting' }, rated.dishes[1]!],
+    });
+    const draft = draftFrom(shared);
+    expect(draft.dishes[GIMBAP]?.share).toBe(true);
+    expect(draftChanged(shared, draft)).toBe(false);
+    draft.dishes[GIMBAP] = { ...draft.dishes[GIMBAP]!, share: false };
+    expect(draftChanged(shared, draft)).toBe(true);
+
+    const on = draftFrom(rated);
+    on.dishes[GIMBAP] = { ...on.dishes[GIMBAP]!, share: true };
+    expect(draftChanged(rated, on)).toBe(true);
+
+    const old = view({
+      ...rated,
+      dishes: [{ ...rated.dishes[0]!, share: 'unshareable' }, rated.dishes[1]!],
+    });
+    const untouched = draftFrom(old);
+    untouched.dishes[GIMBAP] = { ...untouched.dishes[GIMBAP]!, share: true };
+    expect(draftChanged(old, untouched)).toBe(false);
+  });
+});
+
+describe('sharing', () => {
+  it('says what becomes public and where a comment stands', () => {
+    expect(shareHint('Gimbap')).toMatch(/^Your stars and comment show on the Gimbap page/);
+    expect(shareStateLine('waiting')).toBe(
+      'Shared. It goes on the dish’s page once our team has read it.',
+    );
+    expect(shareStateLine('published')).toBe('Shared on the dish’s page.');
+    expect(shareStateLine('withdrawn')).toBe('Only the Foodz team reads this.');
+    expect(shareStateLine('unshareable')).toMatch(/before comments could be shared/);
+    const states = ['private', 'waiting', 'published', 'not-published', 'withdrawn'] as const;
+    expect(states.map((share) => isShared(share))).toEqual([false, true, true, true, false]);
+  });
+
+  it('maps a refused switch', () => {
+    expect(shareRefusal({ code: 'OFFLINE', message: '' })).toBe(
+      "Couldn't change sharing. Check your connection and try again.",
+    );
+    expect(
+      shareRefusal({
+        code: 'REVIEW_NOT_SHAREABLE',
+        message: 'Reviews can be shared for 7 days after the delivery.',
+      }),
+    ).toBe('Reviews can be shared for 7 days after the delivery.');
   });
 });
 

@@ -906,7 +906,7 @@ const switchTo = (who: Actor, id: string, available: boolean) =>
 const lastEvent = (id: string, kind: string) =>
   migrator.menuItemEvent.findFirstOrThrow({
     where: { menuItemId: id, kind },
-    orderBy: [{ at: 'desc' }, { seq: 'desc' }],
+    orderBy: { seq: 'desc' },
   });
 
 describe('the switch from the menu admin (§4.8)', () => {

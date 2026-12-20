@@ -141,6 +141,12 @@ export interface HoursRow {
 const sameHours = (a: DayHours | null, b: DayHours | null) =>
   a === b || (a !== null && b !== null && a.open === b.open && a.close === b.close);
 
+/** "11 am–10 pm"; a range that closes when it opens is the whole day (F19 D7). */
+const hoursText = (hours: DayHours) =>
+  hours.open === hours.close
+    ? 'Open 24 hours'
+    : `${formatClock(hours.open)}–${formatClock(hours.close)}`;
+
 /** Weekly hours with neighbouring days that share their hours grouped: "Mon–Thu 11 am–10 pm". */
 export function groupWeeklyHours(week: StoreStatus['weeklyHours']): HoursRow[] {
   const rows: { hours: DayHours | null; weekdays: Weekday[] }[] = [];
@@ -155,7 +161,7 @@ export function groupWeeklyHours(week: StoreStatus['weeklyHours']): HoursRow[] {
     return {
       days:
         first === last ? WEEKDAY_SHORT[first] : `${WEEKDAY_SHORT[first]}–${WEEKDAY_SHORT[last]}`,
-      hours: hours ? `${formatClock(hours.open)}–${formatClock(hours.close)}` : 'Closed',
+      hours: hours ? hoursText(hours) : 'Closed',
       weekdays,
     };
   });

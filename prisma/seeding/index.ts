@@ -5,7 +5,9 @@ import { prismaAdapter } from 'better-auth/adapters/prisma';
 import { generateRandomString, symmetricEncrypt } from 'better-auth/crypto';
 import { v5 as uuidv5, v7 as uuidv7 } from 'uuid';
 import type { Prisma, PrismaClient } from '../../server/db/generated/client';
+import { isDeployedProduction } from '../../server/deployment';
 import {
+  ALWAYS_OPEN_HOURS,
   blogPosts,
   campaigns,
   contentPages,
@@ -51,6 +53,11 @@ export interface SeedConfig {
    * ID_NUMBER_HASH_KEY). Without them the partner fixtures are skipped.
    */
   partnerKeys?: PartnerSeedKeys;
+  /**
+   * F19 D7: the kitchen open around the clock (SEED_ALWAYS_OPEN=1, local and CI only, see
+   * `alwaysOpenRefusal`). Set on every run, so a database seeded with the real hours opens too.
+   */
+  alwaysOpen?: boolean;
   now?: Date;
 }
 
@@ -149,7 +156,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export const FANEUIL_HALL = { lat: 42.3600335, lng: -71.0562341 } as const;
 
 /** The demo customer's favorites in local and CI databases (F3): one of them sold out. */
-const DEMO_FAVORITE_SLUGS = ['bulgogi', 'naengmyeon'] as const;
+export const DEMO_FAVORITE_SLUGS = ['bulgogi', 'naengmyeon'] as const;
 
 /** Database hosts of a developer machine, the compose network and CI. */
 const LOCAL_DATABASE_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', 'db']);
@@ -174,6 +181,19 @@ export function sampleAccountsRefusal(
   return LOCAL_DATABASE_HOSTS.has(host)
     ? null
     : `the database at ${host} is not a local or CI database`;
+}
+
+/**
+ * Why the kitchen may not be seeded open around the clock here, or null when it may (F19 D7).
+ * Real hours are part of a deployed store, so only the databases that may hold the sample
+ * accounts qualify, and never a production deployment.
+ */
+export function alwaysOpenRefusal(
+  databaseUrl: string,
+  env: Record<string, string | undefined>,
+): string | null {
+  if (isDeployedProduction(env)) return 'this is a production deployment';
+  return sampleAccountsRefusal(databaseUrl, env);
 }
 
 export async function seedDatabase(prisma: PrismaClient, config: SeedConfig): Promise<SeedResult> {
@@ -252,7 +272,10 @@ export async function seedDatabase(prisma: PrismaClient, config: SeedConfig): Pr
       }
 
       // -------------------------------------------------------------- store, menu, promotions
-      Object.assign(created, await seedCatalog(tx, { now, updatedById: admin.id }));
+      Object.assign(
+        created,
+        await seedCatalog(tx, { now, updatedById: admin.id, alwaysOpen: config.alwaysOpen }),
+      );
 
       // -------------------------------------------------------------- demo partner and customer
       const partner = await tx.deliveryPartner.findUnique({
@@ -686,15 +709,28 @@ async function seedSiteTexts(tx: Tx, now: Date) {
   return published;
 }
 
-export async function seedCatalog(tx: Tx, options: { now: Date; updatedById?: string }) {
+export async function seedCatalog(
+  tx: Tx,
+  options: { now: Date; updatedById?: string; alwaysOpen?: boolean },
+) {
   let siteSettingsCreated = 0;
   const settings = await tx.siteSettings.findUnique({ where: { id: 1 }, select: { id: true } });
   if (!settings) {
     await tx.siteSettings.create({
-      data: { id: 1, ...siteSettings, updatedById: options.updatedById },
+      data: {
+        id: 1,
+        ...siteSettings,
+        ...(options.alwaysOpen && { openingHours: ALWAYS_OPEN_HOURS }),
+        updatedById: options.updatedById,
+      },
     });
     await tx.$executeRaw`UPDATE site_settings SET location = ST_SetSRID(ST_MakePoint(${siteSettings.lng}, ${siteSettings.lat}), 4326)::geography WHERE id = 1`;
     siteSettingsCreated = 1;
+  } else if (options.alwaysOpen) {
+    await tx.siteSettings.update({
+      where: { id: 1 },
+      data: { openingHours: ALWAYS_OPEN_HOURS },
+    });
   }
   const siteTexts = await seedSiteTexts(tx, options.now);
 

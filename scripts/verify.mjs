@@ -5,6 +5,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { CORE_PROJECTS } from './e2e-projects.mjs';
 
 const GITLEAKS_IMAGE = 'zricethezav/gitleaks:v8.30.1';
 const GITLEAKS_ARGS = ['--config', '.gitleaks.toml', '--redact', '--no-banner'];
@@ -57,21 +58,24 @@ const STEPS = {
   secrets: secretsScan(),
   'secrets-staged': ['node', 'scripts/staged-secrets.mjs', GITLEAKS_IMAGE],
   unit: npx('vitest', 'run', '--project', 'unit'),
+  // CI's infra job (types and tests of the AWS stack), so an infra type error fails here first.
+  // Its dependencies are installed once, when infra/node_modules is missing.
+  infra: [
+    'cd',
+    'infra',
+    '&&',
+    ...(existsSync('infra/node_modules')
+      ? []
+      : ['npm', 'install', '--no-audit', '--no-fund', '&&']),
+    ...npx('tsc', '--noEmit'),
+    '&&',
+    ...npx('vitest', 'run'),
+  ],
   integration: npx('vitest', 'run', '--project', 'integration'),
   build: npx('next', 'build'),
   storybook: npx('storybook', 'build', '--quiet'),
-  e2e: npx(
-    'playwright',
-    'test',
-    ...[
-      'smoke',
-      'smoke-mobile',
-      'storefront-375',
-      'storefront-1440',
-      'account-375',
-      'account-1440',
-    ].flatMap((project) => ['--project', project]),
-  ),
+  // The core projects only; the feature suites run nightly (scripts/e2e-projects.mjs).
+  e2e: npx('playwright', 'test', ...CORE_PROJECTS.flatMap((project) => ['--project', project])),
 };
 
 const DEFAULT = [
@@ -82,6 +86,7 @@ const DEFAULT = [
   'semgrep',
   'secrets',
   'unit',
+  'infra',
   'integration',
   'build',
   'storybook',

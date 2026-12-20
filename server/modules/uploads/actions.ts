@@ -40,7 +40,7 @@ export const confirmUploadAction = userAction
 
 /** Polled until the upload is ready or rejected. */
 export const uploadStatusAction = userAction
-  .metadata({ name: 'uploads.status' })
+  .metadata({ name: 'uploads.status', rateLimit: 'upload.status' })
   .inputSchema(uploadIdInput)
   .action(async ({ parsedInput, ctx }) => getUpload(ctx.actor, parsedInput));
 
@@ -49,7 +49,12 @@ export const uploadStatusAction = userAction
  * background. Owner only, like any upload.
  */
 export const menuPhotoStatusAction = userAction
-  .metadata({ name: 'uploads.menu-photo-status', permission: { menu: ['update'] }, write: false })
+  .metadata({
+    name: 'uploads.menu-photo-status',
+    rateLimit: 'upload.status',
+    permission: { menu: ['update'] },
+    write: false,
+  })
   .inputSchema(uploadIdInput)
   .action(async ({ parsedInput, ctx }) => getMenuPhotoStatus(ctx.actor, parsedInput));
 

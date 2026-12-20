@@ -187,6 +187,26 @@ export function findUnattachedMenuUploads(ctx: DbContext, uploadedBefore: Date, 
 }
 
 /**
+ * Blog covers and site pictures uploaded before `uploadedBefore` that nothing uses (F15 I3): no
+ * post's cover, and named in no site content item's working copy or version (a restore can bring
+ * an old version's picture back).
+ */
+export function findUnattachedStaffImages(ctx: DbContext, uploadedBefore: Date, take: number) {
+  return db(ctx).$queryRaw<{ id: string; key: string; bucket: BucketKind }[]>`
+    SELECT u.id::text AS id, u.key, u.bucket::text AS bucket FROM uploads u
+    WHERE u.status = 'READY' AND u.created_at < ${uploadedBefore}
+      AND ((u.purpose = 'BLOG_COVER'
+          AND NOT EXISTS (SELECT 1 FROM blog_posts p WHERE p.cover_upload_id = u.id))
+        OR (u.purpose = 'SITE_IMAGE'
+          AND NOT EXISTS (SELECT 1 FROM content_pages c
+            WHERE strpos(c.working_copy::text, u.id::text) > 0)
+          AND NOT EXISTS (SELECT 1 FROM content_versions v
+            WHERE strpos(v.content::text, u.id::text) > 0)))
+    ORDER BY u.id
+    LIMIT ${take}`;
+}
+
+/**
  * The row stays (History and the photo rows name it); only its file is gone. The removed photos
  * on those files stop offering Restore.
  */

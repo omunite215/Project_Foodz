@@ -32,6 +32,9 @@ const APPROVED = '/admin/partners?tab=approved';
 
 /** The fixtures' week: T's Monday to Sunday (seed:earnings --at=T, as the report spec). */
 const WEEK = { from: '2026-11-16', to: '2026-11-22' };
+/** The story's T (E2E_EARNINGS_AT, as the report spec). */
+const EARNINGS_AT = process.env.E2E_EARNINGS_AT ?? '2026-11-20T19:46:00-05:00';
+const DAY_MS = 86_400_000;
 
 /** The ledger opens on the real current week; the fixtures sit in T's week, so open that one. */
 async function showFixtureWeek(page: Page) {
@@ -193,8 +196,17 @@ test("Grace's ratings, then an order's customer feedback", async ({ page }, test
   await expect(page.getByText('8 ratings', { exact: true })).toBeVisible();
   await expect(page.getByText('Shown to customers')).toBeVisible();
   await expect(page.getByText('5 stars: 5 ratings')).toBeAttached();
-  await expect(page.getByText('Friendly · 5')).toBeVisible();
-  await expect(page.getByText('Late · 1')).toBeVisible();
+  // The tags count the 30 days before today, and Grace's ratings sit 3 to 12 days before T: all
+  // of them count while T is under 18 days old, none once it is over 28 (in between, some).
+  const tags = page.getByRole('region', { name: 'Tags, last 30 days' });
+  await expect(tags.getByRole('heading', { name: 'Tags, last 30 days' })).toBeVisible();
+  const sinceT = Date.now() - Date.parse(EARNINGS_AT);
+  if (sinceT < 18 * DAY_MS) {
+    await expect(tags.getByText('Friendly · 5')).toBeVisible();
+    await expect(tags.getByText('Late · 1')).toBeVisible();
+  } else if (sinceT > 28 * DAY_MS) {
+    await expect(tags.getByText('Nothing in the last 30 days.')).toHaveCount(2);
+  }
   await expect(page.getByRole('heading', { name: 'All ratings' })).toBeVisible();
   await expect(page.getByText('Showing 8 of 8')).toBeVisible();
   const exclude = page.getByRole('button', {

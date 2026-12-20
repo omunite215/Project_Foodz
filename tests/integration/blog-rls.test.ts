@@ -445,6 +445,35 @@ describe('what the database keeps whoever asks', () => {
     ).rejects.toThrow(KEPT);
   });
 
+  it('keeps a scheduled post whose time came as it keeps a published one', async () => {
+    for (const who of ['content_editor', 'admin'] as const) {
+      const writes = [
+        { slug: `rls-due-moved-${TAG}` },
+        { scheduledFor: null, scheduledById: null },
+        { scheduledFor: new Date(Date.now() + HOUR) },
+      ];
+      for (const data of writes) {
+        await expect(
+          runAs(actor(who), (ctx) => db(ctx).blogPost.update({ where: { id: ids.due }, data })),
+        ).rejects.toThrow(KEPT);
+      }
+      await expect(
+        runAs(actor(who), (ctx) => db(ctx).blogPost.delete({ where: { id: ids.due } })),
+      ).rejects.toThrow(KEPT);
+    }
+    // The service's settling, its schedule becoming its first publication, still goes through.
+    const due = await migrator.blogPost.findUniqueOrThrow({
+      where: { id: ids.due },
+      select: { scheduledFor: true },
+    });
+    await runAs(actor('content_editor'), (ctx) =>
+      db(ctx).blogPost.update({
+        where: { id: ids.due },
+        data: { firstPublishedAt: due.scheduledFor, scheduledFor: null, scheduledById: null },
+      }),
+    );
+  });
+
   it('removes only a deleted draft that never went public', async () => {
     for (const id of [ids.public, ids.unpublished, ids.draft]) {
       await expect(

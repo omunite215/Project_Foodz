@@ -421,6 +421,11 @@ export class FoodzStack extends Stack {
       FIELD_ENCRYPTION_KEY: fromSecret(appValues, 'FIELD_ENCRYPTION_KEY'),
       ID_NUMBER_HASH_KEY: fromSecret(appValues, 'ID_NUMBER_HASH_KEY'),
       UNSUBSCRIBE_TOKEN_KEY: fromSecret(appValues, 'UNSUBSCRIBE_TOKEN_KEY'),
+      ...(config.unsubscribeKeyRotation
+        ? {
+            UNSUBSCRIBE_TOKEN_KEY_PREVIOUS: fromSecret(appValues, 'UNSUBSCRIBE_TOKEN_KEY_PREVIOUS'),
+          }
+        : {}),
       EMAIL_ADDRESS_HASH_KEY: fromSecret(appValues, 'EMAIL_ADDRESS_HASH_KEY'),
       TURNSTILE_SECRET_KEY: fromSecret(appValues, 'TURNSTILE_SECRET_KEY'),
       ...(inngestEventKey && inngestSigningKey

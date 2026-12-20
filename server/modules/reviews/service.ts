@@ -1,7 +1,7 @@
 import 'server-only';
 import { can } from '@/server/auth/roles';
 import type { UserActor } from '@/server/auth/session';
-import { runAs } from '@/server/db/context';
+import { runAs, type DbContext } from '@/server/db/context';
 import { AppError, demoReadOnly, forbidden, invalidInput, notFound } from '@/server/errors';
 import { audit } from '@/server/modules/audit/service';
 import { cleanText, codePoints } from '@/server/modules/promotions/text-input';
@@ -15,6 +15,7 @@ import {
   type ReviewsPage,
   type ReviewStep,
   reviewsQueryInput,
+  SHARE_DECISION_HOURS,
   type ShareState,
   shareReviewInput,
 } from './schema';
@@ -28,8 +29,6 @@ import {
 
 export const READ_ONLY_WORDS = 'Read-only in the demo';
 export const PAGE_SIZE = 25;
-/** A shared review waits at most a day for a decision (the queue sorts by it). */
-const DECISION_HOURS = 24;
 
 function authorize(actor: UserActor, write: boolean) {
   if (!can(actor.role, { review: ['moderate'] })) throw forbidden();
@@ -185,6 +184,11 @@ export async function hideReview(actor: UserActor, rawInput: unknown): Promise<R
   });
 }
 
+/** The author's share answer inside the caller's transaction (the rating card's send, F19 1.4). */
+export function authorShareIn(ctx: DbContext, reviewId: string, share: boolean, dueAt: Date) {
+  return repo.authorSync(ctx, reviewId, share, dueAt);
+}
+
 /**
  * The author shares a review's words for the dish page, or stops sharing them (U16). Demo
  * customers, DEMO reviews and reviews written before sharing existed are refused in words.
@@ -195,7 +199,7 @@ export async function shareMyReview(
 ): Promise<{ state: ShareState; version: number }> {
   const input = shareReviewInput.parse(rawInput);
   if (!can(actor.role, { review: ['create'] })) throw forbidden();
-  const due = new Date(Date.now() + DECISION_HOURS * 3_600_000);
+  const due = new Date(Date.now() + SHARE_DECISION_HOURS * 3_600_000);
   const result = await runAs(actor, (ctx) =>
     repo.authorSync(ctx, input.reviewId, input.share, due),
   );

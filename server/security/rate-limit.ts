@@ -29,7 +29,7 @@ const PROMO_UNAVAILABLE =
 const TOO_MANY_CODES = 'Too many codes tried. You can try again in {wait}.';
 
 /** Requests allowed per window, keyed by caller (user id, email hash or IP). */
-const POLICIES = {
+export const POLICIES = {
   // Failed sign-ins only (successes are refunded); per email and per network.
   'auth.sign-in.email': {
     points: 5,
@@ -106,6 +106,12 @@ const POLICIES = {
     unavailableMessage: SIGN_IN_UNAVAILABLE,
   },
   'auth.default': { points: 60, duration: 60 },
+  // F19 D5: "Try the demo" presses, per network (local and CI only).
+  'auth.demo-sign-in': {
+    points: 10,
+    duration: 60,
+    message: "You've tried the demo several times in a minute. Try again in {wait}.",
+  },
   // "Someone tried to sign up with your email": at most one per address per hour.
   'email.account-exists': { points: 1, duration: 3600 },
   // Promo codes that don't exist (or aren't the caller's), per account and per network (F3 B5).
@@ -484,6 +490,8 @@ const POLICIES = {
   // minute; a few tabs with a handful of channels each stay well under this.
   'realtime.auth': { points: 240, duration: 60 },
   'upload.request': { points: 30, duration: 600 },
+  // Polled every 1.5 s while an upload is checked, a few uploads at a time (F12.5 L4).
+  'upload.status': { points: 240, duration: 60 },
   // Address suggestions while typing (debounced in the browser).
   'geo.search': { points: 30, duration: 60 },
   'geo.check': { points: 60, duration: 60 },
@@ -547,7 +555,8 @@ const POLICIES = {
   },
   'coupon.suggest': { points: 30, duration: 600 },
   // F16: the overview's section reads; nine sections a page, each read again on every range.
-  'analytics.read': { points: 300, duration: 60 },
+  // F17 L4: each read can hold a connection for up to 25 s, and at most three run at once.
+  'analytics.read': { points: 120, duration: 60 },
   // F17: the inbox, its read marks, its settings and the staff Needs attention card.
   'notifications.read': { points: 120, duration: 60 },
   'notifications.mark': { points: 120, duration: 60 },
@@ -660,6 +669,12 @@ const POLICIES = {
     duration: 6,
     message: 'Saving too fast. Try again in {wait}.',
   },
+  // F19 (F13 F7): new posts per account, whatever new id each first save sends.
+  'blog.create': {
+    points: 30,
+    duration: 3600,
+    message: "You've started a lot of posts this hour. Try again at {at}.",
+  },
   'blog.publish': {
     points: 60,
     duration: 3600,
@@ -717,6 +732,9 @@ const POLICIES = {
     message: "You've made many changes this hour. Try again at {at}.",
   },
   search: { points: 60, duration: 60, message: "You're searching very fast. Try again in {wait}." },
+  // F19 2.4: what the content security policy blocked, as browsers report it; one page can
+  // send a few at once.
+  'csp.report': { points: 30, duration: 60 },
   'action.default': { points: 60, duration: 60 },
 } as const satisfies Record<string, Policy>;
 

@@ -3,23 +3,12 @@ import { LOWERCASE_PATHS } from '@/lib/content/items';
 import { REQUEST_PATH_HEADER, REQUEST_SEARCH_HEADER } from '@/lib/request-path';
 import { buildCsp, originOf, permissionsPolicy, storageOrigins } from '@/server/security/csp';
 
+/** Browsers send what the policy blocked here (app/api/csp-report/route.ts). */
+const CSP_REPORT_PATH = '/api/csp-report';
+
 // Runs before every page request. Authorization is NOT decided here (that happens in the
 // data access layer); this only attaches per-request security headers and a request id.
 export function proxy(request: NextRequest) {
-  // Next answers a path it cannot percent-decode ("/menu/%ff") with a bare 500 and none of the
-  // security headers, so such requests are refused here first.
-  if (!isDecodable(request.nextUrl.pathname)) {
-    return new NextResponse('Bad Request', {
-      status: 400,
-      headers: {
-        'content-type': 'text/plain; charset=utf-8',
-        'cache-control': 'no-store',
-        'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
-        'permissions-policy': permissionsPolicy('/'),
-      },
-    });
-  }
-
   // F15 C §8.5: a site page's address in capitals (/Terms) goes to its lowercase form, query kept.
   // An exact list, so nothing else is lowercased.
   const lower = request.nextUrl.pathname.toLowerCase();
@@ -47,14 +36,19 @@ export function proxy(request: NextRequest) {
     imageOrigins: [originOf(process.env.S3_PUBLIC_URL)].filter((v): v is string => Boolean(v)),
     storageOrigins: storageOrigins(process.env),
     socketOrigins,
+    reportUri: CSP_REPORT_PATH,
   });
 
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set('x-nonce', nonce);
   requestHeaders.set('x-request-id', requestId);
   requestHeaders.set('content-security-policy', csp);
+  // Next answers a path it cannot percent-decode ("/menu/%ff") with a bare 500 and none of the
+  // security headers, so such requests get the storefront's "couldn't read that address" page
+  // instead, with a 400 and the usual headers (S H6).
+  const decodable = isDecodable(request.nextUrl.pathname);
   // The page asked for, so a signed-out visit to /account… can return there after sign-in.
-  requestHeaders.set(REQUEST_PATH_HEADER, requestedPath(request.nextUrl));
+  requestHeaders.set(REQUEST_PATH_HEADER, decodable ? requestedPath(request.nextUrl) : '/');
   // A dish address keeps its query through a redirect (F12.5 §8.3): layouts get no search params.
   // Never one the client sent.
   requestHeaders.delete(REQUEST_SEARCH_HEADER);
@@ -63,7 +57,13 @@ export function proxy(request: NextRequest) {
     requestHeaders.set(REQUEST_SEARCH_HEADER, search);
   }
 
-  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  const response = decodable
+    ? NextResponse.next({ request: { headers: requestHeaders } })
+    : NextResponse.rewrite(new URL('/bad-request', request.url), {
+        status: 400,
+        request: { headers: requestHeaders },
+      });
+  if (!decodable) response.headers.set('cache-control', 'no-store');
   response.headers.set('content-security-policy', csp);
   response.headers.set('permissions-policy', permissionsPolicy(request.nextUrl.pathname));
   response.headers.set('x-request-id', requestId);

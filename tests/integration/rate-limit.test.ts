@@ -30,7 +30,10 @@ describe('rate limiting', () => {
   });
 
   it('waits for a fresh connection instead of refusing the first request (cold start)', async () => {
-    // A new server instance: fresh modules, so a brand-new client that is still connecting.
+    // A new server instance: fresh modules, so a brand-new client that is still connecting. A
+    // loaded test machine can take longer than production's 1.5 s to connect; the wait itself is
+    // what this checks (F19 2.2).
+    vi.stubEnv('REDIS_READY_TIMEOUT_MS', '10000');
     globalThis.foodzRedis = undefined;
     vi.resetModules();
     const fresh = await import('@/server/security/rate-limit');
@@ -42,6 +45,7 @@ describe('rate limiting', () => {
       fresh.enforceRateLimit('auth.sign-in.ip', `test:${crypto.randomUUID()}`),
     ).resolves.toBeUndefined();
     await freshRedis.quit();
+    vi.unstubAllEnvs();
   });
 });
 

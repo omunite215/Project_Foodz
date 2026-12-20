@@ -31,6 +31,12 @@ export interface FoodzConfig {
   stripePublishableKey?: string;
   /** Keep the database and buckets when the stack is deleted. */
   retainData: boolean;
+  /**
+   * While rotating the unsubscribe key: pass `UNSUBSCRIBE_TOKEN_KEY_PREVIOUS` from `foodz/app`,
+   * so links signed with the old key keep working. Off unless that field exists: a task asked
+   * for a field the secret doesn't hold fails to start.
+   */
+  unsubscribeKeyRotation: boolean;
 }
 
 type Lookup = (key: string) => unknown;
@@ -112,5 +118,6 @@ export function readConfig(lookup: Lookup): FoodzConfig {
     pusherKey,
     pusherCluster,
     retainData: flag(lookup('retainData'), true),
+    unsubscribeKeyRotation: flag(lookup('unsubscribeKeyRotation'), false),
   };
 }

@@ -318,6 +318,16 @@ export async function notSpam(ctx: DbContext, id: string, expected: number, cloc
 
 // ------------------------------------------------------------------ the send step (system)
 
+/** Replies still queued after `before`: their send event never reached a job (F14 I2). */
+export function overdueReplies(ctx: DbContext, before: Date, limit: number) {
+  return db(ctx).contactReply.findMany({
+    where: { state: 'QUEUED', sendAfter: { lt: before } },
+    select: { id: true, messageId: true, sendAfter: true },
+    orderBy: { sendAfter: 'asc' },
+    take: limit,
+  });
+}
+
 export async function claimReply(ctx: DbContext, replyId: string) {
   return first(await db(ctx).$queryRaw`SELECT app_contact_reply_claim(${replyId}::uuid) AS r`);
 }

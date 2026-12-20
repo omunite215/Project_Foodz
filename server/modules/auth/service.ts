@@ -24,6 +24,7 @@ import {
 } from '@/server/modules/account/identity';
 import { setWelcomeNotice } from '@/server/modules/account/notices';
 import { banScreenForEmail } from '@/server/modules/users/ban-screen';
+import { DEMO_LOGINS, demoSignInOn } from '@/server/demo-sign-in';
 import { emailKey, takeAttempt } from '@/server/security/rate-limit';
 import { checkTurnstile, turnstileError } from '@/server/security/turnstile';
 import {
@@ -31,6 +32,7 @@ import {
   type CaptchaAction,
   changeEmailInput,
   changePasswordInput,
+  demoSignInInput,
   requestPasswordResetInput,
   resendVerificationInput,
   resetPasswordInput,
@@ -180,6 +182,35 @@ export async function signIn(input: unknown, request: FlowRequest): Promise<Sign
     }
     await refund();
     throw inputError(error, 'password') ?? unexpected(error, 'sign-in');
+  }
+}
+
+/**
+ * F19 D5: "Try the demo" signs in as the side's shared demo account with the server's own demo
+ * password, which never reaches the browser. Refused unless DEMO_SIGN_IN is on and this is not
+ * a production deployment. The demo accounts have no two-factor, and the demo admin only reads.
+ */
+export async function signInAsDemo(input: unknown, request: FlowRequest): Promise<SignInResult> {
+  const { side } = demoSignInInput.parse(input);
+  if (!demoSignInOn()) throw forbidden('The demo sign-in is turned off here.');
+  try {
+    const result = (await auth.api.signInEmail({
+      body: { email: DEMO_LOGINS[side], password: process.env.DEMO_PASSWORD ?? '' },
+      headers: authHeaders(request),
+    })) as { user?: { id: string; email: string; name: string; role?: string | null } };
+    if (result.user) await recordSignIn(result.user, 'password');
+    const role = result.user?.role;
+    return { status: 'signed-in', redirectTo: (isRole(role) && roleHome(role)) || '/' };
+  } catch (error) {
+    if (codeOf(error) === 'INVALID_EMAIL_OR_PASSWORD') {
+      // The demo accounts were not seeded with this password: say so plainly.
+      throw new AppError(
+        'UNAVAILABLE',
+        "The demo accounts aren't ready. Run the seed, then try again.",
+        503,
+      );
+    }
+    return unexpected(error, 'demo-sign-in');
   }
 }
 

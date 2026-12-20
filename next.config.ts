@@ -41,6 +41,13 @@ const nextConfig: NextConfig = {
     root: process.cwd(),
   },
   serverExternalPackages: ['pino', 'pino-pretty'],
+  // The partner app's worker is registered per build (public/partner/sw.js VERSION), so a deploy
+  // replaces its cache. FOODZ_BUILD_ID is a build argument (Dockerfile); local builds use 'dev'.
+  env: {
+    NEXT_PUBLIC_FOODZ_BUILD_ID: /^[A-Za-z0-9._-]{1,64}$/.test(process.env.FOODZ_BUILD_ID ?? '')
+      ? (process.env.FOODZ_BUILD_ID ?? 'dev')
+      : 'dev',
+  },
   // Dish photos are large transparent cut-outs: AVIF where the browser takes it, else WebP.
   images: { formats: ['image/avif', 'image/webp'] },
   async headers() {

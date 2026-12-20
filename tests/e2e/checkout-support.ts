@@ -81,6 +81,30 @@ export const payButton = (page: Page) =>
   page.locator('[data-pay-bar]').getByRole('button', { name: /^(Pay|Place order)/ });
 
 /**
+ * The pay button's amount once the quote has settled (B H10): the summary is no longer loading
+ * and the amount has held for 300 ms. Under load the first figure can still move while the quote
+ * comes in, so a check of the total reads it through this.
+ */
+export async function waitForQuoteSettled(page: Page): Promise<string> {
+  await expect(page.locator('main [aria-busy="true"]')).toHaveCount(0, { timeout: 15_000 });
+  let last = '';
+  let amount = '';
+  await expect
+    .poll(
+      async () => {
+        const label = (await payButton(page).textContent()) ?? '';
+        const held = label === last;
+        last = label;
+        amount = /\$\d+\.\d\d$/.exec(label)?.[0] ?? '';
+        return held && amount !== '';
+      },
+      { intervals: [300], timeout: 15_000 },
+    )
+    .toBe(true);
+  return amount;
+}
+
+/**
  * Opens checkout and waits until its scripts run (the pay button is no longer disabled). Stripe's
  * frames keep a connection open, so the network never goes quiet on this page.
  */

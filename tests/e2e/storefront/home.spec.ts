@@ -138,15 +138,17 @@ test.describe('Home', () => {
     await open(page, '/');
     const main = page.locator('main');
     await expect(
-      main.getByText(/^(Open now · until \d{1,2} (am|pm)|We're closed right now)$/).first(),
+      main.getByText(/^(Open now( · until \d{1,2} (am|pm))?|We're closed right now)$/).first(),
     ).toBeVisible();
     await expect(main.getByText('Delivery from')).toBeVisible();
     await expect(main.getByText('$1.99')).toBeVisible();
     await expect(main.getByText('of 88 Harbor Street, Boston')).toBeVisible();
 
+    // The seeded hours, or open around the clock where the seed ran with SEED_ALWAYS_OPEN=1.
     const footer = page.locator('footer');
-    await expect(footer.getByText('Mon–Thu')).toBeVisible();
-    await expect(footer.getByText('11 am–10 pm')).toBeVisible();
+    // Today's row also carries a screen-reader " (today)".
+    await expect(footer.getByText(/^(Mon–Thu|Mon–Sun)( \(today\))?$/)).toBeVisible();
+    await expect(footer.getByText(/^(11 am–10 pm|Open 24 hours)$/)).toBeVisible();
     await expect(footer.getByText('88 Harbor Street, Boston, MA 02210')).toBeVisible();
   });
 

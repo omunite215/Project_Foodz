@@ -5,6 +5,11 @@ import { SUPPRESS_BELOW } from '@/lib/analytics/sections';
  * the payload is built, so the browser never receives the number: a figure from fewer than 5
  * orders, and every money figure from the same orders, becomes `{ suppressed: true }`. ADMIN
  * and SUPPORT get exact counts; they can open the orders anyway.
+ *
+ * Accepted residual risk (F16 security L3, decided in F19): suppression holds one view at a
+ * time, so an editor who subtracts two ranges (day D to D+k, then to D+k+1) or two cuisine
+ * filters can work out a small count. The figures are dish and code totals, never a customer's,
+ * and rounding every editor count to 5 would blur the figures editors plan campaigns with.
  */
 
 export const SUPPRESSED = { suppressed: true } as const;

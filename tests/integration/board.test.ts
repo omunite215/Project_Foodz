@@ -1162,7 +1162,7 @@ describe('"86 it" (lead decision, T19)', () => {
 const lastSwitch = (menuItemId: string) =>
   migrator.menuItemEvent.findFirstOrThrow({
     where: { menuItemId, kind: { in: ['sold-out', 'back-on'] } },
-    orderBy: [{ at: 'desc' }, { id: 'desc' }],
+    orderBy: { seq: 'desc' },
   });
 
 describe('dishes off the menu on the switch (F12.5 §10)', () => {
@@ -1261,7 +1261,7 @@ describe('dishes off the menu on the switch (F12.5 §10)', () => {
     expect(Date.parse(fromMenu.undoUntil!) - before).toBeLessThan(15_000);
     const audit = await migrator.auditLog.findFirstOrThrow({
       where: { targetId: gimbap, action: 'menu.dish-sold-out' },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { id: 'desc' },
     });
     expect(audit.data).toMatchObject({ from: 'menu-admin' });
   });

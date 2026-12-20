@@ -1009,7 +1009,8 @@ export function findCaseDetail(ctx: DbContext, caseId: string) {
         select: { id: true, staffName: true, staffRole: true, body: true, createdAt: true },
       },
       events: {
-        orderBy: { createdAt: 'asc' },
+        // Two steps one write records share an instant; the insert order decides (F15 I10).
+        orderBy: [{ createdAt: 'asc' }, { seq: 'asc' }],
         select: { type: true, actorName: true, actorKind: true, data: true, createdAt: true },
       },
       decision: {

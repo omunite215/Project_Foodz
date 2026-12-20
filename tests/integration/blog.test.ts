@@ -61,8 +61,12 @@ const paragraph = (text: string, marks?: unknown[]) => ({
 });
 const linked = (href: string) => doc(paragraph('Read this', [{ type: 'link', attrs: { href } }]));
 
+/** The suite starts far more posts than an editor would in an hour (blog-limits.test.ts). */
 async function clearSaveLimits() {
-  const keys = await redis.keys('rl:blog.autosave-post:*');
+  const keys = [
+    ...(await redis.keys('rl:blog.autosave-post:*')),
+    ...(await redis.keys('rl:blog.create:*')),
+  ];
   if (keys.length) await redis.del(...keys);
 }
 

@@ -6,7 +6,7 @@ import type { UserActor } from '@/server/auth/session';
 import { PrismaClient } from '@/server/db/generated/client';
 import { isCutOut } from '@/server/modules/uploads/image';
 import { MENU_PHOTO_WORDS } from '@/server/modules/uploads/menu-photo';
-import { objectSize, presignDownload, readObject } from '@/server/storage/s3';
+import { objectSize, presignDownload, readObject, writeObject } from '@/server/storage/s3';
 import {
   cutOutPng,
   phonePhotoWithGps,
@@ -20,7 +20,7 @@ import { type StaffMember, staffMember } from './support/staff';
 /*
  * F12.5 §6: menu photos through the upload pipeline (the short side, the cut-out check, the
  * private source of a photo with a background), "Crop to a circle" and its job, the daily
- * cleanup, and who may crop.
+ * cleanup (with the blog covers and site pictures nothing uses, F15 I3), and who may crop.
  */
 
 const mocks = vi.hoisted(() => ({
@@ -567,5 +567,98 @@ describe('the daily menu photo cleanup (§6.5)', () => {
     // The next night has nothing left of these to do.
     const next = await service.cleanUpMenuPhotos();
     expect(next).toEqual({ removedFiles: 0, unattachedFiles: 0, failed: 0 });
+  });
+});
+
+/** A processed staff image with its file, uploaded `age` ago. */
+async function image(purpose: 'BLOG_COVER' | 'SITE_IMAGE', age: number) {
+  const id = uuid();
+  const key = `${purpose === 'BLOG_COVER' ? 'blog' : 'site'}/${id}.webp`;
+  await writeObject('PUBLIC', key, await cutOutPng(), { contentType: 'image/webp' });
+  await migrator.upload.create({
+    data: {
+      id,
+      key,
+      bucket: 'PUBLIC',
+      purpose,
+      status: 'READY',
+      ownerId: taylor.userId,
+      contentType: 'image/webp',
+      sizeBytes: 42_000,
+      width: 1600,
+      height: 800,
+      processedAt: new Date(),
+      createdAt: new Date(Date.now() - age),
+    },
+  });
+  return { id, key };
+}
+
+describe('the daily cleanup of staff images nothing uses (F15 I3)', () => {
+  const posts: string[] = [];
+
+  afterAll(async () => {
+    await migrator.$transaction([
+      migrator.$executeRaw`SELECT set_config('foodz.seed_clear', 'on', true)`,
+      migrator.blogPost.deleteMany({ where: { id: { in: posts } } }),
+    ]);
+  });
+
+  it('deletes the files of old ones no post or site item names, and keeps every row', async () => {
+    const coverUnused = await image('BLOG_COVER', DAY + HOUR);
+    const coverUsed = await image('BLOG_COVER', DAY + HOUR);
+    const coverFresh = await image('BLOG_COVER', HOUR);
+    const pictureUnused = await image('SITE_IMAGE', DAY + HOUR);
+    const pictureInWork = await image('SITE_IMAGE', DAY + HOUR);
+    const post = await migrator.blogPost.create({
+      data: {
+        authorId: taylor.userId,
+        title: `Cleanup ${uuid().slice(-6)}`,
+        coverUploadId: coverUsed.id,
+      },
+      select: { id: true },
+    });
+    posts.push(post.id);
+    // A picture an editor has put in a working copy but not published yet.
+    const item = await migrator.contentPage.findUniqueOrThrow({
+      where: { slug: 'search-and-sharing' },
+      select: { workingCopy: true },
+    });
+    await migrator.$executeRaw`UPDATE content_pages
+      SET working_copy = working_copy || jsonb_build_object('cleanupProbe', ${pictureInWork.id}::text)
+      WHERE slug = 'search-and-sharing'`;
+    try {
+      const counts = await service.cleanUpStaffImages();
+      expect(counts.unattachedFiles).toBeGreaterThanOrEqual(2);
+      expect(counts.failed).toBe(0);
+    } finally {
+      await migrator.contentPage.update({
+        where: { slug: 'search-and-sharing' },
+        data: { workingCopy: item.workingCopy ?? {} },
+      });
+    }
+
+    const all = [coverUnused, coverUsed, coverFresh, pictureUnused, pictureInWork];
+    const statuses = Object.fromEntries(
+      (
+        await migrator.upload.findMany({
+          where: { id: { in: all.map((one) => one.id) } },
+          select: { id: true, status: true },
+        })
+      ).map((upload) => [upload.id, upload.status]),
+    );
+    expect(statuses).toEqual({
+      [coverUnused.id]: 'DELETED',
+      [coverUsed.id]: 'READY',
+      [coverFresh.id]: 'READY',
+      [pictureUnused.id]: 'DELETED',
+      [pictureInWork.id]: 'READY',
+    });
+    for (const gone of [coverUnused, pictureUnused]) {
+      expect(await objectSize('PUBLIC', gone.key)).toBeNull();
+    }
+    for (const kept of [coverUsed, coverFresh, pictureInWork]) {
+      expect(await objectSize('PUBLIC', kept.key)).not.toBeNull();
+    }
   });
 });

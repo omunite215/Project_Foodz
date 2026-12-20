@@ -49,6 +49,9 @@ export const shareReviewInput = z.object({ reviewId: z.uuid(), share: z.boolean(
 
 export type ShareState = 'PRIVATE' | 'WAITING' | 'PUBLISHED' | 'NOT_PUBLISHED' | 'WITHDRAWN';
 
+/** A shared review waits at most a day for a decision (the queue sorts by it). */
+export const SHARE_DECISION_HOURS = 24;
+
 export interface ReviewRow {
   id: string;
   version: number;

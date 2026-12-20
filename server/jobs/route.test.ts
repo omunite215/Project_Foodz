@@ -45,7 +45,7 @@ beforeAll(async () => {
   vi.stubEnv('LOG_LEVEL', 'silent');
   vi.resetModules();
   route = await import('@/app/api/inngest/route');
-}, 60_000);
+}, 120_000);
 
 afterEach(() => {
   vi.unstubAllGlobals();

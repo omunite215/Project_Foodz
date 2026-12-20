@@ -82,7 +82,16 @@ export function courierFacts(ctx: DbContext, partnerId: string) {
 export function ownDishRatings(ctx: DbContext, orderId: string) {
   return db(ctx).review.findMany({
     where: { orderId },
-    select: { id: true, menuItemId: true, rating: true, tags: true, comment: true, editedAt: true },
+    select: {
+      id: true,
+      menuItemId: true,
+      rating: true,
+      tags: true,
+      comment: true,
+      editedAt: true,
+      shareState: true,
+      shareable: true,
+    },
   });
 }
 

@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { AppError } from '@/server/errors';
+import { limitedRead } from '@/server/limit-key';
 import {
   auditEntries,
   auditPersonName,
@@ -36,7 +37,10 @@ export default async function AuditPage({ searchParams }: { searchParams: Search
   const { view, before } = parseAuditView(await searchParams);
   const initialKey = JSON.stringify([view, before]);
   const [initial, retention, personName, searchWords] = await Promise.all([
-    auditEntries(access.actor, { view, ...(before ? { before } : {}) }).catch((error: unknown) => {
+    // The first page counts against the list's own read limit, like every later one (F12.5 L1).
+    limitedRead('audit.read', access.actor, () =>
+      auditEntries(access.actor, { view, ...(before ? { before } : {}) }),
+    ).catch((error: unknown) => {
       // Too many reads this minute: the page shows, and the list says so with the real wait.
       if (error instanceof AppError && error.code === 'RATE_LIMITED') return null;
       throw error;

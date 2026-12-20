@@ -26,6 +26,7 @@ import {
   pickAddress,
   saveWorkAddress,
   stripeReachable,
+  waitForQuoteSettled,
 } from '../checkout-support';
 import { isPhone, openCart } from './support';
 
@@ -74,6 +75,21 @@ async function storeOpen(page: Page) {
   return !closed;
 }
 
+/**
+ * At night nothing can be placed (S3.4). CI, the push verify and a local .env from setup-env seed
+ * the kitchen open around the clock (SEED_ALWAYS_OPEN=1, F19 V2), so there a closed store fails
+ * the test instead of hiding it; a database seeded with the real hours skips it.
+ */
+async function skippedWhileClosed(page: Page) {
+  if (await storeOpen(page)) return false;
+  expect(
+    process.env.SEED_ALWAYS_OPEN ?? '',
+    'The store is closed, yet SEED_ALWAYS_OPEN says the seed opened it around the clock: seed again.',
+  ).not.toMatch(/^(1|true)$/);
+  test.skip(true, 'The store is closed right now; nothing can be placed (S3.4).');
+  return true;
+}
+
 /** A fresh customer with Work saved and two dishes in the cart, on checkout. */
 async function readyToPay(page: Page) {
   const account = await confirmedCustomer(page);
@@ -118,10 +134,7 @@ test.describe('Checkout', () => {
     await addToCart(page, 'pad-thai');
     await openCheckout(page);
     // At night nothing can be placed (S3.4): checked first, as everything below is the open store.
-    if (!(await storeOpen(page))) {
-      test.skip(true, 'The store is closed right now; nothing can be placed (S3.4).');
-      return;
-    }
+    if (await skippedWhileClosed(page)) return;
     await expect(page).toHaveTitle('Checkout | Foodz');
     await expect(
       inMain(page).getByText('Hooray! This is the last step before your meal.'),
@@ -193,8 +206,7 @@ test.describe('Checkout', () => {
     ).toBeVisible();
 
     await expect(payButton(page)).toHaveText(/^Place order · \$\d+\.\d\d$/);
-    const label = (await payButton(page).textContent()) ?? '';
-    const total = label.replace('Place order · ', '');
+    const total = await waitForQuoteSettled(page);
 
     // Enter in a field never places the order (D47).
     await phone.press('Enter');
@@ -275,10 +287,7 @@ test.describe('Checkout', () => {
   }, testInfo) => {
     test.skip(!(await stripeReachable()), 'Stripe test mode is not set up or not reachable here.');
     await readyToPay(page);
-    if (!(await storeOpen(page))) {
-      test.skip(true, 'The store is closed right now; nothing can be placed (S3.4).');
-      return;
-    }
+    if (await skippedWhileClosed(page)) return;
     await expect(page.getByRole('radio', { name: /^Card, Credit or debit card/ })).toBeChecked();
     await expect(
       inMain(page).getByText(
@@ -355,10 +364,7 @@ test.describe('Checkout', () => {
   test('3-D Secure: the bank screen opens and Complete pays (S6.6)', async ({ page }) => {
     test.skip(!(await stripeReachable()), 'Stripe test mode is not set up or not reachable here.');
     await readyToPay(page);
-    if (!(await storeOpen(page))) {
-      test.skip(true, 'The store is closed right now; nothing can be placed (S3.4).');
-      return;
-    }
+    if (await skippedWhileClosed(page)) return;
     await cardFormReady(page);
     await fillCard(page, '4000002500003155');
     await payButton(page).click();
@@ -379,10 +385,7 @@ test.describe('Checkout', () => {
   }) => {
     test.skip(!(await stripeReachable()), 'Stripe test mode is not set up or not reachable here.');
     await readyToPay(page);
-    if (!(await storeOpen(page))) {
-      test.skip(true, 'The store is closed right now; nothing can be placed (S3.4).');
-      return;
-    }
+    if (await skippedWhileClosed(page)) return;
     await choose(page, /^10 %/);
     await cardFormReady(page);
     await fillCard(page, '4000000000000002');
@@ -409,28 +412,10 @@ test.describe('Checkout', () => {
     page,
   }) => {
     await readyToPay(page);
-    if (!(await storeOpen(page))) {
-      test.skip(true, 'The store is closed right now; nothing can be placed (S3.4).');
-      return;
-    }
+    if (await skippedWhileClosed(page)) return;
     await choose(page, /^Cash on delivery/);
     await expect(payButton(page)).toHaveText(/^Place order · \$\d+\.\d\d$/);
-    // Under load the first figure can still be moving while the quote settles, so the total is
-    // read once the summary has loaded and the button has held the same amount for a moment.
-    await expect(inMain(page).locator('[aria-busy="true"]')).toHaveCount(0, { timeout: 15_000 });
-    let shown = '';
-    await expect
-      .poll(
-        async () => {
-          const before = (await payButton(page).textContent()) ?? '';
-          await page.waitForTimeout(750);
-          const after = (await payButton(page).textContent()) ?? '';
-          shown = after.replace('Place order · ', '');
-          return before === after && /^\$\d+\.\d\d$/.test(shown);
-        },
-        { timeout: 15_000 },
-      )
-      .toBe(true);
+    const shown = await waitForQuoteSettled(page);
 
     // The page's figure is a cent off what the server works out: one press is refused.
     let rewritten = false;
@@ -468,10 +453,7 @@ test.describe('Checkout', () => {
     clientIp,
   }) => {
     await readyToPay(page);
-    if (!(await storeOpen(page))) {
-      test.skip(true, 'The store is closed right now; nothing can be placed (S3.4).');
-      return;
-    }
+    if (await skippedWhileClosed(page)) return;
     await choose(page, /^Cash on delivery/);
     await expect(payButton(page)).toHaveText(/^Place order · \$\d+\.\d\d$/);
 
@@ -544,10 +526,7 @@ test.describe('Checkout', () => {
   }) => {
     test.skip(!(await stripeReachable()), 'Stripe test mode is not set up or not reachable here.');
     const account = await readyToPay(page);
-    if (!(await storeOpen(page))) {
-      test.skip(true, 'The store is closed right now; nothing can be placed (S3.4).');
-      return;
-    }
+    if (await skippedWhileClosed(page)) return;
     await cardFormReady(page);
     await fillCard(page, '4242424242424242');
     // Stripe can't be reached at the press: the order waits for its payment.

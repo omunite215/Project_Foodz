@@ -962,7 +962,7 @@ export function LiveMapPage({
         </>
       }
     >
-      <div className="flex h-14 shrink-0 items-center gap-3 border-b border-neutral-6 bg-white px-4 lg:px-6">
+      <div className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-neutral-6 bg-white px-4 py-1.5 lg:px-6">
         <ToggleGroup
           type="single"
           value={view}

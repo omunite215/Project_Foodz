@@ -37,6 +37,8 @@ function view(overrides: Partial<OrderRatingView> = {}): OrderRatingView {
         tags: [],
         comment: null,
         editedAt: null,
+        reviewId: null,
+        share: null,
       },
       {
         menuItemId: PAD_THAI,
@@ -47,6 +49,8 @@ function view(overrides: Partial<OrderRatingView> = {}): OrderRatingView {
         tags: [],
         comment: null,
         editedAt: null,
+        reviewId: null,
+        share: null,
       },
     ],
     courier: {

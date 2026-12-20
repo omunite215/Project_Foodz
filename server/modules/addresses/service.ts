@@ -4,6 +4,7 @@ import { can } from '@/server/auth/roles';
 import type { UserActor } from '@/server/auth/session';
 import { type DbContext, runAs } from '@/server/db/context';
 import { AppError, demoReadOnly, forbidden, limitReached, unavailable } from '@/server/errors';
+import { photonTestUrl } from '@/server/photon-test-url';
 import { enforceRateLimit } from '@/server/security/rate-limit';
 import { deliveryFigures, distanceTenths } from '@/server/modules/cart/pricing';
 import {
@@ -184,11 +185,13 @@ export async function searchAddresses(
  * The same search for a signed-out visitor checking an address in the cart (F3 U2). Besides the
  * per-network limit, guest lookups share one site-wide cap (F3 security S6), so visitors can't
  * push the site past Photon's fair use and get it blocked there. Over the cap, the search says
- * it can't look addresses up right now, as when the service is down.
+ * it can't look addresses up right now, as when the service is down. Lookups that go to the
+ * test stand-in (PHOTON_TEST_URL) never reach Photon, so they skip the cap (F19 2.1): a test run's
+ * parallel workers would otherwise trip it.
  */
 export async function searchAddressesAsGuest(input: unknown): Promise<AddressSuggestion[]> {
   try {
-    await enforceRateLimit('geo.photon', 'guests');
+    if (!photonTestUrl()) await enforceRateLimit('geo.photon', 'guests');
   } catch (error) {
     if (error instanceof AppError && error.code === 'RATE_LIMITED') {
       throw unavailable(SEARCH_UNAVAILABLE);

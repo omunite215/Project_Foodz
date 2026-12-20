@@ -5,6 +5,7 @@ import { publicAction, userAction } from '@/server/action';
 import {
   changeEmailInput,
   changePasswordInput,
+  demoSignInInput,
   requestPasswordResetInput,
   resendVerificationInput,
   resetPasswordInput,
@@ -20,6 +21,7 @@ import {
   resendVerification,
   resetPassword,
   signIn,
+  signInAsDemo,
   signOut,
   signUp,
   verifyTwoFactor,
@@ -40,6 +42,14 @@ export const signInAction = publicAction
   .metadata({ name: 'auth.signIn', rateLimit: 'auth.default' })
   .inputSchema(signInInput)
   .action(async ({ parsedInput, ctx }) => signIn(parsedInput, await flowRequest(ctx.request.ip)));
+
+/** F19 D5: "Try the demo" (refused unless DEMO_SIGN_IN is on, never in production). */
+export const demoSignInAction = publicAction
+  .metadata({ name: 'auth.demoSignIn', rateLimit: 'auth.demo-sign-in' })
+  .inputSchema(demoSignInInput)
+  .action(async ({ parsedInput, ctx }) =>
+    signInAsDemo(parsedInput, await flowRequest(ctx.request.ip)),
+  );
 
 export const verifyTwoFactorAction = publicAction
   .metadata({ name: 'auth.verifyTwoFactor', rateLimit: 'auth.default' })

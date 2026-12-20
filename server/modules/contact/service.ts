@@ -702,6 +702,21 @@ async function queueSend(replyId: string, messageId: string, sendAfter: string) 
   }
 }
 
+/**
+ * F14 I2: a reply still queued a minute after its time lost its send event (Inngest was
+ * unreachable when it was queued), so it is queued again. The event id is the first one's, so a
+ * job that exists isn't doubled, and the claim sends a reply once whatever runs it.
+ */
+export async function sweepQueuedReplies(now = new Date()): Promise<number> {
+  const overdue = await runAsSystem('contact reply sweep', (ctx) =>
+    repo.overdueReplies(ctx, new Date(now.getTime() - 60_000), 50),
+  );
+  await Promise.all(
+    overdue.map((reply) => queueSend(reply.id, reply.messageId, reply.sendAfter.toISOString())),
+  );
+  return overdue.length;
+}
+
 export async function undoReply(actor: UserActor, rawInput: unknown): Promise<UndoResult> {
   authorize(actor, 'update', true);
   const { replyId } = undoReplyInput.parse(rawInput);

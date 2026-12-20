@@ -15,7 +15,9 @@ import { useStaffShell } from './staff-shell-context';
  * The top bar of every staff page (F5 design 1.3). DOM order is the visual order: start, the
  * page's h1, the status chips, then the controls at the end. KITCHEN's logo is not a link, so
  * a stray tap never takes the tablet off the board (D4), and it is left out on phones, where
- * the h1 names the page. The h1 and the chips never shrink: they are the "is this live?" signal.
+ * the h1 names the page. The chips never shrink: they are the "is this live?" signal. On the
+ * narrowest phones the h1 gives way instead (an ellipsis), so the bar never makes the page wider
+ * than the screen (F19 V6); from 375 px up every title fits whole.
  */
 
 function SidebarToggle() {
@@ -86,7 +88,7 @@ export function AdminTopBar({
         <LogoLink imageClassName="h-7" />
       ) : null}
       {title ? (
-        <Title className="shrink-0 font-heading text-body-2 whitespace-nowrap text-neutral-2 tabular-nums md:text-title-2">
+        <Title className="min-w-0 truncate font-heading text-body-2 text-neutral-2 tabular-nums md:text-title-2">
           {title}
         </Title>
       ) : null}

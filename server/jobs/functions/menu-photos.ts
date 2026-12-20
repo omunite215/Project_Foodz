@@ -1,6 +1,7 @@
 import 'server-only';
 import {
   cleanUpMenuPhotos,
+  cleanUpStaffImages,
   failCircleCrop,
   makeCircleCrop,
 } from '@/server/modules/uploads/service';
@@ -22,12 +23,22 @@ export const cropMenuPhotoJob = inngest.createFunction(
   async ({ event, step }) => step.run('crop and store', () => makeCircleCrop(event.data.uploadId)),
 );
 
-/** F12.5 §6.5: daily, the files of long-removed photos and of menu photos never attached. */
+/**
+ * F12.5 §6.5: daily, the files of long-removed photos and of menu photos never attached; F15 I3
+ * adds staff images.
+ */
 export const menuPhotoCleanup = inngest.createFunction(
   {
     id: 'menu-photo-cleanup',
     triggers: [{ cron: 'TZ=America/New_York 50 3 * * *' }],
     retries: 1,
   },
-  async ({ step }) => step.run('delete old menu photo files', () => cleanUpMenuPhotos()),
+  async ({ step }) => {
+    const menu = await step.run('delete old menu photo files', () => cleanUpMenuPhotos());
+    // F15 I3: blog covers and site pictures never used, a day on.
+    const staff = await step.run('delete unused blog covers and site pictures', () =>
+      cleanUpStaffImages(),
+    );
+    return { menu, staff };
+  },
 );

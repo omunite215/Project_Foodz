@@ -2,12 +2,20 @@ import { execSync } from 'node:child_process';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { Client } from 'pg';
 import { ACCOUNTS, DEMO_PASSWORD, signIn } from '../account/support';
-import { expect, expectNoAxeViolations, open, SAMPLE_PASSWORD, test } from '../admin/support';
+import {
+  expect,
+  expectNoAxeViolations,
+  open,
+  SAMPLE_PASSWORD,
+  signInDemoAdmin,
+  test,
+} from '../admin/support';
 
 /*
  * Rating a delivered order (F9 S1 to S6, design 2): from "Rate" on the Orders list to the card
- * on the order page, an empty send, stars, tags and a comment, the summary, an edit, and
- * "Rated" on the list; then the demo customer's card without comments, skipped and reopened.
+ * on the order page, an empty send, stars, tags and a comment shared publicly (F19 1.4), the
+ * summary, an edit, and "Rated" on the list; the demo admin finds the shared words in Reviews;
+ * then the demo customer's card without comments, skipped and reopened.
  * The board's S1107 (Priya, ready) and S1106 (Dana, ready) are reset by `seed:board` and
  * delivered by hand in the test database, as the store's own driver would, so the cards are
  * food only. It runs after every other admin project (playwright.config.ts), at 1440 and at
@@ -64,6 +72,14 @@ async function pick(radio: Locator) {
   await expect(radio).toBeChecked();
 }
 
+/** Flips "Share my review publicly" on its label, as a finger does. */
+async function flip(toggle: Locator, on: boolean) {
+  await toggle.locator('xpath=ancestor::label[1]').click();
+  await expect(toggle).toHaveAttribute('aria-checked', String(on));
+}
+
+const SHARED_WORDS = 'Crispy edges <b>and</b> plenty of lettuce.';
+
 test('Priya rates her order from the list, sees her summary, edits it and finds it rated', async ({
   page,
 }, testInfo) => {
@@ -118,10 +134,19 @@ test('Priya rates her order from the list, sees her summary, edits it and finds 
     .click();
   const comment = card(page).getByRole('textbox', { name: /^Comment about .* \(optional\)$/ });
   await expect(comment).toBeFocused();
-  await comment.fill('Crispy edges <b>and</b> plenty of lettuce.\nThanks!');
+  // F14 S10 (F19 1.4): sharing waits for words, is off by default and says what goes public.
+  const share = card(page).getByRole('switch', { name: /^Share my review publicly/ });
+  await expect(share).toBeDisabled();
+  await comment.fill(`${SHARED_WORDS}\nThanks!`);
+  await expect(share).toBeEnabled();
+  await expect(share).toHaveAttribute('aria-checked', 'false');
+  await flip(share, true);
+  await expect(
+    card(page).getByText(/^Your stars and comment show on the .+ page with your first name/),
+  ).toBeVisible();
   await expect(
     card(page).getByText(
-      "Your stars count toward each dish's rating on the menu. Comments go to the Foodz team and aren't published.",
+      "Your stars count toward each dish's rating on the menu. Comments go to the Foodz team, and show on the dish's page only if you choose to share them.",
     ),
   ).toBeVisible();
   await expectNoAxeViolations(page);
@@ -137,7 +162,22 @@ test('Priya rates her order from the list, sees her summary, edits it and finds 
   const list = page.getByRole('list', { name: 'Your ratings for order S1107' });
   await expect(list.getByText('5 stars, Great')).toBeAttached();
   await expect(page.getByText(/^You can change these until /)).toBeVisible();
+  // S11: where her words stand, and the switch to stop sharing them and share again.
+  const shared = list.getByRole('switch', { name: /^Share my review publicly/ });
+  await expect(shared).toHaveAttribute('aria-checked', 'true');
+  await expect(
+    list.getByText('Shared. It goes on the dish’s page once our team has read it.'),
+  ).toBeVisible();
   await expectNoAxeViolations(page);
+  await flip(shared, false);
+  // Off, the switch says again what sharing would do.
+  await expect(
+    list.getByText(/^Your stars and comment show on the Samgyeopsal page with your first name/),
+  ).toBeVisible();
+  await flip(shared, true);
+  await expect(
+    list.getByText('Shared. It goes on the dish’s page once our team has read it.'),
+  ).toBeVisible();
 
   // S5.1: edit, keeping her comment as typed, and save.
   await page.getByRole('button', { name: 'Edit ratings' }).click();
@@ -171,6 +211,15 @@ test('Priya rates her order from the list, sees her summary, edits it and finds 
   await expect(orderRow(page, 'S1107').getByRole('link', { name: 'Rate order S1107' })).toHaveCount(
     0,
   );
+});
+
+test("the demo admin reads Priya's shared words in Reviews", async ({ page }) => {
+  test.skip(!SAMPLE_PASSWORD || !DEMO_PASSWORD, 'Needs the sample and demo passwords.');
+  // Priya is a sample account, so her review is sample data the demo admin may read (F19 1.4).
+  await signInDemoAdmin(page, '/admin/reviews');
+  await expect(page.getByRole('heading', { level: 1, name: 'Reviews' })).toBeVisible();
+  await expect(page.getByText(SHARED_WORDS, { exact: false }).first()).toBeVisible();
+  await expectNoAxeViolations(page);
 });
 
 test('the demo customer rates without comments, skips, and can still rate later', async ({

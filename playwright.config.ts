@@ -4,6 +4,9 @@ const port = Number(process.env.E2E_PORT ?? 3456);
 const baseURL = process.env.E2E_BASE_URL ?? `http://localhost:${port}`;
 // The recorded stand-in for the public Photon geocoder (tests/e2e/photon-stub.mjs).
 const photonPort = Number(process.env.PHOTON_STUB_PORT ?? 3480);
+// F19 2.2: with E2E_SERVER_LOG set, the test server's output goes to that file (kept as a CI
+// artifact) instead of being dropped, so a failure can be matched with the server's own log.
+const serverLog = process.env.E2E_SERVER_LOG;
 
 export default defineConfig({
   testDir: 'tests/e2e',
@@ -32,7 +35,7 @@ export default defineConfig({
     // The storefront at the design's phone and desktop widths.
     {
       name: 'storefront-375',
-      testMatch: /storefront\/.*\.spec\.ts/,
+      testMatch: /e2e\/storefront\/.*\.spec\.ts/,
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 375, height: 812 },
@@ -42,14 +45,14 @@ export default defineConfig({
     },
     {
       name: 'storefront-1440',
-      testMatch: /storefront\/.*\.spec\.ts/,
+      testMatch: /e2e\/storefront\/.*\.spec\.ts/,
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
     },
     // Sign-in and account pages (F2). They create accounts and wait for emails, so each test
     // gets more time than a storefront page needs.
     {
       name: 'account-375',
-      testMatch: /account\/.*\.spec\.ts/,
+      testMatch: /e2e\/account\/.*\.spec\.ts/,
       timeout: 90_000,
       use: {
         ...devices['Desktop Chrome'],
@@ -60,7 +63,7 @@ export default defineConfig({
     },
     {
       name: 'account-1440',
-      testMatch: /account\/.*\.spec\.ts/,
+      testMatch: /e2e\/account\/.*\.spec\.ts/,
       timeout: 90_000,
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
     },
@@ -110,7 +113,7 @@ export default defineConfig({
       ? [
           {
             name: 'admin-375',
-            testMatch: /admin\/.*\.spec\.ts/,
+            testMatch: /e2e\/admin\/.*\.spec\.ts/,
             timeout: 90_000,
             use: {
               ...devices['Desktop Chrome'],
@@ -121,13 +124,13 @@ export default defineConfig({
           },
           {
             name: 'admin-1024',
-            testMatch: /admin\/.*\.spec\.ts/,
+            testMatch: /e2e\/admin\/.*\.spec\.ts/,
             timeout: 90_000,
             use: { ...devices['Desktop Chrome'], viewport: { width: 1024, height: 768 } },
           },
           {
             name: 'admin-1440',
-            testMatch: /admin\/.*\.spec\.ts/,
+            testMatch: /e2e\/admin\/.*\.spec\.ts/,
             timeout: 90_000,
             use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
           },
@@ -135,14 +138,14 @@ export default defineConfig({
           // projects above, one viewport at a time; each resets the fixtures first.
           {
             name: 'admin-flows-1440',
-            testMatch: /admin-flows\/.*\.spec\.ts/,
+            testMatch: /e2e\/admin-flows\/.*\.spec\.ts/,
             dependencies: ['admin-375', 'admin-1024', 'admin-1440'],
             timeout: 120_000,
             use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
           },
           {
             name: 'admin-flows-375',
-            testMatch: /admin-flows\/.*\.spec\.ts/,
+            testMatch: /e2e\/admin-flows\/.*\.spec\.ts/,
             dependencies: ['admin-flows-1440'],
             timeout: 120_000,
             use: {
@@ -156,7 +159,7 @@ export default defineConfig({
           // menu: they change fixtures and dishes, so they run last, on their own.
           {
             name: 'admin-timing-1440',
-            testMatch: /admin-timing\/.*\.spec\.ts/,
+            testMatch: /e2e\/admin-timing\/.*\.spec\.ts/,
             dependencies: ['admin-flows-375'],
             timeout: 180_000,
             use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
@@ -165,14 +168,14 @@ export default defineConfig({
           // by hand, so it runs after everything else, at 1440 and at the design's 375 × 667.
           {
             name: 'rating-flows-1440',
-            testMatch: /rating-flows\/.*\.spec\.ts/,
+            testMatch: /e2e\/rating-flows\/.*\.spec\.ts/,
             dependencies: ['admin-timing-1440'],
             timeout: 120_000,
             use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
           },
           {
             name: 'rating-flows-375',
-            testMatch: /rating-flows\/.*\.spec\.ts/,
+            testMatch: /e2e\/rating-flows\/.*\.spec\.ts/,
             dependencies: ['rating-flows-1440'],
             timeout: 120_000,
             use: {
@@ -324,6 +327,22 @@ export default defineConfig({
           },
         ]
       : []),
+    // F19: the error pages (H6) and the site-wide accessibility and overflow sweep (H1, V6), at
+    // the design's phone width and desktop. The sweep's signed-in pages need the seeded staff and
+    // partners, and skip without them (the nightly feature workflow has them).
+    ...[
+      { width: 375, height: 812, name: 'hardening-375', phone: true },
+      { width: 1440, height: 900, name: 'hardening-1440', phone: false },
+    ].map(({ width, height, name, phone }) => ({
+      name,
+      testMatch: /e2e\/hardening\/.*\.spec\.ts/,
+      timeout: 180_000,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width, height },
+        ...(phone ? { isMobile: true, hasTouch: true } : {}),
+      },
+    })),
     // F12.5: the menu admin. `menu-setup` puts the menu fixtures back once
     // (`npm run seed:menu-admin`); the read-only specs run at the design's three widths, then the
     // flows that change dishes (and put them back) at 1440.
@@ -420,37 +439,48 @@ export default defineConfig({
       : []),
   ],
   // Tests run against a production build, the same thing users get.
-  webServer: process.env.E2E_BASE_URL
-    ? undefined
-    : [
-        {
-          // Address searches get recorded answers instead of waiting on photon.komoot.io.
-          command: 'node tests/e2e/photon-stub.mjs',
-          url: `http://127.0.0.1:${photonPort}/api/?q=`,
-          reuseExistingServer: false,
-          timeout: 20_000,
-          env: { PHOTON_STUB_PORT: String(photonPort) },
-        },
-        {
-          command: `npx next start --port ${port}`,
-          url: baseURL,
-          // Always start a fresh production server: reusing whatever already listens on the port
-          // (a forgotten `next dev`, say) would test different code from what is being pushed.
-          // To test a server that is already running, set E2E_BASE_URL instead.
-          reuseExistingServer: false,
-          timeout: 120_000,
-          env: {
-            BETTER_AUTH_URL: baseURL,
-            NEXT_PUBLIC_SITE_URL: baseURL,
-            NEXT_TELEMETRY_DISABLED: '1',
-            // Test-only: each test sends its own X-Forwarded-For, so per-network limits stay apart
-            // (tests/e2e/account/support.ts). A server given through E2E_BASE_URL needs it too.
-            CLIENT_IP_FROM_HEADER: '1',
-            // Test-only: lets DISPATCH_* shorten the dispatch timings for the courier tests.
-            FOODZ_TEST_TIMING: '1',
-            // Test-only: address search goes to the stand-in above (server/photon-test-url.ts).
-            PHOTON_TEST_URL: `http://127.0.0.1:${photonPort}/api/`,
+  webServer: [
+    {
+      // Address searches get recorded answers instead of waiting on photon.komoot.io. Started
+      // for a server given through E2E_BASE_URL too (F19 2.2): start that one with
+      // PHOTON_TEST_URL=http://127.0.0.1:<PHOTON_STUB_PORT>/api/, and a stand-in already
+      // running there is used as it is.
+      command: 'node tests/e2e/photon-stub.mjs',
+      url: `http://127.0.0.1:${photonPort}/api/?q=`,
+      reuseExistingServer: Boolean(process.env.E2E_BASE_URL),
+      timeout: 20_000,
+      env: { PHOTON_STUB_PORT: String(photonPort) },
+    },
+    ...(process.env.E2E_BASE_URL
+      ? []
+      : [
+          {
+            command: serverLog
+              ? `npx next start --port ${port} > "${serverLog}" 2>&1`
+              : `npx next start --port ${port}`,
+            url: baseURL,
+            // Always start a fresh production server: reusing whatever already listens on the port
+            // (a forgotten `next dev`, say) would test different code from what is being pushed.
+            // To test a server that is already running, set E2E_BASE_URL instead.
+            reuseExistingServer: false,
+            timeout: 120_000,
+            env: {
+              BETTER_AUTH_URL: baseURL,
+              NEXT_PUBLIC_SITE_URL: baseURL,
+              NEXT_TELEMETRY_DISABLED: '1',
+              // Test-only: each test sends its own X-Forwarded-For, so per-network limits stay apart
+              // (tests/e2e/account/support.ts). A server given through E2E_BASE_URL needs it too.
+              CLIENT_IP_FROM_HEADER: '1',
+              // Test-only: lets DISPATCH_* shorten the dispatch timings for the courier tests.
+              FOODZ_TEST_TIMING: '1',
+              // Test-only: address search goes to the stand-in above (server/photon-test-url.ts).
+              PHOTON_TEST_URL: `http://127.0.0.1:${photonPort}/api/`,
+              // Test-only: /e2e-error fails on purpose, for the 500 page (server/e2e-error-route.ts).
+              E2E_ERROR_ROUTE: '1',
+              // "Try the demo" on /sign-in (server/demo-sign-in.ts), whatever the local .env says.
+              DEMO_SIGN_IN: '1',
+            },
           },
-        },
-      ],
+        ]),
+  ],
 });

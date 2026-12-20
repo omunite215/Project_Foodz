@@ -9,6 +9,7 @@ import { RouteMemory } from '@/components/layout/route-memory';
 import { SessionWatch } from '@/components/layout/session-watch';
 import { Providers } from '@/components/providers';
 import { fontVariables } from '@/lib/fonts';
+import { sharingImages } from '@/lib/sharing';
 import { loadSignedIn, loadSiteTexts } from '@/lib/storefront-data';
 import { cn } from '@/lib/utils';
 
@@ -24,9 +25,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const title = texts?.homeTitle || DEFAULT_TITLE;
   const description = texts?.description || DEFAULT_DESCRIPTION;
   const picture = texts?.picture ?? null;
-  const images = picture
-    ? [{ url: picture.url, alt: picture.alt, width: picture.width, height: picture.height }]
-    : undefined;
+  const images = sharingImages(picture);
   return {
     title: { default: title, template: '%s | Foodz' },
     description,

@@ -973,7 +973,7 @@ export function OrderBoard({ initial }: { initial: BoardSnapshot }) {
               target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
             }}
             className={cn(
-              'flex flex-col gap-3 px-4 pt-2 pb-4 md:flex-row md:snap-x md:snap-mandatory md:overflow-x-auto lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-(--board-cols) lg:overflow-y-hidden xl:gap-4 xl:px-6 xl:pb-6',
+              'relative flex flex-col gap-3 px-4 pt-2 pb-4 md:flex-row md:snap-x md:snap-mandatory md:overflow-x-auto lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-(--board-cols) lg:overflow-y-hidden xl:gap-4 xl:px-6 xl:pb-6',
               empty === 'board' && 'lg:flex-none',
               signedOut && 'opacity-40',
             )}

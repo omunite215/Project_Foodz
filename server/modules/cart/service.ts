@@ -482,7 +482,7 @@ async function priceCart(
     const ids = [...new Set(parsed.lines.map((line) => line.menuItemId))];
     const dishes = ids.length > 0 ? await findDishes(ctx, ids) : [];
     const coupon = parsed.code ? await findCouponByCode(ctx, parsed.code) : null;
-    const campaigns = await findOfferCampaigns(ctx, now);
+    const campaigns = await findOfferCampaigns(ctx);
     const couponIds = [
       ...new Set([
         ...(coupon ? [coupon.id] : []),

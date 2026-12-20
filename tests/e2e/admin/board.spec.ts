@@ -73,7 +73,8 @@ test.describe('the kitchen board (A2)', () => {
     await expect(page).toHaveTitle('Order board | Foodz Admin');
     if (!isPhone(testInfo)) {
       await expect(page.getByRole('heading', { name: /^New, \d orders?/ })).toBeVisible();
-      await expect(page.getByRole('heading', { name: /^Preparing, \d orders/ })).toBeVisible();
+      // The 1024 run's Undo test moves S1104 out of Preparing and back while this one reads.
+      await expect(page.getByRole('heading', { name: /^Preparing, \d orders?/ })).toBeVisible();
       // The kitchen never sees Out for delivery (A2.1).
       await expect(page.getByRole('heading', { name: /^Out for delivery/ })).toHaveCount(0);
     }

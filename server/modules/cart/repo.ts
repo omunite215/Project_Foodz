@@ -75,10 +75,15 @@ export function findCouponByCode(ctx: DbContext, code: string) {
   });
 }
 
-/** Running campaigns that promote a code, with that code (S4.10). */
-export function findOfferCampaigns(ctx: DbContext, at: Date) {
+/**
+ * Running campaigns that promote a code, with that code (S4.10), decided at the database's clock
+ * read in the same transaction, like the menu's campaigns (F12): starts, pauses and ends are
+ * stamped by that clock, and this server's can drift from it.
+ */
+export async function findOfferCampaigns(ctx: DbContext) {
+  const [clock] = await db(ctx).$queryRaw<{ now: Date }[]>`SELECT app_now() AS "now"`;
   return db(ctx).campaign.findMany({
-    where: { ...liveCampaignWhere(at), couponId: { not: null } },
+    where: { ...liveCampaignWhere(clock?.now ?? new Date()), couponId: { not: null } },
     orderBy: [{ endsAt: 'asc' }, { id: 'asc' }],
     take: 20,
     select: { title: true, endsAt: true, coupon: { select: couponFields } },

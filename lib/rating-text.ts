@@ -1,5 +1,6 @@
 import type { Route } from 'next';
 import {
+  type DishShare,
   isStars,
   type OrderRatingView,
   RATING_RULES,
@@ -99,7 +100,11 @@ export function commentCounter(length: number): string | null {
 
 export const RATING_COPY = {
   whoReads:
-    "Your stars count toward each dish's rating on the menu. Comments go to the Foodz team and aren't published.",
+    "Your stars count toward each dish's rating on the menu. Comments go to the Foodz team, and show on the dish's page only if you choose to share them.",
+  shareLabel: 'Share my review publicly',
+  shareNeedsWords: 'Write a comment first, then you can share it.',
+  shareFailed: "Couldn't change sharing. Check your connection and try again.",
+  onlyTeam: 'You wrote this before comments could be shared, so only the Foodz team reads it.',
   nothingPicked: 'Pick at least one star rating first.',
   send: 'Send ratings',
   sending: 'Sending…',
@@ -154,6 +159,39 @@ export function rateHref(orderId: string): Route {
   return isSitePath(href) ? href : orderHref(orderId);
 }
 
+// ------------------------------------------------------------------ sharing (F14 S10-S11)
+
+/** Shared: waiting for the team, on the dish's page, or checked and kept off it. */
+export const isShared = (share: DishShare | null | undefined) =>
+  share === 'waiting' || share === 'published' || share === 'not-published';
+
+/** What becomes public, under the switch (S10.2, S10.3). */
+export const shareHint = (dishTitle: string) =>
+  `Your stars and comment show on the ${dishTitle} page with your first name and last initial, after our team reads them. Please leave out phone numbers, addresses and people's names.`;
+
+const SHARE_STATE_LINES: Record<DishShare, string> = {
+  waiting: 'Shared. It goes on the dish’s page once our team has read it.',
+  published: 'Shared on the dish’s page.',
+  'not-published': 'Shared, but our team kept it off the dish’s page.',
+  unshareable: RATING_COPY.onlyTeam,
+  private: 'Only the Foodz team reads this.',
+  withdrawn: 'Only the Foodz team reads this.',
+};
+
+/** Where a comment stands, on the summary (S11.1). */
+export const shareStateLine = (share: DishShare): string => SHARE_STATE_LINES[share];
+
+/** The share switch on the summary was refused (S11.3). */
+export function shareRefusal(failure: { code: string; message: string }): string {
+  switch (failure.code) {
+    case 'RATE_LIMITED':
+    case 'REVIEW_NOT_SHAREABLE':
+      return failure.message;
+    default:
+      return RATING_COPY.shareFailed;
+  }
+}
+
 // ------------------------------------------------------------------ the card's draft
 
 export interface RowDraft {
@@ -163,6 +201,8 @@ export interface RowDraft {
   comment: string;
   /** "Add a comment" was pressed, or a saved comment opens with its field showing. */
   commentOpen: boolean;
+  /** Dish rows: "Share my review publicly" is on. */
+  share?: boolean;
 }
 
 export interface RatingDraft {
@@ -184,7 +224,12 @@ const rowFrom = (row: {
 /** The card opened on what she saved (or nothing yet). */
 export function draftFrom(view: OrderRatingView): RatingDraft {
   return {
-    dishes: Object.fromEntries(view.dishes.map((dish) => [dish.menuItemId, rowFrom(dish)])),
+    dishes: Object.fromEntries(
+      view.dishes.map((dish) => [
+        dish.menuItemId,
+        { ...rowFrom(dish), share: isShared(dish.share) },
+      ]),
+    ),
     courier: view.courier ? rowFrom(view.courier) : null,
   };
 }
@@ -208,12 +253,20 @@ export function ratingRequest(
     const row = draft.dishes[dish.menuItemId];
     if (!row?.stars) return [];
     const comment = commentOf(row, view.demo);
+    // Sharing needs words (S10.2); a row from before F14 never offers it (S10.6). The answer
+    // goes only when it says something: on, or off after being shared.
+    const sharing = shareOf(row, comment);
+    const share =
+      view.demo || dish.share === 'unshareable' || (!sharing && !isShared(dish.share))
+        ? undefined
+        : sharing;
     return [
       {
         menuItemId: dish.menuItemId,
         stars: row.stars,
         tags: keepTags('dish', row.stars, row.tags),
         ...(comment !== undefined && { comment }),
+        ...(share !== undefined && { share }),
       },
     ];
   });
@@ -231,19 +284,32 @@ export function ratingRequest(
   return { orderId, dishes, ...(courier && { courier }) };
 }
 
+const shareOf = (row: RowDraft, comment: string | null | undefined) =>
+  Boolean(row.share) && typeof comment === 'string';
+
 function sameRow(
   kind: RatingSubject['kind'],
-  saved: { stars: Stars | null; tags: readonly string[]; comment: string | null },
+  saved: {
+    stars: Stars | null;
+    tags: readonly string[];
+    comment: string | null;
+    share?: DishShare | null;
+  },
   row: RowDraft | null | undefined,
 ): boolean {
   // A row left without stars sends nothing, so it never counts as a change.
   if (!row?.stars) return true;
   const tags = keepTags(kind, row.stars, row.tags);
+  const sharing =
+    kind === 'courier' || saved.share === 'unshareable'
+      ? true
+      : shareOf(row, row.comment.trim() === '' ? null : row.comment) === isShared(saved.share);
   return (
     row.stars === saved.stars &&
     tags.length === saved.tags.length &&
     tags.every((tag) => saved.tags.includes(tag)) &&
-    row.comment.trim() === (saved.comment ?? '').trim()
+    row.comment.trim() === (saved.comment ?? '').trim() &&
+    sharing
   );
 }
 

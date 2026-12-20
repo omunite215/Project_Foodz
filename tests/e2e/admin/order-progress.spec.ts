@@ -41,14 +41,11 @@ test.describe('the live order page', () => {
     await expect(page.getByRole('button', { name: 'Cancel order' })).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Timeline' })).toBeVisible();
     await expect(page).toHaveTitle('Cooking · Order S1105 | Foodz');
-    // Phone numbers inside sentences are 44 px targets (S8.5).
-    const phones = page.getByRole('link', { name: '(617) 555-0142' });
-    expect(await phones.count()).toBeGreaterThan(0);
-    for (const box of await phones.evaluateAll((links) =>
-      links.map((link) => link.getBoundingClientRect().height),
-    )) {
-      expect(box).toBeGreaterThanOrEqual(44);
-    }
+    // F10 put "Get help" where the store's number was: the order's own help page.
+    await expect(page.getByRole('link', { name: 'Get help', exact: true }).first()).toHaveAttribute(
+      'href',
+      `/orders/${orderId}/help`,
+    );
     await expectNoAxeViolations(page);
   });
 

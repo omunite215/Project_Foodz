@@ -4,9 +4,10 @@ import 'dotenv/config';
 import { randomBytes } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../server/db/generated/client';
-import { sampleAccountsRefusal, seedDatabase } from './seeding';
+import { alwaysOpenRefusal, sampleAccountsRefusal, seedDatabase } from './seeding';
 import { writePartnerFixtureImages } from './seeding/partner-images';
 import { writeStorageSettings } from './seeding/settings';
+import { writeSharingPicture } from './seeding/sharing-picture';
 
 function env(
   name: string,
@@ -29,6 +30,13 @@ async function main() {
     samplePassword = randomBytes(18).toString('base64url');
   }
 
+  // F19 D7: the kitchen open around the clock, for local demos and test runs at any hour.
+  const alwaysOpen = ['true', '1'].includes(process.env.SEED_ALWAYS_OPEN ?? '');
+  if (alwaysOpen) {
+    const refusal = alwaysOpenRefusal(databaseUrl, process.env);
+    if (refusal) throw new Error(`SEED_ALWAYS_OPEN is set, but ${refusal}. Unset it.`);
+  }
+
   const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
   try {
     const result = await seedDatabase(prisma, {
@@ -37,6 +45,7 @@ async function main() {
       adminPassword: env('SEED_ADMIN_PASSWORD', { minLength: 12 }),
       demoPassword: env('DEMO_PASSWORD', { minLength: 10 }),
       samplePassword,
+      alwaysOpen,
       partnerKeys:
         process.env.FIELD_ENCRYPTION_KEY && process.env.ID_NUMBER_HASH_KEY
           ? { field: process.env.FIELD_ENCRYPTION_KEY, hash: process.env.ID_NUMBER_HASH_KEY }
@@ -47,12 +56,25 @@ async function main() {
       process.stdout.write('Photo storage not recorded: S3_PUBLIC_URL is not set.\n');
     }
 
+    // F19 D9: the default sharing picture (kept when staff have picked one).
+    try {
+      const sharing = await writeSharingPicture(prisma, process.env);
+      if (sharing === null) process.stdout.write('Sharing picture skipped: no storage set.\n');
+      if (sharing === 'set') process.stdout.write('Sharing picture: the default is set.\n');
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'storage error';
+      process.stdout.write(`Sharing picture not written (${reason}).\n`);
+    }
+
     const created = Object.entries(result.created).filter(([, n]) => n > 0);
     process.stdout.write(
       created.length
         ? `Seeded: ${created.map(([name, n]) => `${n} ${name}`).join(', ')}.\n`
         : 'Seed: nothing to add, the database already has the seed data.\n',
     );
+
+    if (alwaysOpen)
+      process.stdout.write('Kitchen hours: open around the clock (SEED_ALWAYS_OPEN).\n');
 
     if (samplePassword && result.created.partnerFixtures) {
       // F6: the partner fixtures' drawn photos and sample IDs.

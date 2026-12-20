@@ -4,7 +4,7 @@ import { accountEmail } from './functions/account-email';
 import { auditRetention } from './functions/audit';
 import { campaignSchedule, campaignSweep } from './functions/campaigns';
 import { demoNightlyReset, earningsReconcile, ratingReminder } from './functions/earnings';
-import { contactReplySend } from './functions/inbox';
+import { contactReplySend, contactReplySweep } from './functions/inbox';
 import { cancelUnpaidForHiddenDishJob } from './functions/menu';
 import { cropMenuPhotoJob, menuPhotoCleanup } from './functions/menu-photos';
 import {
@@ -61,6 +61,7 @@ export const functions: InngestFunction.Any[] = [
   campaignSchedule,
   campaignSweep,
   contactReplySend,
+  contactReplySweep,
   notificationEmail,
   notificationsPurge,
   processUploadJob,
