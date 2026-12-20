@@ -48,7 +48,8 @@ const stateOf = (value: string): ShareState =>
 const reasonOf = (value: string | null) => HIDE_REASONS.find((known) => known === value) ?? null;
 const textOf = (value: unknown) => (typeof value === 'string' ? value : null);
 
-function rowOf(record: repo.ReviewRecord): ReviewRow {
+/** The demo admin never sees a real staff member's name (as F12.5 and F13 mask them). */
+function rowOf(record: repo.ReviewRecord, demo: boolean): ReviewRow {
   return {
     id: record.id,
     version: record.share_version,
@@ -60,8 +61,8 @@ function rowOf(record: repo.ReviewRecord): ReviewRow {
     sharedAt: record.shared_at?.toISOString() ?? null,
     publishedAt: record.published_at?.toISOString() ?? null,
     hiddenReason: reasonOf(record.hidden_reason),
-    hiddenBy: record.hidden_by_name,
-    publishedBy: record.published_by_name,
+    hiddenBy: demo ? null : record.hidden_by_name,
+    publishedBy: demo ? null : record.published_by_name,
     openReports: record.open_reports,
     counted: record.status === 'PUBLISHED' && !record.author_banned,
   };
@@ -78,7 +79,7 @@ export async function getReviewsPage(actor: UserActor, rawQuery: unknown): Promi
   return {
     query,
     counts,
-    rows: list.rows.map(rowOf),
+    rows: list.rows.map((record) => rowOf(record, actor.isDemo)),
     total: list.total,
     page: query.page,
     pageSize: PAGE_SIZE,
