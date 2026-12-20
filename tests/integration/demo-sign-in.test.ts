@@ -80,6 +80,16 @@ describe('Try the demo', () => {
     expect(result?.serverError?.code).toBe('FORBIDDEN');
   });
 
+  it('is refused on a site that is not on this machine, even with the switch on', async () => {
+    switchOn();
+    vi.stubEnv('BETTER_AUTH_URL', 'https://foodz.example');
+    const browser = switchBrowser(newBrowser());
+    const result = await demoSignInAction({ side: 'admin' });
+    expect(result?.serverError?.code).toBe('FORBIDDEN');
+    vi.stubEnv('BETTER_AUTH_URL', 'http://localhost:3456');
+    expect(await auth.api.getSession({ headers: requestHeaders(browser) })).toBeNull();
+  });
+
   it('takes only the three sides, never an email or a password', async () => {
     switchOn();
     switchBrowser(newBrowser());
