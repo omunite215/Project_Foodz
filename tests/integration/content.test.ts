@@ -38,6 +38,7 @@ vi.mock('@/server/security/turnstile', async (importOriginal) => ({
 const actions = await import('@/server/modules/content/actions');
 const publicReads = await import('@/server/modules/content/public');
 const { redis } = await import('@/server/redis');
+const { enforceRateLimit } = await import('@/server/security/rate-limit');
 
 let migrator: PrismaClient;
 let snapshot: Awaited<ReturnType<typeof snapshotContent>>;
@@ -523,5 +524,73 @@ describe('what a save refuses', () => {
   it('lets a CONTENT_EDITOR save a legal page but never publish it', async () => {
     const terms = await item(editor, 'terms');
     expect(terms).toMatchObject({ canPublish: false, needsCode: true, readOnly: false });
+  });
+});
+
+describe('the limits and the cleaning (security review)', () => {
+  it('saves one item at most once every 2 seconds per person, other items unaffected', async () => {
+    const about = await item(editor, 'about');
+    const refund = await item(editor, 'refund-policy');
+    switchBrowser(editor.browser);
+    const first = await actions.autosaveItemAction({
+      slug: 'about',
+      expectedVersion: about.version,
+      title: 'About Foodz',
+      document: pageBody('first'),
+    });
+    expect(first?.serverError).toBeUndefined();
+    const burst = await actions.autosaveItemAction({
+      slug: 'about',
+      expectedVersion: first?.data?.version ?? 0,
+      title: 'About Foodz',
+      document: pageBody('second'),
+    });
+    expect(burst?.serverError?.code).toBe('RATE_LIMITED');
+    const other = await actions.autosaveItemAction({
+      slug: 'refund-policy',
+      expectedVersion: refund.version,
+      title: 'Refund policy',
+      document: pageBody('refund'),
+    });
+    expect(other?.serverError).toBeUndefined();
+  });
+
+  it('refuses the 11th legal publish an hour by one admin', async () => {
+    const saved = await autosave(editor, 'privacy', {
+      title: 'Privacy Policy',
+      document: doc(heading('What we keep'), paragraph(words(50, 'privacy'))),
+      searchTitle: null,
+      searchDescription: null,
+    });
+    expect(saved?.serverError).toBeUndefined();
+    for (let used = 0; used < 10; used += 1) {
+      await enforceRateLimit('content.publish-legal', `user:${admin.userId}`);
+    }
+    // A sign-in just now counts as the code, so only the limit can refuse.
+    await signedInAgo(migrator, admin.userId, 0);
+    const before = await versionCount('privacy');
+    const refused = await publish(admin, 'privacy');
+    expect(refused?.serverError?.code).toBe('RATE_LIMITED');
+    expect(await versionCount('privacy')).toBe(before);
+  });
+
+  it('takes bidi and other format characters out of a page title and its search words', async () => {
+    const saved = await autosave(editor, 'about', {
+      title: 'About\u202E Foodz\u200B',
+      document: pageBody(),
+      searchTitle: 'Our\u2066 story',
+      searchDescription: null,
+    });
+    expect(saved?.serverError).toBeUndefined();
+    expect(await item(editor, 'about')).toMatchObject({
+      title: 'About Foodz',
+      searchTitle: 'Our story',
+    });
+  });
+
+  it('refuses a live version past the database integer range', async () => {
+    const result = await publish(editor, 'about', { expectedLiveVersion: 3_000_000_000 });
+    expect(result?.data).toBeUndefined();
+    expect(result?.validationErrors).toBeDefined();
   });
 });

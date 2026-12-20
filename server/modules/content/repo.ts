@@ -31,6 +31,14 @@ export async function findPublicItem(ctx: DbContext, slug: string): Promise<Publ
   return rows[0] ?? null;
 }
 
+/** The live versions of several items in one query (a transaction runs one query at a time). */
+export function findPublicItems(ctx: DbContext, slugs: readonly string[]) {
+  return db(ctx).$queryRaw<PublicItemRow[]>`
+    SELECT slug, kind, version, title, content, search_title, search_description, published_at,
+      first_published_at
+    FROM content_public_items WHERE slug = ANY(${[...slugs]}::text[])`;
+}
+
 export async function findPublishedVersion(ctx: DbContext, slug: string) {
   const rows = await db(ctx).$queryRaw<{ version: number }[]>`
     SELECT version FROM content_public_items WHERE slug = ${slug}`;
@@ -91,7 +99,8 @@ export async function findItem(ctx: DbContext, slug: string): Promise<ItemRow | 
 export interface ItemStateRow {
   slug: string;
   kind: string;
-  title: string;
+  /** The live title; null when the item has no live version (never the draft's). */
+  title: string | null;
   has_live: boolean;
   has_changes: boolean;
   live_version: number | null;

@@ -125,7 +125,7 @@ export const publishInput = z
   .object({
     slug: itemSlug,
     expectedVersion,
-    expectedLiveVersion: z.int().min(1).nullable(),
+    expectedLiveVersion: z.int().min(1).max(2_000_000_000).nullable(),
     idempotencyKey: z.uuid(),
     stepUp: z.unknown().optional(),
   })

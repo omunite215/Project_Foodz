@@ -12,6 +12,7 @@ import {
   type PageSlug,
 } from '@/lib/content/items';
 import {
+  cleanSiteLine,
   contactSettings,
   contactValues,
   searchSettings,
@@ -77,12 +78,12 @@ const fieldsOf = (value: unknown): Record<string, unknown> =>
 const LINKABLE: readonly PageSlug[] = ['faq', 'about', 'refund-policy', 'terms', 'privacy'];
 
 async function liveAnchors(ctx: DbContext) {
-  const rows = await Promise.all(LINKABLE.map((slug) => repo.findPublicItem(ctx, slug)));
+  const rows = await repo.findPublicItems(ctx, LINKABLE);
   const anchors: Partial<Record<PageSlug, string[]>> = {};
-  LINKABLE.forEach((slug, index) => {
-    const row = rows[index];
+  for (const slug of LINKABLE) {
+    const row = rows.find((candidate) => candidate.slug === slug);
     if (row) anchors[slug] = headingsOf(row.content).map((heading) => heading.id);
-  });
+  }
   return anchors;
 }
 
@@ -382,13 +383,10 @@ function documentRefusal(
   });
 }
 
+/** A page's title or search words: cleaned as the site texts are (bidi and other format characters out). */
 const lineOf = (raw: string | null | undefined, max: number) => {
   if (raw === null || raw === undefined) return null;
-  const value = raw
-    .normalize('NFC')
-    .replace(/\p{Cc}/gu, ' ')
-    .replace(/ {2,}/g, ' ')
-    .trim();
+  const value = cleanSiteLine(raw);
   if (Array.from(value).length > max) {
     throw refusal('FIELD_TOO_LONG', `Keep it to ${max} characters.`, 422);
   }

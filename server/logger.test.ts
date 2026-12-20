@@ -123,6 +123,19 @@ describe('logger redaction', () => {
     expect(line).toMatchObject({ kind: 'hidden' });
   });
 
+  it("hides F15's contact and footer words, keeping the item (brief §5)", () => {
+    const line = capture({
+      parsedInput: {
+        slug: 'contact-and-footer',
+        values: { contactLine: SECRET, hoursNote: SECRET, footerLine: SECRET },
+      },
+      settings: { contactLine: SECRET, footerLine: SECRET },
+      contactLine: SECRET,
+    });
+    expect(JSON.stringify(line)).not.toContain(SECRET);
+    expect(JSON.stringify(line)).toContain('contact-and-footer');
+  });
+
   it('hides one level down for any parent', () => {
     const line = capture({
       user: { email: SECRET, newEmail: SECRET },
