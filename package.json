@@ -48,7 +48,7 @@
     "@stripe/react-stripe-js": "7.0.1",
     "@stripe/stripe-js": "10.2.1",
     "@t3-oss/env-nextjs": "0.13.11",
-    "@tanstack/query-db-collection": "1.5.4",
+    "@tanstack/query-db-collection": "1.5.2",
     "@tanstack/react-db": "1.0.0-rc.1.5",
     "@tanstack/react-form": "1.33.6",
     "@tanstack/react-pacer": "0.24.1",
