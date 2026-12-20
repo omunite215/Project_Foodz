@@ -38,19 +38,16 @@ export default async function ContactPage({ searchParams }: { searchParams: Sear
       </p>
 
       <div className="mx-auto mt-10 grid max-w-[1100px] gap-8 md:mt-15 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
-        <section
-          aria-label="Send us a message"
-          className="rounded-2xl border border-neutral-6 bg-white p-6 md:p-10"
-        >
+        <div className="rounded-2xl border border-neutral-6 bg-white p-6 md:p-10">
           <ContactForm
             viewer={viewer}
             initialTopic={topicFromSearch(params.topic)}
             phoneDisplay={status?.store.phone ?? null}
           />
-        </section>
+        </div>
         <aside
           aria-labelledby="contact-other-ways"
-          className="space-y-8 rounded-2xl bg-neutral-7 p-6 md:p-8"
+          className="space-y-8 rounded-2xl border border-neutral-6 bg-white p-6 md:p-8"
         >
           <div>
             <h2 id="contact-other-ways" className="text-button-1 font-medium text-neutral-1">

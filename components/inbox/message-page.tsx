@@ -192,11 +192,9 @@ export function MessagePage({ initial }: { initial: MessageView }) {
                 <MessageStatusChip status={view.status} words={view.statusWords} />
                 {view.sender.demo ? <DemoChip /> : null}
               </div>
-              <h1 className="mt-3 font-heading text-title-2 text-neutral-1">
-                Message {view.number}
-              </h1>
+              <h2 className="mt-3 font-heading text-title-2 text-neutral-1">{view.sender.name}</h2>
               <p className="mt-1 text-body-4 text-neutral-2">
-                {TOPIC_LABELS[view.topic]} · from {view.sender.name} · {staffWhen(view.receivedAt)}
+                {TOPIC_LABELS[view.topic]} · message {view.number} · {staffWhen(view.receivedAt)}
               </p>
               {view.status === 'CLOSED' || view.status === 'SPAM' ? (
                 <p className="mt-4 text-body-5 text-neutral-3">{view.due.words}</p>

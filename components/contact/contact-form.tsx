@@ -248,7 +248,7 @@ export function ContactForm({
         ref={formRef}
         noValidate
         method="post"
-        aria-label="Send us a message"
+        aria-label="Contact form"
         onSubmit={(event) => {
           event.preventDefault();
           void submit();

@@ -223,7 +223,7 @@ export function MessagesList({ initial }: { initial: MessagesPage }) {
                         <p className="mt-1 line-clamp-2 text-body-5 text-neutral-3">
                           {row.preview}
                         </p>
-                        <p className="mt-1 text-body-5 text-neutral-4">
+                        <p className="mt-1 text-body-5 text-neutral-3">
                           {staffWhen(row.receivedAt)}
                           {row.replyCount > 0
                             ? ` · ${row.replyCount} ${row.replyCount === 1 ? 'reply' : 'replies'}`

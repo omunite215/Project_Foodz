@@ -359,6 +359,23 @@ export default defineConfig({
           },
         ]
       : []),
+    // F14: the contact form and the staff inbox, at 375 and 1440. The inbox flow sends its own
+    // message first, so it needs no seeded one; staff sign in with the sample accounts.
+    ...(process.env.E2E_ADMIN === '1'
+      ? [
+          { width: 375, height: 812, name: 'contact-375', phone: true },
+          { width: 1440, height: 900, name: 'contact-1440', phone: false },
+        ].map(({ width, height, name, phone }) => ({
+          name,
+          testMatch: /e2e\/contact\/.*\.spec\.ts/,
+          timeout: 120_000,
+          use: {
+            ...devices['Desktop Chrome'],
+            viewport: { width, height },
+            ...(phone ? { isMobile: true, hasTouch: true } : {}),
+          },
+        }))
+      : []),
   ],
   // Tests run against a production build, the same thing users get.
   webServer: process.env.E2E_BASE_URL
