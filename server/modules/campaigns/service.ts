@@ -175,7 +175,13 @@ function saveProblems(
     }
   }
 
-  const found = new Map(facts.dishes.map((dish) => [dish.id, dish]));
+  // A newly featured dish is on the menu; one featured already may stay while hidden (F12.5 §18.9).
+  const featured = new Set(facts.stored?.menuItems.map((dish) => dish.id) ?? []);
+  const found = new Map(
+    facts.dishes
+      .filter((dish) => dish.onMenu || (dish.publishedAt !== null && featured.has(dish.id)))
+      .map((dish) => [dish.id, dish]),
+  );
   if (input.content.dishIds.some((id) => !found.has(id)))
     add({ field: 'dishes', code: 'DISH_NOT_FOUND' });
   else if (facts.dishes.some((dish) => !dishSlugSchema.safeParse(dish.slug).success)) {
@@ -648,7 +654,8 @@ export async function duplicateCampaign(
     .map((d) => d.id)
     .filter((id) => {
       const dish = built.dishes.find((d) => d.id === id);
-      if (dish && dishSlugSchema.safeParse(dish.slug).success) return true;
+      // A copy features its dishes anew, so each must be on the menu (F12.5 §18.9).
+      if (dish?.onMenu && dishSlugSchema.safeParse(dish.slug).success) return true;
       notes.push(leftOutDishWords(dish?.title ?? 'A dish'));
       return false;
     })

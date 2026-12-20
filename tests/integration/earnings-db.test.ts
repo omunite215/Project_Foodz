@@ -779,7 +779,7 @@ describe('security gate fixes (S2, S4, S5)', () => {
     ).toBe(0);
   });
 
-  it("lets only the recalculation and the platform set a dish's rating (S2)", async () => {
+  it("lets only the recalculation set a dish's rating (S2)", async () => {
     const dish = await migrator.menuItem.findFirstOrThrow({
       select: { id: true, ratingAvg: true },
     });
@@ -801,15 +801,16 @@ describe('security gate fixes (S2, S4, S5)', () => {
         ),
       ).rejects.toThrow(DENIED);
     }
-    // Other columns stay ADMIN's to change; the recalculation runs for anyone.
+    // Since F12.5 the app writes only the kitchen's switch directly; the rest goes through the
+    // definer functions, the platform's included. The recalculation runs for anyone.
     await expect(
       runAs(
-        admin(),
+        system,
         (ctx) =>
           db(ctx)
-            .$executeRaw`UPDATE menu_items SET prep_minutes = prep_minutes WHERE id = ${dish.id}::uuid`,
+            .$executeRaw`UPDATE menu_items SET rating_count = rating_count WHERE id = ${dish.id}::uuid`,
       ),
-    ).resolves.toBe(1);
+    ).rejects.toThrow(DENIED);
     await runAs(
       priya.actor,
       (ctx) => db(ctx).$executeRaw`SELECT app_recalc_dish_rating(${dish.id}::uuid)`,
@@ -819,7 +820,7 @@ describe('security gate fixes (S2, S4, S5)', () => {
         system,
         (ctx) =>
           db(ctx)
-            .$executeRaw`UPDATE menu_items SET rating_count = rating_count WHERE id = ${dish.id}::uuid`,
+            .$executeRaw`UPDATE menu_items SET updated_at = updated_at WHERE id = ${dish.id}::uuid`,
       ),
     ).resolves.toBe(1);
   });

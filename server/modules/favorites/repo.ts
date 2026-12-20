@@ -1,6 +1,7 @@
 import 'server-only';
 import { db } from '@/server/db/client';
 import type { DbContext } from '@/server/db/context';
+import { onMenuWhere } from '@/server/modules/menu/on-menu';
 
 /*
  * Row-level security limits every query here to the caller's own favorites (favorites_access:
@@ -32,8 +33,18 @@ export function listOwnWithTitles(ctx: DbContext, userId: string) {
   });
 }
 
+/** Favorites of dishes on the menu: the number the limit counts (F12.5 §9.5). */
 export function countOwn(ctx: DbContext, userId: string) {
-  return db(ctx).favorite.count({ where: { userId } });
+  return db(ctx).favorite.count({ where: { userId, menuItem: onMenuWhere } });
+}
+
+/** Favorites of hidden dishes, most recently saved first, with the name customers saw. */
+export function listOwnHidden(ctx: DbContext, userId: string) {
+  return db(ctx).favorite.findMany({
+    where: { userId, menuItem: { onMenu: false, publishedAt: { not: null } } },
+    orderBy: [{ createdAt: 'desc' }, { menuItemId: 'asc' }],
+    select: { menuItemId: true, createdAt: true, menuItem: { select: { title: true } } },
+  });
 }
 
 export function findOwn(ctx: DbContext, userId: string, menuItemId: string) {
@@ -43,13 +54,16 @@ export function findOwn(ctx: DbContext, userId: string, menuItemId: string) {
   });
 }
 
-/** Whether the dish is on the menu (sold-out dishes count; they can still be favorites). */
-export async function dishExists(ctx: DbContext, menuItemId: string) {
-  const dish = await db(ctx).menuItem.findUnique({
+/**
+ * The dish to save, with whether it is on the menu (sold-out dishes are; they can still be
+ * favorites). A hidden dish is found, to be refused by name; a draft never is (row-level
+ * security), so it answers like a dish that doesn't exist.
+ */
+export function findDishToSave(ctx: DbContext, menuItemId: string) {
+  return db(ctx).menuItem.findUnique({
     where: { id: menuItemId },
-    select: { id: true },
+    select: { title: true, onMenu: true },
   });
-  return dish !== null;
 }
 
 export async function insert(ctx: DbContext, userId: string, menuItemId: string) {

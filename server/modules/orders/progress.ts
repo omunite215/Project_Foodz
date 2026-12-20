@@ -105,7 +105,10 @@ export const cancelCodeOf = (value: string | null): CancelCode | null =>
   CANCEL_CODES.find((code) => code === value) ?? null;
 
 const isStaffCancel = (reason: string | null) =>
-  reason === 'staff' || reason === 'kitchen-refused' || reason === 'account-banned';
+  reason === 'staff' ||
+  reason === 'kitchen-refused' ||
+  reason === 'account-banned' ||
+  reason === 'dish-off-menu';
 
 /** Placed plus the longest prep of its dishes as ordered (A2.5); null for older orders. */
 export function readyByOf(facts: Pick<ProgressFacts, 'placedAt' | 'prepMinutes'>): Date | null {

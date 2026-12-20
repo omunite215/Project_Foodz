@@ -32,9 +32,19 @@ export type FavoriteState = z.infer<typeof favoriteStateSchema>;
 export const favoriteDishSchema = dishCardSchema.extend({ savedAt: z.iso.datetime() });
 export type FavoriteDish = z.infer<typeof favoriteDishSchema>;
 
+/** A favorite whose dish is hidden (F12.5 §9.5): its name only, never a link or a price. */
+export const offMenuFavoriteSchema = z.object({
+  id: z.uuid(),
+  title: z.string(),
+  savedAt: z.iso.datetime(),
+});
+export type OffMenuFavorite = z.infer<typeof offMenuFavoriteSchema>;
+
 export const favoritesListSchema = z.object({
-  /** Most recently saved first. Dishes taken off the menu are gone (S5.7). */
+  /** Dishes on the menu, most recently saved first, sold out included. Deleted ones are gone (S5.7). */
   dishes: z.array(favoriteDishSchema),
+  /** Hidden dishes, most recently saved first (S6.1); they don't count toward the limit. */
+  offMenu: z.array(offMenuFavoriteSchema),
   count: z.int().min(0),
   limit: z.literal(FAVORITE_LIMIT),
 });

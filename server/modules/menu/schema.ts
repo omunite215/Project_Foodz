@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CampaignPlacement, CouponType, Cuisine } from '@/server/db/enums';
+import { CampaignPlacement, CouponType, Cuisine, DishTag } from '@/server/db/enums';
 import { DISH_SLUG_MAX_LENGTH, DISH_SLUG_PATTERN } from './urls';
 
 /*
@@ -47,13 +47,51 @@ export const dishCardSchema = z.object({
   /** The most ordered dish of its cuisine. */
   isBestSeller: z.boolean(),
   offer: dishOfferSchema.nullable(),
+  /**
+   * F12.5: what shows on the dish (Vegetarian, Vegan, Spicy). Always sent by the server; optional
+   * in the type only so older fixtures still compile.
+   */
+  tags: z.array(z.enum(DishTag)).optional(),
+  /**
+   * F12.5 (U18): sold out since today's opening, or from before it; null while available. Always
+   * sent by the server; optional in the type only so older fixtures still compile.
+   */
+  soldOutWhen: z.enum(['today', 'earlier']).nullable().optional(),
 });
 export type DishCard = z.infer<typeof dishCardSchema>;
+
+/** The line customers read under a photo, as parts (lib/photo-credit.ts); never HTML. */
+export const creditLineSchema = z.object({
+  form: z.enum(['site', 'cc', 'cc-untitled']),
+  author: z.object({ text: z.string(), href: z.string().nullable() }),
+  site: z.object({ text: z.enum(['Unsplash', 'Pexels']), href: z.string() }).nullable(),
+  title: z.object({ text: z.string(), href: z.string().nullable() }).nullable(),
+  license: z
+    .object({ text: z.enum(['CC0 1.0', 'CC BY 2.0', 'CC BY 4.0']), href: z.string() })
+    .nullable(),
+  made: z.string().nullable(),
+});
+
+/**
+ * A dish page's photo: `alt` is '' for a decorative one; no credit for our own photos or seeded
+ * ones of unknown source.
+ */
+export const dishPhotoSchema = z.object({
+  url: z.string(),
+  alt: z.string(),
+  credit: creditLineSchema.nullable(),
+});
+export type DishPhoto = z.infer<typeof dishPhotoSchema>;
 
 export const dishDetailSchema = dishCardSchema.extend({
   description: z.string(),
   /** Every photo, in order. Empty: show the placeholder plate. */
   images: z.array(z.string()),
+  /**
+   * F12.5 (S7.2, S7.3): the gallery with its descriptions and credits, in order. Always sent by
+   * the server; optional in the type only so older fixtures still compile.
+   */
+  photos: z.array(dishPhotoSchema).optional(),
   /** The flavors this dish can be adjusted with. */
   flavors: z.array(z.string()),
   prepMinutes: z.int().min(0),
@@ -213,6 +251,11 @@ export const storeStatusSchema = z.object({
   timeZone: z.string(),
   /** The instant this status was computed for. */
   at: instant,
+  /**
+   * F12.5 (§8.6): the latest opening at or before `at`; null with no hours. Always sent by the
+   * server; optional in the type only so older fixtures still compile.
+   */
+  todayOpensAt: instant.nullable().optional(),
   /** The store's weekday at that instant, for marking today's row in the hours. */
   today: weekdaySchema,
   isOpen: z.boolean(),

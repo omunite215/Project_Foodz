@@ -9,6 +9,7 @@ import type {
   PaymentStatus,
 } from '@/server/db/generated/client';
 import { Prisma } from '@/server/db/generated/client';
+import { onMenuWhere } from '@/server/modules/menu/on-menu';
 
 /*
  * The staff order board's data. Staff read orders, lines and timelines through the masked
@@ -219,8 +220,10 @@ export interface DishRow {
   soldOutBy: { name: string; isDemo: boolean; isSample: boolean } | null;
 }
 
+/** The sheet: dishes on the menu only (F12.5 §10). */
 export function listDishes(ctx: DbContext): Promise<DishRow[]> {
   return db(ctx).menuItem.findMany({
+    where: onMenuWhere,
     orderBy: [{ cuisine: 'asc' }, { title: 'asc' }],
     select: dishFields,
   });
@@ -228,14 +231,54 @@ export function listDishes(ctx: DbContext): Promise<DishRow[]> {
 
 export function listSoldOutDishes(ctx: DbContext): Promise<DishRow[]> {
   return db(ctx).menuItem.findMany({
-    where: { isAvailable: false },
+    where: { isAvailable: false, ...onMenuWhere },
     orderBy: [{ soldOutAt: 'asc' }, { title: 'asc' }],
     select: dishFields,
   });
 }
 
-export function findDish(ctx: DbContext, dishId: string): Promise<DishRow | null> {
-  return db(ctx).menuItem.findUnique({ where: { id: dishId }, select: dishFields });
+/** One dish for the switch, with whether it is on the menu (a hidden one is refused by name). */
+export function findDish(
+  ctx: DbContext,
+  dishId: string,
+): Promise<(DishRow & { onMenu: boolean }) | null> {
+  return db(ctx).menuItem.findUnique({
+    where: { id: dishId },
+    select: { ...dishFields, onMenu: true },
+  });
+}
+
+/** The switch's history row the trigger just wrote, for the menu admin's Undo (§4.8, §10). */
+export async function findAvailabilityEvent(
+  ctx: DbContext,
+  dishId: string,
+  available: boolean,
+): Promise<{ eventId: string; undoUntil: string | null } | null> {
+  // Row-level security keeps the history from the kitchen: then there is none to read.
+  const rows = await db(ctx).$queryRaw<{ id: string; undo_until: string | null }[]>`
+    SELECT id::text AS id, app_iso(undo_until) AS undo_until
+    FROM menu_item_events
+    WHERE menu_item_id = ${dishId}::uuid AND kind = ${available ? 'back-on' : 'sold-out'}
+    ORDER BY at DESC, seq DESC
+    LIMIT 1`;
+  const row = rows[0];
+  return row ? { eventId: row.id, undoUntil: row.undo_until } : null;
+}
+
+/**
+ * Names the path of this transaction's switches for the history trigger (`foodz.availability_from`)
+ * and, for the menu admin, how long its Undo lasts (`foodz.undo_seconds`).
+ */
+export async function noteAvailabilitySource(
+  ctx: DbContext,
+  source: 'board' | 'menu-admin' | 'refusal',
+  undoSeconds?: number,
+) {
+  await db(ctx).$executeRaw`SELECT set_config('foodz.availability_from', ${source}, true)`;
+  if (undoSeconds !== undefined) {
+    await db(ctx)
+      .$executeRaw`SELECT set_config('foodz.undo_seconds', ${String(undoSeconds)}, true)`;
+  }
 }
 
 /**
@@ -249,9 +292,10 @@ export async function setDishesAvailable(
   by: string,
   at: Date,
 ) {
+  // F12.5 (§10): a dish off the menu is never switched; "Can't make it" skips it.
   const changing = await db(ctx).menuItem.findMany({
-    where: { id: { in: [...dishIds] }, isAvailable: !available },
-    select: { id: true, title: true },
+    where: { id: { in: [...dishIds] }, isAvailable: !available, ...onMenuWhere },
+    select: { id: true, title: true, cuisine: true },
   });
   if (changing.length === 0) return [];
   await db(ctx).menuItem.updateMany({

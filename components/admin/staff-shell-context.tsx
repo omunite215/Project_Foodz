@@ -47,6 +47,11 @@ export function useStaffShell(): StaffShellValue {
   return value;
 }
 
+/** The shell when inside the /admin layout; null elsewhere (a gate drawn on the storefront). */
+export function useOptionalStaffShell(): StaffShellValue | null {
+  return use(StaffShellContext);
+}
+
 /** "Admin", "Admin (demo)", "Kitchen", "Content editor". */
 export const roleLabel = (user: StaffShellValue['user']) =>
   user.isDemo ? `${STAFF_ROLE_LABELS[user.role]} (demo)` : STAFF_ROLE_LABELS[user.role];

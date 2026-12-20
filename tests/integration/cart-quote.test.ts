@@ -6,6 +6,7 @@ import { PrismaClient } from '@/server/db/generated/client';
 import { redis } from '@/server/redis';
 import { FANEUIL_HALL, seedCatalog } from '../../prisma/seeding';
 import { type Browser, nextHeaders, newBrowser, switchBrowser } from './support/browser';
+import { addDish, removeDishes } from './support/menu-states';
 
 /*
  * The cart's price breakdown through its Server Action, as a browser would call it: the worked
@@ -34,6 +35,7 @@ const authActions = await import('@/server/modules/auth/actions');
 const addresses = await import('@/server/modules/addresses/actions');
 const { quoteCartAction } = await import('@/server/modules/cart/actions');
 const { quoteCart } = await import('@/server/modules/cart/service');
+const { countOpenCarts } = await import('@/server/modules/cart/open-carts');
 
 const PASSWORD = 'correct horse battery';
 const TAG = crypto.randomUUID().slice(0, 6).toUpperCase();
@@ -60,6 +62,7 @@ const PLACES = {
 let migrator: PrismaClient;
 const dish: Record<string, string> = {};
 const addedCodes: string[] = [];
+const addedDishes: string[] = [];
 
 async function signUp(tag = 'cart', browser = newBrowser()) {
   switchBrowser(browser);
@@ -171,6 +174,7 @@ afterEach(() => {
 });
 
 afterAll(async () => {
+  await removeDishes(migrator, addedDishes);
   await migrator.couponRedemption.deleteMany({ where: { coupon: { code: { in: addedCodes } } } });
   await migrator.coupon.deleteMany({ where: { code: { in: addedCodes } } });
   await migrator.$disconnect();
@@ -389,6 +393,110 @@ describe('lines the server checks (S1.16, S3.1 to S3.4)', () => {
     });
     const items = [line('kimchi', 20), line('gimbap', 20), line('cha-gio', 11)];
     expect((await quoteCartAction({ lines: items }))?.serverError?.code).toBe('CART_TOO_BIG');
+  });
+});
+
+describe('the menu rule in the quote (F12.5 §9.1)', () => {
+  // Monday 13:00 in Boston; the store opened at 11:00 (16:00Z).
+  const monday = new Date('2026-11-23T18:00:00Z');
+  const ids = { hidden: '', draft: '', today: '', earlier: '' };
+
+  beforeAll(async () => {
+    ids.hidden = await addDish(migrator, {
+      slug: 'quote-hidden-stew',
+      title: 'Quote Hidden Stew',
+      state: 'hidden',
+    });
+    ids.draft = await addDish(migrator, {
+      slug: 'quote-draft-wrap',
+      title: 'Quote Draft Wrap',
+      state: 'draft',
+    });
+    ids.today = await addDish(migrator, {
+      slug: 'quote-sold-today',
+      title: 'Quote Sold Today',
+      state: 'on',
+      soldOutAt: new Date('2026-11-23T17:00:00Z'),
+    });
+    ids.earlier = await addDish(migrator, {
+      slug: 'quote-sold-earlier',
+      title: 'Quote Sold Earlier',
+      state: 'on',
+      soldOutAt: new Date('2026-11-23T15:59:00Z'),
+    });
+    addedDishes.push(...Object.values(ids));
+  });
+
+  const linesOf = async (menuItemIds: string[], now = monday) =>
+    (
+      await quoteCart(
+        { kind: 'anonymous' },
+        {
+          lines: menuItemIds.map((menuItemId, index) => ({
+            key: `m${index}`,
+            menuItemId,
+            quantity: 1,
+          })),
+        },
+        { ip: `menu-rule-${uuid()}` },
+        now,
+      )
+    ).lines;
+
+  it('quotes a hidden dish and a draft as removed lines, exactly like a deleted dish', async () => {
+    const lines = await linesOf([ids.hidden, ids.draft, uuid(), dish.gimbap!]);
+    const removed = {
+      status: 'removed',
+      dish: null,
+      unitPriceCents: null,
+      lineTotalCents: 0,
+      inSubtotal: false,
+      flavorsOffered: [],
+      soldOutToday: null,
+    };
+    expect(lines.slice(0, 3)).toEqual([
+      expect.objectContaining({ ...removed, menuItemId: ids.hidden }),
+      expect.objectContaining({ ...removed, menuItemId: ids.draft }),
+      expect.objectContaining(removed),
+    ]);
+    expect(lines[3]).toMatchObject({ status: 'ok', soldOutToday: null });
+  });
+
+  it('says whether a sold-out dish ran out today or earlier', async () => {
+    const lines = await linesOf([ids.today, ids.earlier]);
+    expect(lines.map((row) => [row.status, row.soldOutToday])).toEqual([
+      ['soldOut', true],
+      ['soldOut', false],
+    ]);
+  });
+
+  it('notes the cart as open for each dish it holds, without failing the quote', async () => {
+    const browser = guest();
+    browser.ip = `open-cart-${uuid()}`;
+    const before = (await countOpenCarts(ids.today)) ?? 0;
+    const cart = (cartToken: string) =>
+      quote({ lines: [{ key: 'o1', menuItemId: ids.today, quantity: 1 }], cartToken });
+    const first = uuid();
+    expect((await cart(first)).lines[0]).toMatchObject({ status: 'soldOut' });
+    await vi.waitFor(async () => expect(await countOpenCarts(ids.today)).toBe(before + 1));
+    // The same cart asking again is still one cart; another cart is a second.
+    await cart(first);
+    await cart(uuid());
+    await vi.waitFor(async () => expect(await countOpenCarts(ids.today)).toBe(before + 2));
+  });
+
+  it('never notes a line off the menu, and refuses a malformed cart token', async () => {
+    const browser = guest();
+    browser.ip = `open-cart-${uuid()}`;
+    const token = uuid();
+    await quote({ lines: [{ key: 'h1', menuItemId: ids.hidden, quantity: 1 }], cartToken: token });
+    await quote({ lines: [{ key: 'h1', menuItemId: ids.hidden, quantity: 1 }], cartToken: token });
+    expect(await countOpenCarts(ids.hidden)).toBe(0);
+    for (const cartToken of ['not-a-token', '', 'x'.repeat(40)]) {
+      const result = await quoteCartAction({ lines: [], cartToken });
+      expect(result?.data).toBeUndefined();
+      expect(result?.validationErrors).toBeDefined();
+    }
   });
 });
 

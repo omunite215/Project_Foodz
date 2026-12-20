@@ -558,13 +558,22 @@ export interface CampaignNotes {
   } | null;
   dishes: {
     id: string;
+    /** F12.5: the dish's name, for a featured dish the menu's dish list no longer offers. */
+    title: string | null;
     soldOutWords: string | null;
     sharedWords: string | null;
     goneWords: string | null;
+    /** F12.5 §18.9: "Hidden from the menu. The banner leaves it out until it's put back." */
+    hiddenWords: string | null;
   }[];
   hiddenNow: ShowingLine | null;
   slideWords: string | null;
   linkNoteWords: string | null;
+  /**
+   * F12.5 §18.9: the dish's address now when the button names an old one, for "Use
+   * /menu/pad-kra-pao"; null otherwise.
+   */
+  linkCurrentHref: string | null;
   barNoteWords: string | null;
 }
 

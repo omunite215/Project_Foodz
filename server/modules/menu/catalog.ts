@@ -1,13 +1,16 @@
 import 'server-only';
+import { type CreditLine, creditLineOf, type PhotoMadeAs } from '@/lib/photo-credit';
 import { parsePictureLink, parseSiteLink } from '@/lib/site-links';
 import { runAs } from '@/server/db/context';
-import type { CampaignPlacement, CouponType, Cuisine } from '@/server/db/enums';
+import type { CampaignPlacement, CouponType, Cuisine, DishTag } from '@/server/db/enums';
 import { logger } from '@/server/logger';
 import { publicUrl } from '@/server/storage/s3';
 import {
   databaseNow,
   findBestSellerIds,
   findCampaignPictureKeys,
+  findHiddenDishes,
+  findSnapshotAddresses,
   findSnapshotCampaigns,
   findSnapshotDishes,
   findStoreSettings,
@@ -22,8 +25,47 @@ import { dishSlugSchema } from './schema';
  * decided outside the cache, from its instants and the database's clock (`catalogNow`).
  */
 
-/** A dish with its card and page fields (plain values, so the cache can keep it). */
-export type SnapshotDish = Awaited<ReturnType<typeof findSnapshotDishes>>[number];
+/** A live photo as customers see it: `alt` is '' when decorative; the credit as parts. */
+export interface SnapshotPhoto {
+  url: string;
+  alt: string;
+  credit: CreditLine | null;
+}
+
+/** A dish on the menu with its card and page fields (plain values, so the cache can keep it). */
+export interface SnapshotDish {
+  id: string;
+  slug: string;
+  title: string;
+  cuisine: Cuisine;
+  priceCents: number;
+  images: string[];
+  ratingAvg: number;
+  ratingCount: number;
+  isSpecial: boolean;
+  isAvailable: boolean;
+  description: string;
+  flavors: string[];
+  prepMinutes: number;
+  soldCount: number;
+  /** F12.5 §8.1. */
+  photos: SnapshotPhoto[];
+  tags: DishTag[];
+  position: number;
+  soldOutAt: string | null;
+}
+
+/** Where an old address leads, and whether that dish is on the menu or hidden (§8.1). */
+export interface SnapshotAddress {
+  to: string;
+  state: 'on' | 'hidden';
+}
+
+export interface SnapshotHiddenDish {
+  slug: string;
+  title: string;
+  cuisine: Cuisine;
+}
 
 export interface SnapshotCoupon {
   id: string;
@@ -76,6 +118,10 @@ export interface CatalogSnapshot {
   dishes: SnapshotDish[];
   bestSellerIds: string[];
   campaigns: SnapshotCampaign[];
+  /** Every old address of a dish on the menu or hidden, to its current address. No drafts. */
+  addresses: Record<string, SnapshotAddress>;
+  /** Hidden dishes: public names and addresses customers once saw, nothing else. */
+  hiddenDishes: SnapshotHiddenDish[];
 }
 
 /** The hosts an https picture may come from: those the page's CSP allows for images. */
@@ -88,6 +134,57 @@ export function pictureHosts(env: Record<string, string | undefined> = process.e
 }
 
 type CampaignRow = Awaited<ReturnType<typeof findSnapshotCampaigns>>[number];
+type DishRow = Awaited<ReturnType<typeof findSnapshotDishes>>[number];
+
+const MADE_AS: Record<DishRow['photos'][number]['madeAs'], PhotoMadeAs> = {
+  CUTOUT: 'cutout',
+  CIRCLE: 'circle',
+  SEEDED: 'seeded',
+};
+
+function photoOf(photo: DishRow['photos'][number]): SnapshotPhoto {
+  const credit =
+    photo.creditSource && photo.creditAuthor !== null
+      ? {
+          source: photo.creditSource,
+          author: photo.creditAuthor,
+          authorUrl: photo.creditAuthorUrl,
+          originalUrl: photo.creditOriginalUrl,
+          title: photo.creditTitle,
+          license: photo.creditLicense,
+        }
+      : null;
+  return {
+    url: photo.url,
+    alt: photo.decorative ? '' : (photo.alt ?? ''),
+    credit: creditLineOf(credit, MADE_AS[photo.madeAs], (field) =>
+      logger.warn({ photoId: photo.id, field }, 'photo credit link failed its check; left out'),
+    ),
+  };
+}
+
+function toSnapshotDish(row: DishRow): SnapshotDish {
+  return {
+    id: row.id,
+    slug: row.slug,
+    title: row.title,
+    cuisine: row.cuisine,
+    priceCents: row.priceCents,
+    images: row.images,
+    ratingAvg: row.ratingAvg,
+    ratingCount: row.ratingCount,
+    isSpecial: row.isSpecial,
+    isAvailable: row.isAvailable,
+    description: row.description,
+    flavors: row.flavors,
+    prepMinutes: row.prepMinutes,
+    soldCount: row.soldCount,
+    photos: row.photos.map(photoOf),
+    tags: row.tags,
+    position: row.position,
+    soldOutAt: row.isAvailable ? null : (row.soldOutAt?.toISOString() ?? null),
+  };
+}
 
 function pictureOf(row: CampaignRow, keys: Map<string, string>): SnapshotCampaign['picture'] {
   const alt = row.imageDecorative ? '' : (row.imageAlt ?? '');
@@ -104,7 +201,21 @@ function pictureOf(row: CampaignRow, keys: Map<string, string>): SnapshotCampaig
   return null;
 }
 
-function toSnapshotCampaign(row: CampaignRow, keys: Map<string, string>): SnapshotCampaign[] {
+/** What a campaign button may lead to: a dish on the menu, by its address or an old one. */
+interface DishAddresses {
+  onMenu: ReadonlySet<string>;
+  old: Readonly<Record<string, SnapshotAddress>>;
+}
+
+/** A button to a hidden dish, a draft or a deleted one leads nowhere for now: it isn't shown (U20). */
+const leadsToDishOnMenu = (slug: string, addresses: DishAddresses) =>
+  addresses.onMenu.has(slug) || addresses.old[slug]?.state === 'on';
+
+function toSnapshotCampaign(
+  row: CampaignRow,
+  keys: Map<string, string>,
+  addresses: DishAddresses,
+): SnapshotCampaign[] {
   if (!row.startsAt || !row.endsAt) return [];
   const coupon = row.coupon;
   // A code this reader can't see (a personal one) hides the campaign: never shown without it.
@@ -115,8 +226,13 @@ function toSnapshotCampaign(row: CampaignRow, keys: Map<string, string>): Snapsh
   let cta: SnapshotCampaign['cta'] = null;
   if (row.ctaLabel && row.ctaHref) {
     const link = parseSiteLink(row.ctaHref);
-    if (link.ok) cta = { label: row.ctaLabel, href: link.href };
-    else logger.warn({ campaignId: row.id }, 'campaign link is not a path on this site; hidden');
+    if (!link.ok) {
+      logger.warn({ campaignId: row.id }, 'campaign link is not a path on this site; hidden');
+    } else if (link.link.kind === 'dish' && !leadsToDishOnMenu(link.link.slug, addresses)) {
+      logger.info({ campaignId: row.id }, 'campaign button leads to a dish off the menu; hidden');
+    } else {
+      cta = { label: row.ctaLabel, href: link.href };
+    }
   }
   const dishIds: string[] = [];
   for (const dish of row.menuItems) {
@@ -182,12 +298,21 @@ export function readCatalogSnapshot(at = new Date()): Promise<CatalogSnapshot> {
     const settings = await findStoreSettings(ctx);
     if (!settings) throw new Error('Store settings are missing. Run the seed.');
     const dishes = await findSnapshotDishes(ctx);
+    const addresses = await findSnapshotAddresses(ctx);
+    const hiddenDishes = await findHiddenDishes(ctx);
     const bestSellerIds = await findBestSellerIds(ctx);
     const campaigns = await findSnapshotCampaigns(ctx, dbNow);
     const keys = await findCampaignPictureKeys(
       ctx,
       campaigns.filter((row) => row.imageUploadId).map((row) => row.id),
     );
+    const old: Record<string, SnapshotAddress> = Object.fromEntries(
+      addresses.map((row) => [
+        row.slug,
+        { to: row.to, state: row.on_menu ? 'on' : 'hidden' } satisfies SnapshotAddress,
+      ]),
+    );
+    const leads: DishAddresses = { onMenu: new Set(dishes.map((dish) => dish.slug)), old };
     return {
       readAt: at.toISOString(),
       clockOffsetMs,
@@ -203,9 +328,15 @@ export function readCatalogSnapshot(at = new Date()): Promise<CatalogSnapshot> {
         baseDeliveryFeeCents: settings.baseDeliveryFeeCents,
         perKmFeeCents: settings.perKmFeeCents,
       },
-      dishes,
+      dishes: dishes.map(toSnapshotDish),
       bestSellerIds,
-      campaigns: campaigns.flatMap((row) => toSnapshotCampaign(row, keys)),
+      campaigns: campaigns.flatMap((row) => toSnapshotCampaign(row, keys, leads)),
+      addresses: old,
+      hiddenDishes: hiddenDishes.map((row) => ({
+        slug: row.slug,
+        title: row.title,
+        cuisine: row.cuisine,
+      })),
     };
   });
 }

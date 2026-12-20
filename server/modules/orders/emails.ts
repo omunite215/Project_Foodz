@@ -9,6 +9,8 @@ import {
   codeReleasedSentence,
   creditReleasedSentence,
   customerCancelSentence,
+  lateRefundWhySentence,
+  offMenuCancelSentence,
   REFUND_TAKES_DAYS,
   refundingSentence,
   SAMPLE_NO_REFUND,
@@ -177,11 +179,10 @@ export function storeCancellationLines(
   cancellation: CancellationNotice,
 ): { reason: string; money: string; code: string | null } {
   const phone = order.store.phone;
-  const reason = customerCancelSentence(
-    cancellation.reasonLine ?? 'other',
-    cancellation.dishes,
-    phone,
-  );
+  // F12.5 (§9.4): a hide's cancellation names the dishes, with its own apology.
+  const reason = order.offMenuDishes
+    ? offMenuCancelSentence(order.offMenuDishes)
+    : customerCancelSentence(cancellation.reasonLine ?? 'other', cancellation.dishes, phone);
   const amount = formatPrice(cancellation.amountCents ?? order.breakdown.totalCents);
   let money: string;
   switch (cancellation.moneyLine) {
@@ -221,7 +222,9 @@ function storeCancellationEmail(
   const subject = `Order ${order.number} is cancelled`;
   const { reason, money, code } = storeCancellationLines(order, cancellation);
   const message = [
-    cancellationOpener(cancellation.opener ?? 'sorry', order.number),
+    ...(order.offMenuDishes
+      ? []
+      : [cancellationOpener(cancellation.opener ?? 'sorry', order.number)]),
     reason,
     money,
     ...(code ? [code] : []),
@@ -293,7 +296,10 @@ export function renderOrderEmail(
         order,
         options,
         `We've refunded ${refunded} for order ${order.number}`,
-        `Your payment arrived after this order had expired, so we refunded ${refunded} to ${cardOf(order)}. Refunds take 5 to 10 business days to appear.`,
+        [
+          `Your payment arrived after this order had expired, so we refunded ${refunded} to ${cardOf(order)}. Refunds take 5 to 10 business days to appear.`,
+          ...(order.flags.lateRefundWhy ? [lateRefundWhySentence(order.flags.lateRefundWhy)] : []),
+        ].join(' '),
       );
     case 'mismatch-refund':
     default:

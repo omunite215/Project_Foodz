@@ -12,6 +12,7 @@ import {
   Wallet,
   LifeBuoy,
   UsersRound,
+  UtensilsCrossed,
 } from 'lucide-react';
 import type { Route } from 'next';
 import Image from 'next/image';
@@ -64,13 +65,15 @@ const SCREENS = {
   users: { label: 'Users', href: '/admin/users' satisfies Route, icon: UsersRound },
   liveMap: { label: 'Live map', href: '/admin/map' satisfies Route, icon: MapIcon },
   partners: { label: 'Partners', href: '/admin/partners' satisfies Route, icon: Bike },
-  // F12 1.1, 5.1: promotions after a separator, no count badge (nothing here is a work queue).
+  // F12.5 1.1, F12 1.1, 5.1: what customers see after a separator, no count badge (nothing here
+  // is a work queue).
+  menu: { label: 'Menu', href: '/admin/menu' satisfies Route, icon: UtensilsCrossed },
   campaigns: { label: 'Campaigns', href: '/admin/campaigns' satisfies Route, icon: Megaphone },
   coupons: { label: 'Coupons', href: '/admin/coupons' satisfies Route, icon: TicketPercent },
 } as const;
 
 /** The day's operations come first; promotions follow a separator when there is anything above. */
-const PROMOTIONS = new Set<string>(['campaigns', 'coupons']);
+const PROMOTIONS = new Set<string>(['menu', 'campaigns', 'coupons']);
 
 /** Screens the sidebar links to; one the server lists before its page exists stays out. */
 const isListed = (screen: string): screen is keyof typeof SCREENS => screen in SCREENS;

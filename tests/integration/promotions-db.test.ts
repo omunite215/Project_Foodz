@@ -6,6 +6,7 @@ import { db } from '@/server/db/client';
 import { type Actor, runAs, runAsSystem } from '@/server/db/context';
 import { PrismaClient } from '@/server/db/generated/client';
 import { campaignIdsNow, clearCampaignsSince } from './support/campaigns';
+import { addDish, hideDish, removeDishes } from './support/menu-states';
 
 /*
  * F12's tables, views and functions against the real database (contract §21): row-level security
@@ -170,6 +171,9 @@ beforeAll(async () => {
       description: 'For the promotions suite',
       cuisine: 'THAI',
       priceCents: 1200,
+      // On the menu (F12.5): a campaign features only dishes that are.
+      publishedAt: new Date(),
+      onMenuSince: new Date(),
     },
     select: { id: true },
   });
@@ -732,5 +736,90 @@ describe('the used-up note', () => {
       where: { action: 'coupon.used-up', targetId: id },
     });
     expect(audited).toBe(2);
+  });
+});
+
+// ------------------------------------------------------------------ F12.5 §18.9
+
+const button = (href: string) => ({ ctaLabel: 'Order now', ctaHref: href });
+const problemsOf = (out: Outcome) => (out.problems ?? []) as { field: string; code: string }[];
+
+describe("app_write_campaign's dishes and dish buttons (F12.5 §18.9)", () => {
+  const tag = uuid().slice(-6);
+  const made: string[] = [];
+  let onMenu: string;
+  let hidden: string;
+  let draft: string;
+  const oldSlug = `old-link-${tag}`;
+
+  beforeAll(async () => {
+    onMenu = await addDish(migrator, { slug: `on-link-${tag}`, title: 'Link Bowl', state: 'on' });
+    hidden = await addDish(migrator, {
+      slug: `hidden-link-${tag}`,
+      title: 'Hidden Bowl',
+      state: 'hidden',
+    });
+    draft = await addDish(migrator, {
+      slug: `draft-link-${tag}`,
+      title: 'Draft Bowl',
+      state: 'draft',
+    });
+    made.push(onMenu, hidden, draft);
+    await migrator.menuItemOldSlug.create({
+      data: { slug: oldSlug, menuItemId: onMenu, replacedAt: new Date() },
+    });
+  });
+
+  afterAll(async () => {
+    await clearCampaignsSince(migrator, keptCampaigns);
+    await removeDishes(migrator, made);
+  });
+
+  it('takes a button to the current or an old address of a dish on the menu or hidden', async () => {
+    for (const href of [`/menu/on-link-${tag}`, `/menu/${oldSlug}`, `/menu/hidden-link-${tag}`]) {
+      const out = await saveCampaign(taylor.actor, draftPayload(button(href)));
+      expect([href, out.outcome]).toEqual([href, 'done']);
+    }
+  });
+
+  it("refuses a button to a draft's address, like an unknown one", async () => {
+    const out = await saveCampaign(taylor.actor, draftPayload(button(`/menu/draft-link-${tag}`)));
+    expect(out.outcome).toBe('invalid');
+    expect(problemsOf(out)).toEqual([{ field: 'button', code: 'DISH_NOT_FOUND' }]);
+  });
+
+  it('features anew only dishes on the menu, and keeps a featured dish hidden since', async () => {
+    for (const id of [hidden, draft]) {
+      const out = await saveCampaign(taylor.actor, draftPayload({ dishIds: [id] }));
+      expect(problemsOf(out)).toEqual([{ field: 'dishes', code: 'DISH_NOT_FOUND' }]);
+    }
+    const kept = await addDish(migrator, {
+      slug: `kept-link-${tag}`,
+      title: 'Kept Bowl',
+      state: 'on',
+    });
+    made.push(kept);
+    const first = await saveCampaign(taylor.actor, draftPayload({ dishIds: [kept] }));
+    expect(first.outcome).toBe('done');
+    await hideDish(migrator, kept);
+    const again = await saveCampaign(
+      taylor.actor,
+      draftPayload({
+        campaignId: first.campaignId,
+        expectedVersion: 1,
+        title: 'Noodle night, renamed',
+        dishIds: [kept],
+      }),
+    );
+    expect(again.outcome).toBe('done');
+    const adding = await saveCampaign(
+      taylor.actor,
+      draftPayload({
+        campaignId: first.campaignId,
+        expectedVersion: 2,
+        dishIds: [kept, hidden],
+      }),
+    );
+    expect(problemsOf(adding)).toEqual([{ field: 'dishes', code: 'DISH_NOT_FOUND' }]);
   });
 });

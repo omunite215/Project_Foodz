@@ -4,8 +4,20 @@ import { reorderOf, type ReorderSource } from './progress-service';
 const ZONE = 'America/New_York';
 // 7:30 pm in Boston.
 const NOW = new Date('2026-11-21T00:30:00.000Z');
-const GIMBAP = { id: 'dish-gimbap', title: 'Gimbap', isAvailable: true, flavors: ['Gochujang'] };
-const PAD_THAI = { id: 'dish-pad-thai', title: 'Pad Thai', isAvailable: true, flavors: [] };
+const GIMBAP = {
+  id: 'dish-gimbap',
+  title: 'Gimbap',
+  isAvailable: true,
+  onMenu: true,
+  flavors: ['Gochujang'],
+};
+const PAD_THAI = {
+  id: 'dish-pad-thai',
+  title: 'Pad Thai',
+  isAvailable: true,
+  onMenu: true,
+  flavors: [],
+};
 
 function source(extra: Partial<ReorderSource> = {}): ReorderSource {
   return {
@@ -49,6 +61,35 @@ describe('order again (S7.5, U24)', () => {
       leftOut: [{ kind: 'extraDropped', dish: 'Gimbap', extra: 'Extra egg' }],
     });
     expect(JSON.stringify(result)).not.toMatch(/Cents|code|tip|address/i);
+  });
+
+  it('leaves out a dish off the menu by its name, before sold out (F12.5 §9.6)', () => {
+    const result = reorderOf(
+      source({
+        items: [
+          {
+            id: 'line-a',
+            title: 'Gimbap',
+            quantity: 2,
+            flavors: [],
+            note: null,
+            menuItem: { ...GIMBAP, title: 'Bulgogi', onMenu: false, isAvailable: false },
+          },
+          {
+            id: 'line-b',
+            title: 'Pad Thai',
+            quantity: 1,
+            flavors: [],
+            note: null,
+            menuItem: PAD_THAI,
+          },
+        ],
+      }),
+      NOW,
+      ZONE,
+    );
+    expect(result.lines.map((line) => line.title)).toEqual(['Pad Thai']);
+    expect(result.leftOut).toEqual([{ kind: 'offMenu', dish: 'Bulgogi' }]);
   });
 
   it('leaves out sold-out dishes', () => {

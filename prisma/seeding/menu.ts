@@ -1,5 +1,8 @@
 import { koreanMenu, SpecialOffersContent, ThaiMenu, VietnameseMenu } from '../../constants';
-import { dishPhotoPath } from '../../lib/dish-photos';
+import { slugify } from '../../lib/dish-address';
+import { DISH_PHOTOS, dishPhotoPath, type PhotoSite } from '../../lib/dish-photos';
+
+export { slugify };
 
 export type Cuisine = 'KOREAN' | 'THAI' | 'VIETNAMESE';
 
@@ -21,17 +24,6 @@ export interface SeedMenuItem {
   ratingBaseCount: number;
   soldCount: number;
 }
-
-/** A URL slug from a dish name. Accents are dropped: "Bánh Khọt" becomes "banh-khot". */
-export const slugify = (value: string) =>
-  value
-    .normalize('NFKD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    // The one Vietnamese letter that does not decompose into a base letter and an accent.
-    .replace(/đ/g, 'd')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '');
 
 const cents = (dollars: number) => Math.round(dollars * 100);
 
@@ -215,3 +207,60 @@ export const menuItems: SeedMenuItem[] = [
     : []),
   ...figmaDishes.map((content) => dish(content, 'KOREAN')),
 ];
+
+const SEED_CUISINES: readonly Cuisine[] = ['KOREAN', 'THAI', 'VIETNAMESE'];
+
+/**
+ * F12.5 (§1.8): the seed's dishes as they go in: on the menu from the seed's moment, placed by
+ * name within each tab in steps of 1024, as the migration placed dishes that already existed.
+ */
+export function seedDishesOnMenu(now: Date) {
+  const positions = new Map<string, number>();
+  for (const cuisine of SEED_CUISINES) {
+    menuItems
+      .filter((item) => item.cuisine === cuisine)
+      .toSorted((a, b) => a.title.localeCompare(b.title, 'en'))
+      .forEach((item, index) => positions.set(item.slug, (index + 1) * 1024));
+  }
+  return menuItems.map((item) =>
+    Object.assign({}, item, {
+      publishedAt: now,
+      onMenuSince: now,
+      editedAt: now,
+      position: positions.get(item.slug) ?? 0,
+    }),
+  );
+}
+
+const SOURCES = {
+  Unsplash: 'UNSPLASH',
+  Flickr: 'FLICKR',
+  'Wikimedia Commons': 'WIKIMEDIA',
+} as const satisfies Record<PhotoSite, string>;
+
+const LICENSES: Record<string, 'UNSPLASH' | 'CC0_1_0' | 'CC_BY_2_0' | 'CC_BY_4_0'> = {
+  'Unsplash License': 'UNSPLASH',
+  'CC0 1.0': 'CC0_1_0',
+  'CC BY 2.0': 'CC_BY_2_0',
+  'CC BY 4.0': 'CC_BY_4_0',
+};
+
+/**
+ * F12.5 (§1.8, Lead 1): each seeded photo's credit, as `menu_item_photos` stores it, from the
+ * photo list the dish pages and /credits read.
+ */
+export function seedPhotoCredits() {
+  return DISH_PHOTOS.map((photo) => {
+    const license = LICENSES[photo.license.name];
+    if (!license) throw new Error(`No stored license for ${photo.license.name} (${photo.src}).`);
+    return {
+      url: photo.src,
+      source: SOURCES[photo.site.name],
+      author: photo.author,
+      authorUrl: photo.authorUrl,
+      originalUrl: photo.photoUrl,
+      title: photo.title,
+      license,
+    };
+  });
+}

@@ -4,7 +4,13 @@ import { runAsSystem } from '@/server/db/context';
 import { getStoreStatus } from '@/server/modules/menu/service';
 import { buildProgress, customerTimeline, type ProgressFacts, summaryProgress } from './progress';
 import { findOrderView, type OrderSummaryRow, type OrderViewRow } from './repo';
-import { type CancelReason, type Decline, type OrderSummary, type OrderView } from './schema';
+import {
+  type CancelReason,
+  type Decline,
+  type LateRefundWhy,
+  type OrderSummary,
+  type OrderView,
+} from './schema';
 import { canCancel, isPayable, moneyFlag, statusWord } from './state';
 import { cardLabel, cardSpoken } from './text';
 
@@ -22,6 +28,34 @@ const numberOr = (value: unknown, fallback: number | null) =>
 
 const stringOr = (value: unknown) => (typeof value === 'string' ? value : null);
 
+const LATE_WHY_KINDS = ['dishOffMenu', 'soldOut', 'closed'] as const;
+
+/** F12.5 (§9.3): why the late payment was refunded, from its event; null when not recorded. */
+function lateRefundWhyOf(row: OrderViewRow): LateRefundWhy | null {
+  if (row.autoRefundReason !== 'late-payment') return null;
+  const event = row.events.findLast((entry) => entry.type === 'late-payment');
+  const why = asRecord(asRecord(event?.data).why);
+  const kind = LATE_WHY_KINDS.find((value) => value === why.kind);
+  if (!kind) return null;
+  const dishTitle = stringOr(why.dishTitle);
+  return dishTitle ? { kind, dishTitle } : { kind };
+}
+
+/** F12.5 (§9.4): the lines a hide cancelled this order for, by the names they were ordered by. */
+function offMenuDishesOf(row: OrderViewRow): string[] | null {
+  if (row.cancelReason !== 'dish-off-menu') return null;
+  const event = row.events.findLast((entry) => entry.type === 'expired');
+  const data = asRecord(event?.data);
+  const ids = new Set(
+    Array.isArray(data.dishIds)
+      ? data.dishIds.filter((id): id is string => typeof id === 'string')
+      : [],
+  );
+  return [
+    ...new Set(row.items.filter((item) => ids.has(item.menuItemId)).map((item) => item.title)),
+  ];
+}
+
 /** The reason as the customer reads it: staff cancellations and refusals are both `store`. */
 export function cancelReasonOf(value: string | null): CancelReason | null {
   switch (value) {
@@ -32,6 +66,7 @@ export function cancelReasonOf(value: string | null): CancelReason | null {
     case 'staff':
     case 'kitchen-refused':
     case 'account-banned':
+    case 'dish-off-menu':
       return 'store';
     default:
       return null;
@@ -216,7 +251,9 @@ export function toOrderView(row: OrderViewRow, store: StoreFacts, now: Date): Or
       revivedAfterLatePayment: row.events.some((event) => event.type === 'revived'),
       lateRefund: row.autoRefundReason === 'late-payment',
       mismatchRefund: row.autoRefundReason === 'mismatch',
+      lateRefundWhy: lateRefundWhyOf(row),
     },
+    offMenuDishes: offMenuDishesOf(row),
     store,
     progress: buildProgress(facts, now),
   };

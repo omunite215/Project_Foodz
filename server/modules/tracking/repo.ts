@@ -2,6 +2,7 @@ import 'server-only';
 import { db } from '@/server/db/client';
 import type { DbContext } from '@/server/db/context';
 import type { DeliveryStatus, VehicleType } from '@/server/db/enums';
+import { onMenuWhere } from '@/server/modules/menu/on-menu';
 
 /*
  * Tracking storage (F8). Partners act through the definer functions as themselves; staff steps
@@ -482,7 +483,7 @@ export async function createDemoOrder(
 ) {
   // Two dishes from today's menu, so the demo card and the partner's sheet look real (L10.1).
   const dishes = await db(ctx).menuItem.findMany({
-    where: { isAvailable: true },
+    where: { isAvailable: true, ...onMenuWhere },
     orderBy: [{ priceCents: 'asc' }, { id: 'asc' }],
     take: 2,
     select: { id: true, title: true, priceCents: true },

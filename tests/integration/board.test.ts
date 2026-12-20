@@ -25,6 +25,7 @@ import {
   press,
   restoreHours,
 } from './support/checkout';
+import { addDish, removeDishes } from './support/menu-states';
 import { BACKUP_CODES, signedInAgo, type StaffMember, staffMember } from './support/staff';
 
 /*
@@ -1100,11 +1101,14 @@ describe('"86 it" (lead decision, T19)', () => {
     const first = await as(alex, () =>
       board.setDishAvailabilityAction({ dishId: gimbap, available: false }),
     );
+    // The kitchen can't read the menu's history, so it gets no Undo (F12.5 §4.8).
     expect(first?.data).toEqual({
       dishId: gimbap,
       title: 'Gimbap',
       available: false,
       changed: true,
+      eventId: null,
+      undoUntil: null,
     });
     const repeat = await as(alex, () =>
       board.setDishAvailabilityAction({ dishId: gimbap, available: false }),
@@ -1118,6 +1122,14 @@ describe('"86 it" (lead decision, T19)', () => {
       'menu.availability-changed',
       expect.objectContaining({ dishId: gimbap, available: false }),
     );
+    // F12.5 (§12): and open menu screens, by id and kind only.
+    expect(mocks.publish).toHaveBeenCalledWith('private-menu', 'menu.changed', {
+      dishId: gimbap,
+      cuisine: 'KOREAN',
+      kind: 'sold-out',
+      version: null,
+      at: expect.any(String) as string,
+    });
 
     const sheet = await as(daniel, () => board.boardDishesAction({}));
     expect(sheet?.data?.dishes.find((entry) => entry.dishId === gimbap)).toMatchObject({
@@ -1143,6 +1155,154 @@ describe('"86 it" (lead decision, T19)', () => {
     expect(
       await migrator.auditLog.count({ where: { action: 'menu.dish-back-on', targetId: gimbap } }),
     ).toBe(2);
+  });
+});
+
+/** The newest switch in a dish's history (F12.5 §10). */
+const lastSwitch = (menuItemId: string) =>
+  migrator.menuItemEvent.findFirstOrThrow({
+    where: { menuItemId, kind: { in: ['sold-out', 'back-on'] } },
+    orderBy: [{ at: 'desc' }, { id: 'desc' }],
+  });
+
+describe('dishes off the menu on the switch (F12.5 §10)', () => {
+  const ids = { hidden: '', draft: '' };
+
+  beforeAll(async () => {
+    ids.hidden = await addDish(migrator, {
+      slug: 'board-hidden-stew',
+      title: 'Board Hidden Stew',
+      state: 'hidden',
+      soldOutAt: new Date(),
+    });
+    ids.draft = await addDish(migrator, {
+      slug: 'board-draft-wrap',
+      title: 'Board Draft Wrap',
+      state: 'draft',
+    });
+  });
+
+  afterAll(async () => {
+    await removeDishes(migrator, Object.values(ids));
+  });
+
+  it('keeps hidden dishes and drafts off the sheet and the sold-out strip', async () => {
+    const sheet = await as(daniel, () => board.boardDishesAction({}));
+    const listed = sheet?.data?.dishes.map((entry) => entry.dishId);
+    expect(listed).toContain(dish.gimbap);
+    expect(listed).not.toContain(ids.hidden);
+    expect(listed).not.toContain(ids.draft);
+    const strip = await as(daniel, () => board.boardSnapshotAction({}));
+    expect(strip?.data?.soldOut.map((entry) => entry.dishId)).not.toContain(ids.hidden);
+  });
+
+  it('refuses to switch a hidden dish by name; a draft is unknown to the kitchen', async () => {
+    for (const available of [true, false]) {
+      const refused = await as(alex, () =>
+        board.setDishAvailabilityAction({ dishId: ids.hidden, available }),
+      );
+      expect(refused?.serverError).toMatchObject({
+        code: 'DISH_NOT_ON_MENU',
+        message: "Board Hidden Stew isn't on the menu, so it can't be marked sold out.",
+      });
+    }
+    const kitchen = await as(alex, () =>
+      board.setDishAvailabilityAction({ dishId: ids.draft, available: false }),
+    );
+    expect(kitchen?.serverError?.code).toBe('NOT_FOUND');
+    const admin = await as(daniel, () =>
+      board.setDishAvailabilityAction({ dishId: ids.draft, available: false }),
+    );
+    expect(admin?.serverError?.code).toBe('DISH_NOT_ON_MENU');
+    expect(
+      await migrator.menuItem.findMany({
+        where: { id: { in: Object.values(ids) } },
+        orderBy: { slug: 'asc' },
+        select: { slug: true, isAvailable: true },
+      }),
+    ).toEqual([
+      { slug: 'board-draft-wrap', isAvailable: true },
+      { slug: 'board-hidden-stew', isAvailable: false },
+    ]);
+    expect(await migrator.auditLog.count({ where: { targetId: { in: Object.values(ids) } } })).toBe(
+      0,
+    );
+  });
+
+  it('records the path of each switch in the history, with an Undo from the menu admin only', async () => {
+    const gimbap = dish.gimbap!;
+    await as(alex, () => board.setDishAvailabilityAction({ dishId: gimbap, available: false }));
+    expect(await lastSwitch(gimbap)).toMatchObject({
+      kind: 'sold-out',
+      source: 'board',
+      undoUntil: null,
+    });
+
+    const fromSheet = await as(daniel, () =>
+      boardService.setDishAvailability(daniel.actor, { dishId: gimbap, available: true }),
+    );
+    expect(fromSheet).toMatchObject({ changed: true, undoUntil: null });
+    expect(fromSheet.eventId).toBe((await lastSwitch(gimbap)).id);
+
+    const before = Date.now();
+    const fromMenu = await as(daniel, () =>
+      boardService.setDishAvailability(
+        daniel.actor,
+        { dishId: gimbap, available: false },
+        new Date(),
+        { from: 'menu-admin', idempotencyKey: uuid() },
+      ),
+    );
+    const written = await lastSwitch(gimbap);
+    expect(written).toMatchObject({ id: fromMenu.eventId, kind: 'sold-out', source: 'menu-admin' });
+    expect(fromMenu.undoUntil).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+    expect(Date.parse(fromMenu.undoUntil!)).toBe(written.undoUntil!.getTime());
+    expect(Date.parse(fromMenu.undoUntil!) - before).toBeGreaterThan(5_000);
+    expect(Date.parse(fromMenu.undoUntil!) - before).toBeLessThan(15_000);
+    const audit = await migrator.auditLog.findFirstOrThrow({
+      where: { targetId: gimbap, action: 'menu.dish-sold-out' },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(audit.data).toMatchObject({ from: 'menu-admin' });
+  });
+
+  it('skips a dish taken off the menu when "Can\'t make it" marks the dishes sold out', async () => {
+    const orderId = await cashOrder(maya);
+    const padThai = await migrator.orderItem.findFirstOrThrow({
+      where: { orderId, title: 'Pad Thai' },
+      select: { id: true, menuItemId: true },
+    });
+    await migrator.menuItem.update({
+      where: { id: padThai.menuItemId },
+      data: { hiddenAt: new Date() },
+    });
+    try {
+      const { version } = await row(orderId);
+      const refused = await as(alex, () =>
+        board.refuseOrderAction({
+          orderId,
+          expectedVersion: version,
+          reason: 'dish-unavailable',
+          lineIds: [padThai.id],
+          markSoldOut: true,
+          note: 'We stopped making it',
+        }),
+      );
+      expect(refused?.serverError).toBeUndefined();
+      expect(refused?.data).toMatchObject({ status: 'CANCELLED', soldOut: [] });
+      expect(
+        await migrator.menuItem.findUniqueOrThrow({
+          where: { id: padThai.menuItemId },
+          select: { isAvailable: true },
+        }),
+      ).toEqual({ isAvailable: true });
+      expect((await eventsOf(orderId)).map((event) => event.type)).not.toContain('sold-out');
+    } finally {
+      await migrator.menuItem.update({
+        where: { id: padThai.menuItemId },
+        data: { hiddenAt: null },
+      });
+    }
   });
 });
 

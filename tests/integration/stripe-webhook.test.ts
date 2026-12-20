@@ -61,6 +61,7 @@ const { POST } = await import('@/app/api/webhooks/stripe/route');
 const { placeOrderAction, orderStatusAction } = await import('@/server/modules/orders/actions');
 const { expireUnpaidOrder, processAutoRefund, sweepAutoRefunds } =
   await import('@/server/modules/orders/payment-sync');
+const { loadOrderViewAsSystem } = await import('@/server/modules/orders/views');
 
 let migrator: PrismaClient;
 let dish: Record<string, string> = {};
@@ -133,6 +134,12 @@ async function declinedOrder(code: string) {
   expect((await orderOf(placed.orderId)).status).toBe('FAILED');
   return placed;
 }
+
+/** Takes a dish off the menu, or puts it back, as a hide would (F12.5). */
+const hide = (slug: string) =>
+  migrator.menuItem.update({ where: { slug }, data: { hiddenAt: new Date() } });
+const putBack = (slug: string) =>
+  migrator.menuItem.update({ where: { slug }, data: { hiddenAt: null } });
 
 const usesOf = async (code: string) =>
   (await migrator.coupon.findUniqueOrThrow({ where: { code } })).usedCount;
@@ -392,6 +399,11 @@ describe('a payment after the order expired (U10, S9.5)', () => {
         autoRefundReason: 'late-payment',
       });
       expect(refundJobsFor(orderId)).toHaveLength(1);
+      // F12.5 (§9.3): why it couldn't be placed late.
+      const late = await migrator.orderEvent.findFirstOrThrow({
+        where: { orderId, type: 'late-payment' },
+      });
+      expect(late.data).toMatchObject({ why: { kind: 'soldOut', dishTitle: 'Pad Thai' } });
 
       // The refund job.
       expect(await processAutoRefund(orderId)).toBe('refunded');
@@ -432,6 +444,69 @@ describe('a payment after the order expired (U10, S9.5)', () => {
       expect(emailsFor(orderId)).toHaveLength(1);
     } finally {
       await migrator.menuItem.update({ where: { slug: 'pad-thai' }, data: { isAvailable: true } });
+    }
+  });
+});
+
+describe('a dish taken off the menu while an order waits for payment (F12.5 §9.3, §9.4)', () => {
+  it('refunds a late payment for a hidden dish, and says so on the page', async () => {
+    const { orderId, intentId } = await waitingOrder();
+    await expireUnpaidOrder(orderId, new Date(Date.now() + 16 * 60_000));
+    await hide('pad-thai');
+    try {
+      await send('payment_intent.succeeded', intentObject(fake.succeed(intentId)));
+      expect(await orderOf(orderId)).toMatchObject({
+        status: 'CANCELLED',
+        paymentStatus: 'PAID',
+        autoRefundReason: 'late-payment',
+      });
+      const late = await migrator.orderEvent.findFirstOrThrow({
+        where: { orderId, type: 'late-payment' },
+      });
+      expect(late.data).toMatchObject({ why: { kind: 'dishOffMenu', dishTitle: 'Pad Thai' } });
+      const view = (await loadOrderViewAsSystem(orderId))?.view;
+      expect(view?.flags).toMatchObject({
+        lateRefund: true,
+        lateRefundWhy: { kind: 'dishOffMenu', dishTitle: 'Pad Thai' },
+      });
+      expect(view?.offMenuDishes).toBeNull();
+    } finally {
+      await putBack('pad-thai');
+    }
+  });
+
+  it('cancels an unpaid order at once for a hidden dish, names it, and emails her', async () => {
+    const { who, orderId, intentId } = await waitingOrder();
+    await hide('pad-thai');
+    try {
+      expect(
+        await expireUnpaidOrder(orderId, new Date(), 'dish-off-menu', {
+          dishIds: [dish['pad-thai']!],
+          by: who.userId,
+        }),
+      ).toBe('expired');
+      expect(await orderOf(orderId)).toMatchObject({
+        status: 'CANCELLED',
+        cancelReason: 'dish-off-menu',
+      });
+      expect(fake.intents.get(intentId)?.status).toBe('canceled');
+      const expired = await migrator.orderEvent.findFirstOrThrow({
+        where: { orderId, type: 'expired' },
+      });
+      expect(expired.data).toEqual({
+        actor: 'system',
+        reason: 'dish-off-menu',
+        dishIds: [dish['pad-thai']],
+        by: who.userId,
+      });
+      expect(emailsFor(orderId)).toEqual([expect.objectContaining({ orderId, kind: 'cancelled' })]);
+      const view = (await loadOrderViewAsSystem(orderId))?.view;
+      expect(view).toMatchObject({ cancelReason: 'store', offMenuDishes: ['Pad Thai'] });
+      expect(view?.progress.cancellation).toMatchObject({ by: 'store', moneyLine: 'nothing' });
+      // Done once: a second call changes nothing.
+      expect(await expireUnpaidOrder(orderId, new Date(), 'dish-off-menu')).toBe('none');
+    } finally {
+      await putBack('pad-thai');
     }
   });
 });

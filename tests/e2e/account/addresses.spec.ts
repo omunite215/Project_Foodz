@@ -144,14 +144,16 @@ test.describe('Address book (S4)', () => {
     await expect(save).toHaveAttribute('aria-disabled', 'true');
     await expect(save).toHaveAttribute('aria-describedby', 'delivery-result');
     // Blocked, so it doesn't look like it can be pressed (design 2.5).
-    expect(await fill(save)).toBe(BLOCKED_FILL);
+    await expect.poll(() => fill(save)).toBe(BLOCKED_FILL);
     await page.getByRole('button', { name: 'Try another address' }).click();
     await expect(page.getByRole('combobox', { name: 'Address' })).toBeFocused();
     await expect(page.getByLabel('Apt, suite or floor (optional)')).toHaveValue('Floor 2');
 
     await pickAddress(page, 'Harvard Square Cambridge', /Cambridge/);
     await expect(result(page)).toHaveText(INSIDE, { timeout: 20_000 });
-    expect(await fill(save)).not.toBe(BLOCKED_FILL);
+    // The fill eases between states, so read it until it has left the blocked grey.
+    await expect(save).not.toHaveAttribute('aria-disabled', 'true');
+    await expect.poll(() => fill(save)).not.toBe(BLOCKED_FILL);
     await page.getByRole('radio', { name: 'Work' }).check({ force: true });
     await save.click();
     await expect(page).toHaveURL(/\/account\/addresses$/, { timeout: 20_000 });

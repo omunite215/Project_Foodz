@@ -80,12 +80,15 @@ export function staffShellOf(
   // ADMIN and the demo admin.
   const campaigns = can(role, { campaign: ['read'] });
   const coupons = can(role, { coupon: ['read'] });
+  // F12.5 (§11): the menu for CONTENT_EDITOR, ADMIN and the demo admin.
+  const menu = can(role, { menu: ['read'] });
   const screens: StaffScreen[] = [
     ...(board ? (['orderBoard'] as const) : []),
     ...(support ? (['support'] as const) : []),
     ...(users ? (['users'] as const) : []),
     ...(liveMap ? (['liveMap'] as const) : []),
     ...(partners ? (['partners'] as const) : []),
+    ...(menu ? (['menu'] as const) : []),
     ...(campaigns ? (['campaigns'] as const) : []),
     ...(coupons ? (['coupons'] as const) : []),
   ];
@@ -170,11 +173,12 @@ export function stepUpFreshUntilFor(actor: UserActor, now = new Date()): Promise
 
 /**
  * `action`: what the code is for: `refund` (F5), `partner` (F6: approve, suspend, reinstate),
- * `earnings` (F9: adjust, payout), `users` (F11) or `promotions` (F12: coupons that give more away).
+ * `earnings` (F9: adjust, payout), `users` (F11), `promotions` (F12: coupons that give more away)
+ * or `menu` (F12.5: price cuts).
  */
-export const stepUpRequired = (
-  action: 'refund' | 'partner' | 'earnings' | 'users' | 'promotions' = 'refund',
-) =>
+export type StepUpAction = 'refund' | 'partner' | 'earnings' | 'users' | 'promotions' | 'menu';
+
+export const stepUpRequired = (action: StepUpAction = 'refund') =>
   new AppError('STEP_UP_REQUIRED', 'Enter a code from your authenticator app to continue.', 403, {
     details: {
       action,
@@ -182,6 +186,10 @@ export const stepUpRequired = (
       // F12 (§12): coupon changes that give money away.
       ...(action === 'promotions' && {
         hint: 'We ask for a code before changes that give money away, at most every 10 minutes.',
+      }),
+      // F12.5 (§4.4): price cuts on the menu.
+      ...(action === 'menu' && {
+        hint: 'We ask for a code before price cuts, at most every 10 minutes.',
       }),
     },
   });
@@ -211,7 +219,7 @@ export async function passStepUp(
   actor: UserActor,
   code: unknown,
   now = new Date(),
-  action: 'refund' | 'partner' | 'earnings' | 'users' | 'promotions' = 'refund',
+  action: StepUpAction = 'refund',
 ): Promise<void> {
   if (code === undefined || code === null) throw stepUpRequired(action);
   const { method, code: value } = stepUpInput.parse(code);

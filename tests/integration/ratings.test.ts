@@ -148,7 +148,7 @@ beforeAll(async () => {
   });
   await migrator.$transaction((tx) => seedCatalog(tx, { now: new Date() }), { timeout: 60_000 });
   dishes = await migrator.menuItem.findMany({
-    take: 3,
+    take: 4,
     orderBy: { slug: 'asc' },
     select: { id: true, title: true, priceCents: true },
   });
@@ -248,6 +248,35 @@ describe('rating an order (S1–S5, S8, V2, V3)', () => {
       where: { orderId: order.id, menuItemId: dishes[0]!.id },
     });
     expect(row.editedAt).not.toBeNull();
+  });
+
+  it('rates a delivered dish that is hidden now, and counts it in its average (F12.5 §9.7)', async () => {
+    // Not dishes[2]: the 50-at-once test counts that dish's ratings from its baseline.
+    const hidden = dishes[3]!;
+    const before = await menuFigures(hidden.id);
+    await migrator.menuItem.update({ where: { id: hidden.id }, data: { hiddenAt: new Date() } });
+    try {
+      const order = await deliveredOrder(maya.userId, { dishIds: [hidden.id], courier: null });
+      const view = await asBrowser(maya.browser, () =>
+        ratings.getOrderRatingView(maya.actor, order.id),
+      );
+      expect(view).toMatchObject({ state: 'open', editable: true });
+      expect(view!.dishes.map((dish) => dish.menuItemId)).toEqual([hidden.id]);
+      const rated = await rate(maya, {
+        orderId: order.id,
+        dishes: [{ menuItemId: hidden.id, stars: 2, tags: [] }],
+      });
+      expect(rated?.serverError).toBeUndefined();
+      expect(rated?.data?.state).toBe('rated');
+      const after = await menuFigures(hidden.id);
+      expect(after.ratingCount).toBe(before.ratingCount + 1);
+      expect(after.ratingAvg).toBeCloseTo(
+        (before.ratingAvg * before.ratingCount + 2) / (before.ratingCount + 1),
+        9,
+      );
+    } finally {
+      await migrator.menuItem.update({ where: { id: hidden.id }, data: { hiddenAt: null } });
+    }
   });
 
   it("refuses closed, cancelled, other people's and staff calls, and dishes or couriers that were not there", async () => {

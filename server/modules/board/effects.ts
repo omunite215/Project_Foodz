@@ -8,7 +8,7 @@ import {
   orderStepNoticeRequested,
 } from '@/server/jobs/board-events';
 import { inngest } from '@/server/jobs/client';
-import type { OrderStatus } from '@/server/db/enums';
+import type { Cuisine, OrderStatus } from '@/server/db/enums';
 import { logger } from '@/server/logger';
 import { type OrderChange, orderChanged } from '@/server/modules/delivery/service';
 import { issueCodeForOrder, notifyMarkedDelivered } from '@/server/modules/tracking/service';
@@ -40,7 +40,7 @@ export type BoardEffect =
   | { kind: 'cancelled'; orderId: string; at: Date }
   /** F7 (contract §14): what the order's change does to its delivery. */
   | { kind: 'dispatch'; orderId: string; change: OrderChange }
-  | { kind: 'dish'; dishId: string; available: boolean; at: Date };
+  | { kind: 'dish'; dishId: string; cuisine: Cuisine; available: boolean; at: Date };
 
 async function runOne(effect: BoardEffect) {
   switch (effect.kind) {
@@ -111,6 +111,14 @@ async function runOne(effect: BoardEffect) {
       await publish(channels.ops, 'menu.availability-changed', {
         dishId: effect.dishId,
         available: effect.available,
+        at: effect.at.toISOString(),
+      });
+      // F12.5 (§12): open menu screens hear the switch too; ids and kinds only.
+      await publish(channels.menu, 'menu.changed', {
+        dishId: effect.dishId,
+        cuisine: effect.cuisine,
+        kind: effect.available ? 'back-on' : 'sold-out',
+        version: null,
         at: effect.at.toISOString(),
       });
       return;

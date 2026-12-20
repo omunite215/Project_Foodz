@@ -41,6 +41,8 @@ export const channels = {
   campaigns: 'private-campaigns',
   /** F12: coupons changed (SUPPORT, ADMIN, the demo admin; never CONTENT_EDITOR). */
   coupons: 'private-coupons',
+  /** F12.5: dishes changed (CONTENT_EDITOR, ADMIN, the demo admin; never KITCHEN or SUPPORT). */
+  menu: 'private-menu',
 } as const;
 
 export type ParsedChannel =
@@ -56,7 +58,8 @@ export type ParsedChannel =
         | 'users'
         | 'usersStaff'
         | 'campaigns'
-        | 'coupons';
+        | 'coupons'
+        | 'menu';
     };
 
 /** Returns null for anything that is not exactly one of the channels above. */
@@ -71,6 +74,7 @@ export function parseChannel(name: string): ParsedChannel | null {
   if (name === channels.usersStaff) return { kind: 'usersStaff' };
   if (name === channels.campaigns) return { kind: 'campaigns' };
   if (name === channels.coupons) return { kind: 'coupons' };
+  if (name === channels.menu) return { kind: 'menu' };
   const match = SCOPED.exec(name);
   const kind = match?.[1];
   const id = match?.[2];
