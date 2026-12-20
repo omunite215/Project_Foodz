@@ -673,7 +673,10 @@ export async function savePost(
     } else {
       const changed = changedFields(before, after);
       const last = before.auditedAt?.getTime() ?? 0;
-      if (changed.length && now.getTime() - last >= AUDIT_EVERY_MS) {
+      // What readers see (or will at its time) changes in place, so every such save is audited;
+      // only drafts are coalesced to one entry per 10 minutes.
+      const live = state === 'published' || state === 'scheduled';
+      if (changed.length && (live || now.getTime() - last >= AUDIT_EVERY_MS)) {
         await audit(ctx, {
           action: 'blog.post-edited',
           targetType: 'blog_post',

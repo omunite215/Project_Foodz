@@ -227,6 +227,32 @@ describe('who may use the blog', () => {
   });
 });
 
+const edits = (postId: string) =>
+  migrator.auditLog.count({ where: { action: 'blog.post-edited', targetId: postId } });
+
+describe('the audit of edits', () => {
+  it('records every edit to a published post, and one per 10 minutes for a draft', async () => {
+    const input = await readyInput(editor);
+    const first = await save(editor, input);
+    const postId = first.data!.postId;
+    const edit = (version: number, title: string) =>
+      save(editor, { ...input, key: uuid(), postId, expectedVersion: version, title });
+    const draftOne = await edit(first.data!.version, `${input.title} a`);
+    const draftTwo = await edit(draftOne.data!.version, `${input.title} b`);
+    expect(await edits(postId)).toBe(1);
+    switchBrowser(editor.browser);
+    const live = await actions.publishPostAction({
+      postId,
+      expectedVersion: draftTwo.data!.version,
+    });
+    expect(live?.serverError).toBeUndefined();
+    const liveOne = await edit(live.data!.view.version, `${input.title} c`);
+    expect(liveOne?.serverError).toBeUndefined();
+    await edit(liveOne.data!.version, `${input.title} d`);
+    expect(await edits(postId)).toBe(3);
+  });
+});
+
 describe('saving a draft', () => {
   it('creates it once, however often the first save is repeated', async () => {
     const input = draft();
