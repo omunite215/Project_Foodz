@@ -9,9 +9,8 @@ import { settleBeforeScan } from '../settle';
  * F19 2.3: every page in the tree, signed out and as each side's demo account, at 375 and 1440 px
  * (the hardening projects), passes WCAG 2.2 AA (S H16), and none is wider than the screen at 320,
  * 375, 768 or 1280 px (S V6; checked once, in the 375 px project). A test collects every finding
- * and fails once at the end, so one run lists them all.
- *
- * Phase 2 (F13 blog, F14 contact) adds its pages to CONTENT_ROUTES below.
+ * and fails once at the end, so one run lists them all. The blog, contact and site pages (F13
+ * to F15) are in CONTENT_ROUTES.
  */
 
 const WIDTHS = [320, 375, 768, 1280] as const;
@@ -42,8 +41,16 @@ const SIGNED_OUT: Route[] = [
   { path: '/unsubscribe/not-a-real-token' },
 ];
 
-/** Phase 2 hook: '/blog', '/blog/<slug>' and '/contact' once F13 and F14 are merged. */
-const CONTENT_ROUTES: Route[] = [];
+/** F13's blog, F14's contact form and F15's site pages, signed out. */
+const CONTENT_ROUTES: Route[] = [
+  { path: '/blog' },
+  { path: '/blog', firstLink: /^\/blog\/(?!tag\/)[a-z0-9-]+$/ },
+  { path: '/blog', firstLink: /^\/blog\/tag\/[a-z0-9-]+$/ },
+  { path: '/contact' },
+  { path: '/about' },
+  { path: '/faq' },
+  { path: '/refund-policy' },
+];
 
 const CUSTOMER: Route[] = [
   { path: '/account' },
