@@ -15,7 +15,15 @@ import {
   Scooter,
   TriangleAlert,
 } from 'lucide-react';
-import { type ReactNode, type Ref, useEffect, useId, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  type Ref,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 import type { OrderStep } from '@/server/modules/orders/progress-schema';
 import type { CourierPoint, CustomerTracking } from '@/server/modules/tracking/schema';
 import {
@@ -144,7 +152,7 @@ function TrackingLayers({
   });
   const Icon = vehicleIcon(vehicleWords);
 
-  const fitBoth = (animate: boolean) => {
+  const fitBoth = useEffectEvent((animate: boolean) => {
     const { point: at, dropoff: door } = latest.current;
     const bounds = boundsOf(at ? [at, door] : [door]);
     if (!bounds) return;
@@ -155,7 +163,7 @@ function TrackingLayers({
       duration: animate && !prefersReducedMotion() ? 600 : 0,
     });
     lastRefit.current = Date.now();
-  };
+  });
 
   // Her door and the first view, once.
   useEffect(() => {
@@ -183,17 +191,18 @@ function TrackingLayers({
       door.remove();
     };
     // Once per map.
-    // oxlint-disable-next-line react/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps, react/exhaustive-effect-dependencies
   }, [map]);
 
-  // His marker: glides to each new point; gray when stale; no notch without a heading.
-  useEffect(() => {
+  // His marker: glides to each new point; gray when stale; no notch without a heading. A new
+  // point is a new fix time, so a fresh copy of the same fix doesn't move the camera again.
+  const placeCourier = useEffectEvent((asStale: boolean) => {
     if (!point) return;
     const node = (
       <CourierDisc
-        fill={stale ? LIGHT.stale : LIGHT.courier}
+        fill={asStale ? LIGHT.stale : LIGHT.courier}
         icon={Icon}
-        heading={stale ? null : point.heading}
+        heading={asStale ? null : point.heading}
       />
     );
     if (!courier.current) {
@@ -215,8 +224,11 @@ function TrackingLayers({
     ) {
       fitBoth(true);
     }
-    // oxlint-disable-next-line react/exhaustive-deps
-  }, [point?.at, stale]);
+  });
+  const pointAt = point?.at ?? null;
+  useEffect(() => {
+    if (pointAt !== null) placeCourier(stale);
+  }, [pointAt, stale]);
 
   useEffect(
     () => () => {
@@ -238,7 +250,6 @@ function TrackingLayers({
 
   useEffect(() => {
     if (recenter > 0) fitBoth(true);
-    // oxlint-disable-next-line react/exhaustive-deps
   }, [recenter]);
 
   const coordinates = route?.geojson?.coordinates ?? null;
@@ -446,14 +457,14 @@ export function TrackingArrivalRow({
 
   // The 2-minute sentence and "almost there" are read once when they appear (design 1.7).
   const kind = row?.kind ?? null;
+  const spoken = row?.spoken ?? null;
   const saidKind = useRef(kind);
   useEffect(() => {
     const before = saidKind.current;
     saidKind.current = kind;
-    if (!row || before === kind) return;
-    if (kind === 'cantSee' || kind === 'almost') announce(row.spoken);
-    // oxlint-disable-next-line react/exhaustive-deps
-  }, [kind]);
+    if (spoken === null || before === kind) return;
+    if (kind === 'cantSee' || kind === 'almost') announce(spoken);
+  }, [kind, spoken]);
 
   if (!row) return fallback;
   const note = row.note ?? (later && row.kind === 'eta' ? LATER_NOTE : null);

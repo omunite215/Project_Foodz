@@ -14,7 +14,7 @@ import {
   Send,
   Store,
 } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useEffectEvent, useRef } from 'react';
 import type { VehicleType } from '@/server/db/enums';
 import type { MapState, OpsMapCourier, OpsMapDelivery } from '@/server/modules/tracking/schema';
 import { MapFrame, type MapHandle } from '@/components/map/map-frame';
@@ -133,7 +133,7 @@ function CanvasLayers({
 
   // Review S5 (design 3.3): couriers above drop-off pins, the selected one on top; courier
   // labels and drop-off chips in one collision set, where the marker on top keeps its label.
-  const relabel = () => {
+  const relabel = useEffectEvent(() => {
     const order = stackOrder(
       selection,
       [...courierMarkers.current.keys()],
@@ -169,7 +169,7 @@ function CanvasLayers({
     for (const { label, box } of labels) {
       label.style.visibility = hidden.has(box.id) ? 'hidden' : 'visible';
     }
-  };
+  });
 
   // Couriers: placed, glided to new points, restyled, removed when they go offline.
   useEffect(() => {
@@ -222,10 +222,9 @@ function CanvasLayers({
       marker.mounted.remove();
       courierMarkers.current.delete(id);
     }
-    const timer = setTimeout(relabel, 50);
+    const timer = setTimeout(() => relabel(), 50);
     return () => clearTimeout(timer);
-    // oxlint-disable-next-line react/exhaustive-deps
-  }, [couriers, serverNowMs, selection]);
+  }, [handle, couriers, serverNowMs, selection]);
 
   // Drop-off pins with their order numbers; a delivered order's pin leaves.
   useEffect(() => {
@@ -262,9 +261,8 @@ function CanvasLayers({
       pin.remove();
       pinMarkers.current.delete(id);
     }
-    const timer = setTimeout(relabel, 50);
+    const timer = setTimeout(() => relabel(), 50);
     return () => clearTimeout(timer);
-    // oxlint-disable-next-line react/exhaustive-deps
   }, [handle, deliveries, selection]);
 
   // Design 3.3: F6's kitchen pin (kept by value, so a refreshed snapshot doesn't redraw it).
@@ -293,17 +291,19 @@ function CanvasLayers({
     map.fitBounds(bounds, { padding: 48, maxZoom: 15, duration: 0 });
   }, [map, couriers, deliveries, kitchen]);
 
-  // Selecting from the list eases to the marker, only when it's off screen.
-  useEffect(() => {
-    if (!selection) return;
+  // Selecting from the list eases to the marker, only when it's off screen. Only a new selection
+  // moves the map; markers moving under it don't.
+  const easeToSelected = useEffectEvent((selected: NonNullable<Selection>) => {
     const point =
-      selection.kind === 'courier'
-        ? couriers.find((courier) => courier.partnerId === selection.id)?.point
-        : deliveries.find((delivery) => delivery.orderId === selection.id)?.dropoffPoint;
+      selected.kind === 'courier'
+        ? couriers.find((courier) => courier.partnerId === selected.id)?.point
+        : deliveries.find((delivery) => delivery.orderId === selected.id)?.dropoffPoint;
     if (!point || inView(map, point, 48)) return;
     if (prefersReducedMotion()) map.jumpTo({ center: [point.lng, point.lat] });
     else map.easeTo({ center: [point.lng, point.lat], duration: 600 });
-    // oxlint-disable-next-line react/exhaustive-deps
+  });
+  useEffect(() => {
+    if (selection) easeToSelected(selection);
   }, [selection]);
 
   useEffect(() => {
