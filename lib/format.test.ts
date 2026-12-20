@@ -165,6 +165,17 @@ describe('store hours', () => {
       { days: 'Sun', hours: 'Closed', weekdays: ['sun'] },
     ]);
   });
+
+  it('says a kitchen open around the clock is open 24 hours (F19 D7)', () => {
+    const allDay = { open: '00:00', close: '00:00' };
+    const week = (['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const).map((weekday) => ({
+      weekday,
+      hours: allDay,
+    }));
+    expect(groupWeeklyHours(week)).toEqual([
+      { days: 'Mon–Sun', hours: 'Open 24 hours', weekdays: week.map((day) => day.weekday) },
+    ]);
+  });
 });
 
 describe('small labels', () => {

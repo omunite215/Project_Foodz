@@ -7,6 +7,7 @@ import { db } from '@/server/db/client';
 import { runAs } from '@/server/db/context';
 import { PrismaClient } from '@/server/db/generated/client';
 import {
+  alwaysOpenRefusal,
   DEMO_ACCOUNTS,
   FANEUIL_HALL,
   SAMPLE_ACCOUNTS,
@@ -27,16 +28,20 @@ import { quote } from '@/server/modules/cart/pricing';
 import { currentTermsVersion, getLegalPage } from '@/server/modules/content/service';
 import { redis } from '@/server/redis';
 import {
+  ALWAYS_OPEN_HOURS,
   coupons,
   FAQ_CASH_ANSWER,
   FAQ_COUPON_ANSWER,
   FREE_DELIVERY_BAR,
   PRIVACY_WHO_SEES_IT,
   SEED_CORRECTIONS,
+  siteSettings,
   WELCOME10_DESCRIPTION,
 } from '../../prisma/seeding/content';
 import { menuItems } from '../../prisma/seeding/menu';
 import { escapeHtml } from '../../prisma/seeding/rich-text';
+import { openState } from '@/server/modules/menu/hours';
+import { openingHoursSchema } from '@/server/modules/menu/schema';
 
 const config = {
   authSecret: 'integration-test-secret-integration-test-secret',
@@ -838,5 +843,46 @@ describe('F5 board fixtures and sample staff (local and CI only)', () => {
         })
       ).updatedAt,
     ).toEqual(s1001.updatedAt);
+  });
+});
+
+describe('F19 D7: the kitchen open around the clock (SEED_ALWAYS_OPEN, local and CI only)', () => {
+  it('is refused on a production deployment and on a database that is not local or CI', () => {
+    const local = 'postgresql://foodz_migrator:x@127.0.0.1:5433/foodz';
+    expect(alwaysOpenRefusal(local, {})).toBeNull();
+    expect(alwaysOpenRefusal('postgresql://u:x@db:5432/foodz', {})).toBeNull();
+    expect(alwaysOpenRefusal(local, { FOODZ_DEPLOYMENT: 'production' })).toMatch(/production/);
+    expect(alwaysOpenRefusal(local, { CI: '1', FOODZ_DEPLOYMENT: 'production' })).toMatch(
+      /production/,
+    );
+    expect(alwaysOpenRefusal('postgresql://u:x@prod.example.com:5432/foodz', {})).toMatch(
+      /not a local or CI database/,
+    );
+  });
+
+  it('opens a seeded store every day, all day, on every run, and leaves the hours alone without it', async () => {
+    const hoursNow = async () =>
+      openingHoursSchema.parse(
+        (await migrator.siteSettings.findUniqueOrThrow({ where: { id: 1 } })).openingHours,
+      );
+    await migrator.$transaction((tx) => seedCatalog(tx, { now: new Date() }));
+    expect(await hoursNow()).toEqual(siteSettings.openingHours);
+    try {
+      await migrator.$transaction((tx) => seedCatalog(tx, { now: new Date(), alwaysOpen: true }));
+      const hours = await hoursNow();
+      expect(hours).toEqual(ALWAYS_OPEN_HOURS);
+      // 3 am on a Tuesday in New York, when the seeded hours are closed: open, with no closing.
+      const night = new Date('2026-12-22T08:00:00Z');
+      expect(openState(siteSettings.openingHours, 'America/New_York', night).isOpen).toBe(false);
+      expect(openState(hours, 'America/New_York', night)).toMatchObject({
+        isOpen: true,
+        closesAt: null,
+      });
+    } finally {
+      await migrator.siteSettings.update({
+        where: { id: 1 },
+        data: { openingHours: siteSettings.openingHours },
+      });
+    }
   });
 });

@@ -51,6 +51,21 @@ export const siteSettings = {
   },
 };
 
+/**
+ * Open around the clock (F19 D7): 00:00 to 00:00 is a whole day. Local and CI seeds use it with
+ * SEED_ALWAYS_OPEN=1 (set by scripts/setup-env.mjs), so a demo or a test run at 2 am can order.
+ */
+const ALL_DAY = { open: '00:00', close: '00:00' };
+export const ALWAYS_OPEN_HOURS = {
+  mon: ALL_DAY,
+  tue: ALL_DAY,
+  wed: ALL_DAY,
+  thu: ALL_DAY,
+  fri: ALL_DAY,
+  sat: ALL_DAY,
+  sun: ALL_DAY,
+};
+
 // ------------------------------------------------------------------ copy (F3)
 
 // Codes work in the cart now, not only at checkout; WELCOME10 is once per customer, and nothing
