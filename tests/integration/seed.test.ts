@@ -133,8 +133,9 @@ describe('seed', () => {
 
     const publicCodes = coupons(new Date()).map((coupon) => coupon.code);
     expect(await migrator.coupon.count({ where: { code: { in: publicCodes } } })).toBe(4);
+    // Found by its seeded title: suites running beside this one add carousel campaigns of their own.
     const carousel = await migrator.campaign.findFirstOrThrow({
-      where: { placement: 'HOME_CAROUSEL' },
+      where: { placement: 'HOME_CAROUSEL', title: 'Korean BBQ weekend' },
       select: { coupon: { select: { code: true } }, _count: { select: { menuItems: true } } },
     });
     expect(carousel.coupon?.code).toBe('KBBQ5');
@@ -293,7 +294,7 @@ describe('F3 cart settings and copy', () => {
       }),
     ).toEqual({ description: WELCOME10_DESCRIPTION, perUserLimit: 1 });
     const bar = await migrator.campaign.findFirstOrThrow({
-      where: { placement: 'ANNOUNCEMENT_BAR' },
+      where: { placement: 'ANNOUNCEMENT_BAR', title: 'Free delivery on orders over $30' },
       select: { subtitle: true },
     });
     expect(bar.subtitle).toBe(FREE_DELIVERY_BAR);
