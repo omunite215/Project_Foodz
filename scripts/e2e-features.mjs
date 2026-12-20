@@ -4,7 +4,9 @@
 // locally, run them all after a production build.
 //   node scripts/e2e-features.mjs [group ...]
 // Needs the base seed with SEED_SAMPLE_ACCOUNTS=1 (its output named in E2E_SEED_OUTPUT), then
-// `seed:board` and `seed:partners`. Server output goes to E2E_SERVER_LOG when it is set.
+// `seed:board`, `seed:partners` and `seed:earnings -- --at=2026-11-20T19:46:00-05:00`. Server
+// output goes to E2E_SERVER_LOG when it is set. Each group keeps its traces and screenshots in
+// test-results/<group>, so a later group never empties an earlier one's.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -54,7 +56,7 @@ for (const group of groups) {
   const started = Date.now();
   // One quoted command string: Windows needs a shell to run npx, and every argument is static.
   const result = spawnSync(
-    `npx playwright test ${projects.map((project) => `--project=${project}`).join(' ')} --reporter=${reporters}`,
+    `npx playwright test ${projects.map((project) => `--project=${project}`).join(' ')} --reporter=${reporters} --output=${path.join('test-results', group)}`,
     {
       stdio: 'inherit',
       shell: true,

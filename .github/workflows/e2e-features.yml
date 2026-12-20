@@ -81,6 +81,9 @@ jobs:
           SEED_ALWAYS_OPEN=1 npx tsx prisma/seed.ts > "$RUNNER_TEMP/seed-output.txt"
           npx tsx prisma/seed-board.ts > "$RUNNER_TEMP/seed-board.txt"
           npx tsx prisma/seed-partners.ts > "$RUNNER_TEMP/seed-partners.txt"
+          # The earnings fixtures at the staff specs' fixed T (E2E_EARNINGS_AT's default), so the
+          # week's figures never depend on the day the suite runs.
+          npx tsx prisma/seed-earnings.ts --at=2026-11-20T19:46:00-05:00 > "$RUNNER_TEMP/seed-earnings.txt"
       - name: Build
         run: node scripts/verify.mjs build
 

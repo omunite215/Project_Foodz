@@ -35,7 +35,7 @@ export default defineConfig({
     // The storefront at the design's phone and desktop widths.
     {
       name: 'storefront-375',
-      testMatch: /storefront\/.*\.spec\.ts/,
+      testMatch: /e2e\/storefront\/.*\.spec\.ts/,
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 375, height: 812 },
@@ -45,14 +45,14 @@ export default defineConfig({
     },
     {
       name: 'storefront-1440',
-      testMatch: /storefront\/.*\.spec\.ts/,
+      testMatch: /e2e\/storefront\/.*\.spec\.ts/,
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
     },
     // Sign-in and account pages (F2). They create accounts and wait for emails, so each test
     // gets more time than a storefront page needs.
     {
       name: 'account-375',
-      testMatch: /account\/.*\.spec\.ts/,
+      testMatch: /e2e\/account\/.*\.spec\.ts/,
       timeout: 90_000,
       use: {
         ...devices['Desktop Chrome'],
@@ -63,7 +63,7 @@ export default defineConfig({
     },
     {
       name: 'account-1440',
-      testMatch: /account\/.*\.spec\.ts/,
+      testMatch: /e2e\/account\/.*\.spec\.ts/,
       timeout: 90_000,
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
     },
@@ -113,7 +113,7 @@ export default defineConfig({
       ? [
           {
             name: 'admin-375',
-            testMatch: /admin\/.*\.spec\.ts/,
+            testMatch: /e2e\/admin\/.*\.spec\.ts/,
             timeout: 90_000,
             use: {
               ...devices['Desktop Chrome'],
@@ -124,13 +124,13 @@ export default defineConfig({
           },
           {
             name: 'admin-1024',
-            testMatch: /admin\/.*\.spec\.ts/,
+            testMatch: /e2e\/admin\/.*\.spec\.ts/,
             timeout: 90_000,
             use: { ...devices['Desktop Chrome'], viewport: { width: 1024, height: 768 } },
           },
           {
             name: 'admin-1440',
-            testMatch: /admin\/.*\.spec\.ts/,
+            testMatch: /e2e\/admin\/.*\.spec\.ts/,
             timeout: 90_000,
             use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
           },
@@ -138,14 +138,14 @@ export default defineConfig({
           // projects above, one viewport at a time; each resets the fixtures first.
           {
             name: 'admin-flows-1440',
-            testMatch: /admin-flows\/.*\.spec\.ts/,
+            testMatch: /e2e\/admin-flows\/.*\.spec\.ts/,
             dependencies: ['admin-375', 'admin-1024', 'admin-1440'],
             timeout: 120_000,
             use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
           },
           {
             name: 'admin-flows-375',
-            testMatch: /admin-flows\/.*\.spec\.ts/,
+            testMatch: /e2e\/admin-flows\/.*\.spec\.ts/,
             dependencies: ['admin-flows-1440'],
             timeout: 120_000,
             use: {
@@ -159,7 +159,7 @@ export default defineConfig({
           // menu: they change fixtures and dishes, so they run last, on their own.
           {
             name: 'admin-timing-1440',
-            testMatch: /admin-timing\/.*\.spec\.ts/,
+            testMatch: /e2e\/admin-timing\/.*\.spec\.ts/,
             dependencies: ['admin-flows-375'],
             timeout: 180_000,
             use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
@@ -168,14 +168,14 @@ export default defineConfig({
           // by hand, so it runs after everything else, at 1440 and at the design's 375 × 667.
           {
             name: 'rating-flows-1440',
-            testMatch: /rating-flows\/.*\.spec\.ts/,
+            testMatch: /e2e\/rating-flows\/.*\.spec\.ts/,
             dependencies: ['admin-timing-1440'],
             timeout: 120_000,
             use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
           },
           {
             name: 'rating-flows-375',
-            testMatch: /rating-flows\/.*\.spec\.ts/,
+            testMatch: /e2e\/rating-flows\/.*\.spec\.ts/,
             dependencies: ['rating-flows-1440'],
             timeout: 120_000,
             use: {
