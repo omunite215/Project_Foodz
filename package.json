@@ -28,6 +28,7 @@
     "seed:promotions": "tsx prisma/seed-promotions.ts",
     "seed:menu-admin": "tsx prisma/seed-menu-admin.ts",
     "seed:analytics": "tsx prisma/seed-analytics.ts",
+    "seed:demo": "tsx prisma/seed-demo.ts",
     "db:studio": "prisma studio",
     "test": "vitest run",
     "test:unit": "vitest run --project unit",
