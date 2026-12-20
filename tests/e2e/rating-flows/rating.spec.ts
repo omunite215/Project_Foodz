@@ -170,7 +170,10 @@ test('Priya rates her order from the list, sees her summary, edits it and finds 
   ).toBeVisible();
   await expectNoAxeViolations(page);
   await flip(shared, false);
-  await expect(list.getByText('Only the Foodz team reads this.')).toBeVisible();
+  // Off, the switch says again what sharing would do.
+  await expect(
+    list.getByText(/^Your stars and comment show on the Samgyeopsal page with your first name/),
+  ).toBeVisible();
   await flip(shared, true);
   await expect(
     list.getByText('Shared. It goes on the dish’s page once our team has read it.'),
