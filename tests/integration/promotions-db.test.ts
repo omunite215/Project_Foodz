@@ -282,11 +282,9 @@ describe('campaigns under row-level security', () => {
     }
   });
 
-  it('gives the analytics role only live campaigns and nothing of the history', async () => {
-    const rows = await readonly.$queryRaw<{ id: string }[]>`
-      SELECT id::text AS id FROM campaigns WHERE id = ANY (${[liveId, draftId, pausedId]}::uuid[])`;
-    expect(rows.map((row) => row.id)).toEqual([liveId]);
+  it('gives the analytics role nothing of campaigns or their history (F16 read-only cut)', async () => {
     for (const table of [
+      'campaigns',
       'campaign_versions',
       'campaign_events',
       'coupon_events',

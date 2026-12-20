@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
-import { getLegalPage } from '@/server/modules/content/service';
+import { getLegalPage } from '@/server/modules/content/public';
 import { ApplyForm } from '@/components/partner/apply/apply-form';
 import { ApplyGate } from '@/components/partner/apply-gate';
 import { STORE_TIME_ZONE } from '@/lib/order-text';

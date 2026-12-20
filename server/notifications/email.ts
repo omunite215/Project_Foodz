@@ -10,16 +10,104 @@ const transporter =
   globalThis.foodzMailer ?? createTransport(process.env.SMTP_URL ?? 'smtp://127.0.0.1:1025');
 if (process.env.NODE_ENV !== 'production') globalThis.foodzMailer = transporter;
 
+/**
+ * F17 §6.1: the only extra headers an email may carry. `List-Unsubscribe` is exactly one https
+ * address on the site's own origin in angle brackets (no mailto: Foodz reads no mail), and
+ * `List-Unsubscribe-Post` the RFC 8058 one-click value. Anything else is refused, so no caller
+ * can inject a header.
+ */
+export interface EmailHeaders {
+  'List-Unsubscribe'?: string;
+  'List-Unsubscribe-Post'?: 'List-Unsubscribe=One-Click';
+}
+
 export interface Email {
   to: string;
   subject: string;
   text: string;
   html: string;
+  /** F14: where the person's answer goes (the store's contact address). */
+  replyTo?: string;
+  /**
+   * `<logId@domain>` for emails deliverEmail sends, so a report finds its log row; F14's
+   * `<contact-reply-{id}@domain>` keeps a retried reply one email in the person's mailbox.
+   */
+  messageId?: string;
+  headers?: EmailHeaders;
 }
 
-export async function sendEmail(email: Email) {
-  await transporter.sendMail({ from: process.env.EMAIL_FROM, ...email });
-  logger.info({ subject: email.subject }, 'email sent');
+export interface Sent {
+  providerMessageId: string | null;
+}
+
+/** The email service refused the message for good (a 5xx reply): retrying won't help. */
+export class EmailRefused extends Error {
+  constructor(readonly code: number) {
+    super('email refused');
+    this.name = 'EmailRefused';
+  }
+}
+
+export function checkEmailHeaders(headers: Record<string, unknown>, siteUrl: string): EmailHeaders {
+  const origin = new URL(siteUrl).origin;
+  const checked: EmailHeaders = {};
+  for (const [name, value] of Object.entries(headers)) {
+    if (typeof value !== 'string') throw new Error(`email header ${name} is not text`);
+    if (name === 'List-Unsubscribe') {
+      const match = /^<(https:\/\/[^\s<>,]+)>$/.exec(value);
+      if (!match?.[1] || new URL(match[1]).origin !== origin) {
+        throw new Error('List-Unsubscribe must be one https address on this site');
+      }
+      checked['List-Unsubscribe'] = value;
+    } else if (name === 'List-Unsubscribe-Post') {
+      if (value !== 'List-Unsubscribe=One-Click') throw new Error('bad List-Unsubscribe-Post');
+      checked['List-Unsubscribe-Post'] = value;
+    } else {
+      throw new Error(`email header ${name} is not allowed`);
+    }
+  }
+  return checked;
+}
+
+const MESSAGE_ID = /^<(?:contact-reply-)?[0-9a-f-]{36}@[a-z0-9.-]+>$/;
+
+/** The provider's id in the SMTP answer (`250 Ok <id>` and the like), else null. */
+export function providerIdFrom(response: unknown): string | null {
+  if (typeof response !== 'string') return null;
+  const match = /^250[ -](?:Ok |OK )?(?:queued as )?<?([A-Za-z0-9._@-]{6,200})>?/.exec(response);
+  return match?.[1] ?? null;
+}
+
+const responseCode = (error: unknown): number | null => {
+  if (!error || typeof error !== 'object' || !('responseCode' in error)) return null;
+  return typeof error.responseCode === 'number' ? error.responseCode : null;
+};
+
+export async function sendEmail(email: Email): Promise<Sent> {
+  const headers = email.headers
+    ? checkEmailHeaders({ ...email.headers }, process.env.NEXT_PUBLIC_SITE_URL ?? '')
+    : undefined;
+  if (email.messageId !== undefined && !MESSAGE_ID.test(email.messageId)) {
+    throw new Error('bad message id');
+  }
+  try {
+    const info: { response?: unknown } = await transporter.sendMail({
+      from: process.env.EMAIL_FROM,
+      to: email.to,
+      subject: email.subject,
+      text: email.text,
+      html: email.html,
+      ...(email.replyTo && { replyTo: email.replyTo }),
+      ...(email.messageId && { messageId: email.messageId }),
+      ...(headers && { headers: { ...headers } }),
+    });
+    logger.info({ subject: email.subject }, 'email sent');
+    return { providerMessageId: providerIdFrom(info.response) };
+  } catch (error) {
+    const code = responseCode(error);
+    if (code !== null && code >= 500) throw new EmailRefused(code);
+    throw error;
+  }
 }
 
 const escape = (value: string) => value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -54,21 +142,38 @@ export function actionEmail(options: {
   action: string;
   url: string;
   footer?: string[];
+  /** Small links under the footer lines ("Manage your notifications", "Unsubscribe"). */
+  footerLinks?: { label: string; url: string }[];
 }) {
-  const { heading, message, action, url, footer = [] } = options;
+  const { heading, message, action, url, footer = [], footerLinks = [] } = options;
+  const links = footerLinks.length
+    ? `\n<p style="${SMALL_STYLE}">${footerLinks
+        .map(
+          (link) => `<a href="${escape(link.url)}" style="color:#03850a">${escape(link.label)}</a>`,
+        )
+        .join(' · ')}</p>`
+    : '';
   return {
-    text: [heading, message, `${action}: ${url}`, ...footer].join('\n\n'),
+    text: [
+      heading,
+      message,
+      `${action}: ${url}`,
+      ...footer,
+      ...footerLinks.map((link) => `${link.label}: ${link.url}`),
+    ].join('\n\n'),
     html: layout(
       heading,
       `<p style="${TEXT_STYLE}">${escape(message)}</p>
 <p style="margin:0 0 24px"><a href="${escape(url)}" style="${BUTTON_STYLE}">${escape(action)}</a></p>
 <p style="${SMALL_STYLE}">If the button doesn't work, copy this link into your browser:</p>
 <p style="${SMALL_STYLE};word-break:break-all"><a href="${escape(url)}" style="color:#03850a">${escape(url)}</a></p>
-${footer.map((line) => `<p style="${SMALL_STYLE}">${escape(line)}</p>`).join('\n')}`,
+${footer.map((line) => `<p style="${SMALL_STYLE}">${escape(line)}</p>`).join('\n')}${links}`,
     ),
   };
 }
 
+const PRE_STYLE =
+  'font-size:16px;line-height:1.5;color:#23262f;margin:0 0 24px;white-space:pre-wrap;overflow-wrap:anywhere';
 const QUOTE_STYLE =
   'font-size:16px;line-height:1.5;color:#353945;margin:0 0 24px;border-left:3px solid #e6e8ec;padding-left:12px;white-space:pre-wrap';
 
@@ -79,13 +184,15 @@ const QUOTE_STYLE =
  */
 export function letterEmail(options: {
   heading: string;
-  paragraphs: (string | { quote: string })[];
+  paragraphs: (string | { quote: string } | { preformatted: string })[];
   action?: string;
   url?: string;
   footer?: string[];
 }) {
   const { heading, paragraphs, action, url, footer = [] } = options;
-  const plain = paragraphs.map((p) => (typeof p === 'string' ? p : p.quote));
+  const plain = paragraphs.map((p) =>
+    typeof p === 'string' ? p : 'quote' in p ? p.quote : p.preformatted,
+  );
   const link = action && url ? { action, url } : null;
   const button = link
     ? `<p style="margin:0 0 24px"><a href="${escape(link.url)}" style="${BUTTON_STYLE}">${escape(link.action)}</a></p>
@@ -103,7 +210,9 @@ export function letterEmail(options: {
         .map((p) =>
           typeof p === 'string'
             ? `<p style="${TEXT_STYLE}">${escape(p)}</p>`
-            : `<p style="${QUOTE_STYLE}">${escape(p.quote)}</p>`,
+            : 'quote' in p
+              ? `<p style="${QUOTE_STYLE}">${escape(p.quote)}</p>`
+              : `<p style="${PRE_STYLE}">${escape(p.preformatted)}</p>`,
         )
         .join('\n')}
 ${button}${footer.map((line) => `<p style="${SMALL_STYLE}">${escape(line)}</p>`).join('\n')}`,

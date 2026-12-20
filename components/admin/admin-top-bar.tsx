@@ -4,6 +4,7 @@ import { Menu, PanelLeft } from 'lucide-react';
 import Image from 'next/image';
 import type { ReactNode } from 'react';
 import { LogoLink } from '@/components/layout/logo';
+import { BellLink } from '@/components/notifications/bell-link';
 import { Button } from '@/components/ui/button';
 import { useSidebar } from '@/components/ui/sidebar';
 import { cn } from '@/lib/utils';
@@ -92,6 +93,9 @@ export function AdminTopBar({
       {status ? <div className="flex shrink-0 items-center gap-2">{status}</div> : null}
       <div className="ml-auto flex shrink-0 items-center gap-1.5 md:gap-2">
         {end}
+        {shell.bell ? (
+          <BellLink userId={shell.bell.userId} surface="staff" initialCount={shell.bell.count} />
+        ) : null}
         {shell.frame === 'sidebar' ? null : (
           <StaffAccountMenu user={shell.user} kitchen={shell.frame === 'kitchen'} />
         )}

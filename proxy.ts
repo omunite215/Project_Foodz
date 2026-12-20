@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from 'next/server';
+import { LOWERCASE_PATHS } from '@/lib/content/items';
 import { REQUEST_PATH_HEADER, REQUEST_SEARCH_HEADER } from '@/lib/request-path';
 import { buildCsp, originOf, permissionsPolicy, storageOrigins } from '@/server/security/csp';
 
@@ -17,6 +18,15 @@ export function proxy(request: NextRequest) {
         'permissions-policy': permissionsPolicy('/'),
       },
     });
+  }
+
+  // F15 C §8.5: a site page's address in capitals (/Terms) goes to its lowercase form, query kept.
+  // An exact list, so nothing else is lowercased.
+  const lower = request.nextUrl.pathname.toLowerCase();
+  if (lower !== request.nextUrl.pathname && LOWERCASE_PATHS.has(lower)) {
+    const target = request.nextUrl.clone();
+    target.pathname = lower;
+    return NextResponse.redirect(target, 308);
   }
 
   const nonce = btoa(crypto.randomUUID());

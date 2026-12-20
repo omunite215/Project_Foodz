@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  Bell,
   CreditCard,
   Download,
   Heart,
@@ -29,11 +30,14 @@ interface Section {
   /** The side nav's longer label. */
   longLabel?: string;
   icon: LucideIcon;
+  /** F17 (design 1.4): in the side nav only; the phone bar's eight cells are full. */
+  sideOnly?: boolean;
 }
 
 const SECTIONS: readonly Section[] = [
   { href: '/account', label: 'Account', icon: UserRound },
   { href: '/account/orders', label: 'Orders', icon: Receipt },
+  { href: '/account/notifications', label: 'Notifications', icon: Bell, sideOnly: true },
   // F10 (design 1.19): "Credit" on the phone bar.
   { href: '/account/credit', label: 'Credit', longLabel: 'Store credit', icon: Ticket },
   { href: '/account/favorites', label: 'Favorites', icon: Heart },
@@ -43,12 +47,14 @@ const SECTIONS: readonly Section[] = [
   { href: '/account/privacy', label: 'Privacy', longLabel: 'Privacy and data', icon: Download },
 ];
 
+const BAR_SECTIONS = SECTIONS.filter((section) => !section.sideOnly);
+
 const isCurrent = (href: string, pathname: string) =>
   href === '/account' ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
 
 /** Pages with their own "Back to…" link instead of the phone nav bar. */
 const isSubPage = (pathname: string) =>
-  /^\/account\/(addresses\/[^/]+|privacy\/delete)\/?$/.test(pathname);
+  /^\/account\/(addresses\/[^/]+|privacy\/delete|notifications(\/settings)?)\/?$/.test(pathname);
 
 /**
  * Where each section sits in the phone bar (F4 design 1.2, F10 1.19): 3 + 3 + 2 under 360 px,
@@ -67,7 +73,7 @@ export function AccountNavBar() {
   return (
     <nav aria-label="Account" className="mb-8 md:mb-10 lg:hidden">
       <ul className="mx-auto grid grid-cols-3 gap-1 rounded-lg bg-white p-1.5 shadow-card min-[360px]:grid-cols-12 md:max-w-[768px] md:grid-cols-8">
-        {SECTIONS.map((section, index) => {
+        {BAR_SECTIONS.map((section, index) => {
           const current = isCurrent(section.href, pathname);
           const Icon = section.icon;
           return (

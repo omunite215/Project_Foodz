@@ -498,8 +498,23 @@ export interface BoardSnapshot {
   /** Dishes sold out right now, for the strip, the count and the New-card chips (design 4.4). */
   soldOut: SoldOutDish[];
   can: BoardAbilities;
+  /**
+   * F18 A281: new orders paused, and whether this person may pause or resume (a real ADMIN).
+   * Every board role sees the state; only ADMIN gets the buttons.
+   */
+  pause?: BoardPauseState;
   /** False when realtime isn't set up on this machine: poll every 10 s and say so (A12.6). */
   realtime: { configured: boolean };
+}
+
+/** The board's store block for pausing new orders (F18 design 7). */
+export interface BoardPauseState {
+  state: 'open' | 'closed' | 'paused';
+  words: string;
+  pausedUntil: string | null;
+  canPause: boolean;
+  pauseOptions: (15 | 30 | 60)[];
+  untilClosingWords: string | null;
 }
 
 /** An order that left the board, with why, for "Order 1043 was cancelled by …" (A3.7). */

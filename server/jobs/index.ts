@@ -1,8 +1,10 @@
 import 'server-only';
 import type { InngestFunction } from 'inngest';
 import { accountEmail } from './functions/account-email';
+import { auditRetention } from './functions/audit';
 import { campaignSchedule, campaignSweep } from './functions/campaigns';
 import { demoNightlyReset, earningsReconcile, ratingReminder } from './functions/earnings';
+import { contactReplySend } from './functions/inbox';
 import { cancelUnpaidForHiddenDishJob } from './functions/menu';
 import { cropMenuPhotoJob, menuPhotoCleanup } from './functions/menu-photos';
 import {
@@ -18,6 +20,7 @@ import {
   withdrawOnOffline,
 } from './functions/dispatch';
 import { notificationEmail } from './functions/notification-email';
+import { notificationsPurge } from './functions/notifications-purge';
 import { orderEmail } from './functions/order-email';
 import { orderExpiry } from './functions/order-expiry';
 import { orderRefund } from './functions/order-refund';
@@ -54,9 +57,12 @@ import {
 /** Every background function the app serves at /api/inngest. */
 export const functions: InngestFunction.Any[] = [
   accountEmail,
+  auditRetention,
   campaignSchedule,
   campaignSweep,
+  contactReplySend,
   notificationEmail,
+  notificationsPurge,
   processUploadJob,
   cropMenuPhotoJob,
   menuPhotoCleanup,

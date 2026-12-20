@@ -23,6 +23,7 @@ import {
   resetPartnerFixtures,
 } from './partners';
 import { menuItems, seedDishesOnMenu, seedPhotoCredits } from './menu';
+import { countWords, plainText } from '../../lib/content/document';
 import { escapeHtml } from './rich-text';
 
 /*
@@ -492,15 +493,26 @@ export async function seedDatabase(prisma: PrismaClient, config: SeedConfig): Pr
       }
 
       // -------------------------------------------------------------- site pages
+      // F15: the migration makes every page's row; a page without a live version gets v1 here.
       for (const page of contentPages) {
         const existing = await tx.contentPage.findUnique({
           where: { slug: page.slug },
-          select: { id: true },
+          select: { id: true, publishedVersionId: true },
         });
-        if (existing) continue;
-        const pageId = uuidv7();
+        if (existing?.publishedVersionId) continue;
+        const pageId = existing?.id ?? uuidv7();
         const versionId = uuidv7();
-        await tx.contentPage.create({ data: { id: pageId, slug: page.slug, title: page.title } });
+        if (!existing) {
+          await tx.contentPage.create({
+            data: {
+              id: pageId,
+              slug: page.slug,
+              kind: 'PAGE',
+              title: page.title,
+              workingCopy: page.body.json,
+            },
+          });
+        }
         await tx.contentVersion.create({
           data: {
             id: versionId,
@@ -511,11 +523,18 @@ export async function seedDatabase(prisma: PrismaClient, config: SeedConfig): Pr
             contentHtml: page.body.html,
             publishedById: admin.id,
             publishedAt: now,
+            how: 'SEED',
+            wordCount: countWords(plainText(page.body.json)),
           },
         });
         await tx.contentPage.update({
           where: { id: pageId },
-          data: { publishedVersionId: versionId },
+          data: {
+            publishedVersionId: versionId,
+            title: page.title,
+            workingCopy: page.body.json,
+            hasChanges: false,
+          },
         });
         count('contentPages', true);
       }
@@ -554,6 +573,10 @@ export async function seedDatabase(prisma: PrismaClient, config: SeedConfig): Pr
           select: { id: true },
         });
         if (existing) continue;
+        const tagRows = await tx.tag.findMany({
+          where: { slug: { in: post.tags } },
+          select: { id: true, slug: true },
+        });
         await tx.blogPost.create({
           data: {
             slug: post.slug,
@@ -561,12 +584,17 @@ export async function seedDatabase(prisma: PrismaClient, config: SeedConfig): Pr
             excerpt: post.excerpt,
             coverKey: '/Blog/blog1.png',
             content: post.body.json,
-            contentHtml: post.body.html,
-            status: 'PUBLISHED',
+            wordCount: countWords(plainText(post.body.json)),
             featured: post.featured,
             authorId: admin.id,
-            publishedAt: post.publishedAt,
-            tags: { connect: post.tags.map((slug) => ({ slug })) },
+            firstPublishedAt: post.publishedAt,
+            editedAt: post.publishedAt,
+            tags: {
+              create: post.tags.flatMap((slug, index) => {
+                const tag = tagRows.find((row) => row.slug === slug);
+                return tag ? [{ tagId: tag.id, position: index + 1 }] : [];
+              }),
+            },
           },
         });
         count('blogPosts', true);
@@ -594,6 +622,70 @@ const seedPhotoCreditRows = () =>
     license: credit.license,
   }));
 
+/**
+ * F15: Contact and footer and Search and sharing get v1 from the store settings when they have no
+ * live version (a database the migration found without settings). Answers how many it published.
+ */
+async function seedSiteTexts(tx: Tx, now: Date) {
+  const settings = await tx.siteSettings.findUnique({
+    where: { id: 1 },
+    select: {
+      contactPhone: true,
+      contactEmail: true,
+      contactLine: true,
+      hoursNote: true,
+      footerLine: true,
+      seo: true,
+    },
+  });
+  if (!settings) return 0;
+  const seo =
+    settings.seo !== null && typeof settings.seo === 'object' && !Array.isArray(settings.seo)
+      ? settings.seo
+      : {};
+  const digits = `+${settings.contactPhone.replace(/[^0-9]/g, '')}`;
+  const values = {
+    'contact-and-footer': {
+      phone: /^\+1[2-9][0-9]{9}$/.test(digits) ? digits : settings.contactPhone,
+      email: settings.contactEmail.toLowerCase(),
+      contactLine: settings.contactLine,
+      hoursNote: settings.hoursNote,
+      footerLine: settings.footerLine,
+    },
+    'search-and-sharing': {
+      homeTitle: typeof seo.title === 'string' ? seo.title : '',
+      description: typeof seo.description === 'string' ? seo.description : '',
+      picture: null,
+    },
+  } as const;
+  let published = 0;
+  for (const [slug, copy] of Object.entries(values)) {
+    const page = await tx.contentPage.findUnique({
+      where: { slug },
+      select: { id: true, title: true, publishedVersionId: true },
+    });
+    if (!page || page.publishedVersionId) continue;
+    const versionId = uuidv7();
+    await tx.contentVersion.create({
+      data: {
+        id: versionId,
+        pageId: page.id,
+        version: 1,
+        title: page.title,
+        content: copy,
+        publishedAt: now,
+        how: 'SEED',
+      },
+    });
+    await tx.contentPage.update({
+      where: { id: page.id },
+      data: { publishedVersionId: versionId, workingCopy: copy, hasChanges: false },
+    });
+    published += 1;
+  }
+  return published;
+}
+
 export async function seedCatalog(tx: Tx, options: { now: Date; updatedById?: string }) {
   let siteSettingsCreated = 0;
   const settings = await tx.siteSettings.findUnique({ where: { id: 1 }, select: { id: true } });
@@ -604,6 +696,7 @@ export async function seedCatalog(tx: Tx, options: { now: Date; updatedById?: st
     await tx.$executeRaw`UPDATE site_settings SET location = ST_SetSRID(ST_MakePoint(${siteSettings.lng}, ${siteSettings.lat}), 4326)::geography WHERE id = 1`;
     siteSettingsCreated = 1;
   }
+  const siteTexts = await seedSiteTexts(tx, options.now);
 
   const menu = await tx.menuItem.createMany({
     data: seedDishesOnMenu(options.now),
@@ -708,6 +801,7 @@ export async function seedCatalog(tx: Tx, options: { now: Date; updatedById?: st
 
   return {
     siteSettings: siteSettingsCreated,
+    siteTexts,
     menuItems: menu.count,
     coupons: couponsCreated,
     campaigns: campaignsCreated,
@@ -857,6 +951,7 @@ async function correctParagraph(
     where: { slug },
     select: {
       id: true,
+      hasChanges: true,
       publishedVersion: { select: { title: true, content: true, contentHtml: true } },
     },
   });
@@ -883,9 +978,20 @@ async function correctParagraph(
       contentHtml: current.contentHtml.replaceAll(oldParagraph, `>${escapeHtml(to)}<`),
       publishedById,
       publishedAt: now,
+      how: 'SEED',
+      wordCount: countWords(plainText(content)),
     },
   });
-  await tx.contentPage.update({ where: { id: page.id }, data: { publishedVersionId: versionId } });
+  // F15: a page nobody is editing keeps its working copy equal to what customers see.
+  await tx.contentPage.update({
+    where: { id: page.id },
+    data: {
+      publishedVersionId: versionId,
+      ...(page.hasChanges
+        ? {}
+        : { workingCopy: content ?? undefined, title: current.title, hasChanges: false }),
+    },
+  });
   return true;
 }
 

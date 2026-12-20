@@ -15,7 +15,7 @@ import {
   passwordWasReset,
   receivesAccountEmail,
 } from '@/server/modules/account/identity';
-import { currentTermsVersion } from '@/server/modules/content/service';
+import { currentTermsVersion } from '@/server/modules/content/public';
 import { queueAccountEmail } from '@/server/modules/notifications/account-email';
 import { banGate } from '@/server/modules/users/ban-gate';
 import { twoFactorChallenge } from './challenge';

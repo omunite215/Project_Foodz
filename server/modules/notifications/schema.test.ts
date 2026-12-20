@@ -12,7 +12,25 @@ const valid = {
 describe('notifyInput', () => {
   it('accepts a notification and defaults to no email', () => {
     expect(notifyInput.parse(valid)).toEqual({ ...valid, email: false });
-    expect(notifyInput.parse({ ...valid, link: undefined, email: true }).email).toBe(true);
+    expect(
+      notifyInput.parse({ ...valid, type: 'support.warning', link: undefined, email: true }).email,
+    ).toBe(true);
+  });
+
+  it('refuses types outside the map, and email for kinds whose email can’t be turned off', () => {
+    expect(notifyInput.safeParse({ ...valid, type: 'promo' }).success).toBe(false);
+    expect(notifyInput.safeParse({ ...valid, type: 'refund.approved' }).success).toBe(false);
+    expect(notifyInput.safeParse({ ...valid, email: true }).success).toBe(false);
+    expect(notifyInput.safeParse({ ...valid, type: 'help.answered', email: true }).success).toBe(
+      false,
+    );
+  });
+
+  it('takes a dedupe key made of ids only', () => {
+    expect(notifyInput.parse({ ...valid, dedupeKey: 'help:0196a1b2' }).dedupeKey).toBe(
+      'help:0196a1b2',
+    );
+    expect(notifyInput.safeParse({ ...valid, dedupeKey: 'Help me!' }).success).toBe(false);
   });
 
   it.each([

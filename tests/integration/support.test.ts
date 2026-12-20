@@ -13,6 +13,7 @@ import { openAllDay, restoreHours } from './support/checkout';
 import { approvedPartner, quietDispatch, type TestPartner } from './support/dispatch';
 import { signedInAgo, type StaffMember, staffMember } from './support/staff';
 import { fixtureOrderNumber } from './support/order-number';
+import { seededDishOnMenu } from './support/seeded-dishes';
 
 /*
  * F10 against the real database (contract §1–§7): who reads what, filing once, the window, the
@@ -254,6 +255,7 @@ beforeAll(async () => {
   await migrator.$transaction((tx) => seedCatalog(tx, { now: new Date() }), { timeout: 60_000 });
   await openAllDay(migrator);
   dishes = await migrator.menuItem.findMany({
+    where: seededDishOnMenu,
     take: 2,
     orderBy: { slug: 'asc' },
     select: { id: true },

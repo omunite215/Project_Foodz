@@ -2,17 +2,24 @@
 
 import {
   Bike,
+  FileText,
+  LifeBuoy,
+  ChartColumn,
   LogOut,
+  Mail,
   Map as MapIcon,
   Megaphone,
+  MessageSquareQuote,
+  Newspaper,
   Settings,
   SquareKanban,
   Store,
   TicketPercent,
-  Wallet,
-  LifeBuoy,
   UsersRound,
+  ScrollText,
+  SlidersHorizontal,
   UtensilsCrossed,
+  Wallet,
 } from 'lucide-react';
 import type { Route } from 'next';
 import Image from 'next/image';
@@ -59,8 +66,12 @@ import { roleLabel, useStaffShell } from './staff-shell-context';
  */
 
 const SCREENS = {
+  overview: { label: 'Overview', href: '/admin/overview' satisfies Route, icon: ChartColumn },
   orderBoard: { label: 'Order board', href: '/admin/orders' satisfies Route, icon: SquareKanban },
   support: { label: 'Support', href: '/admin/support' satisfies Route, icon: LifeBuoy },
+  // F14: the contact inbox and review moderation, after support; no count badge (cut, C16).
+  messages: { label: 'Messages', href: '/admin/messages' satisfies Route, icon: Mail },
+  reviews: { label: 'Reviews', href: '/admin/reviews' satisfies Route, icon: MessageSquareQuote },
   // F11 1.1: no count badge (nothing on the list needs action).
   users: { label: 'Users', href: '/admin/users' satisfies Route, icon: UsersRound },
   liveMap: { label: 'Live map', href: '/admin/map' satisfies Route, icon: MapIcon },
@@ -70,10 +81,24 @@ const SCREENS = {
   menu: { label: 'Menu', href: '/admin/menu' satisfies Route, icon: UtensilsCrossed },
   campaigns: { label: 'Campaigns', href: '/admin/campaigns' satisfies Route, icon: Megaphone },
   coupons: { label: 'Coupons', href: '/admin/coupons' satisfies Route, icon: TicketPercent },
+  // F13: the blog's posts and tags.
+  blog: { label: 'Blog', href: '/admin/blog' satisfies Route, icon: Newspaper },
+  // F15: the site's pages and texts, after the blog.
+  content: { label: 'Site content', href: '/admin/content' satisfies Route, icon: FileText },
+  // F18: the admin's own tools after another separator.
+  auditLog: { label: 'Audit log', href: '/admin/audit' satisfies Route, icon: ScrollText },
+  storeSettings: {
+    label: 'Store settings',
+    href: '/admin/settings' satisfies Route,
+    icon: SlidersHorizontal,
+  },
 } as const;
 
 /** The day's operations come first; promotions follow a separator when there is anything above. */
-const PROMOTIONS = new Set<string>(['menu', 'campaigns', 'coupons']);
+const PROMOTIONS = new Set<string>(['menu', 'campaigns', 'coupons', 'blog', 'content']);
+const ADMIN_TOOLS = new Set<string>(['auditLog', 'storeSettings']);
+const groupOf = (screen: string | undefined) =>
+  screen && PROMOTIONS.has(screen) ? 1 : screen && ADMIN_TOOLS.has(screen) ? 2 : 0;
 
 /** Screens the sidebar links to; one the server lists before its page exists stays out. */
 const isListed = (screen: string): screen is keyof typeof SCREENS => screen in SCREENS;
@@ -210,9 +235,9 @@ export function AdminSidebar() {
               {listedScreens.map((screen, index, listed) => {
                 const item = SCREENS[screen];
                 const firstPromotion =
-                  PROMOTIONS.has(screen) &&
+                  groupOf(screen) > 0 &&
                   index > 0 &&
-                  !PROMOTIONS.has(listed[index - 1] ?? 'campaigns');
+                  groupOf(listed[index - 1]) !== groupOf(screen);
                 const Icon = item.icon;
                 const current = isCurrent(item.href, pathname);
                 const count =

@@ -109,11 +109,18 @@ export interface CatalogSnapshot {
     contactPhone: string;
     contactEmail: string;
     footerLinks: unknown;
+    /** F15: Contact and footer's words; optional so older fixtures still compile. */
+    contactLine?: string;
+    hoursNote?: string | null;
+    footerLine?: string;
     timezone: string;
     openingHours: unknown;
     deliveryRadiusKm: number;
     baseDeliveryFeeCents: number;
     perKmFeeCents: number;
+    /** F18: new orders paused until then (an ISO string once cached). */
+    ordersPausedUntil?: string | Date | null;
+    ordersPausedUntilClosing?: boolean;
   };
   dishes: SnapshotDish[];
   bestSellerIds: string[];
@@ -322,11 +329,16 @@ export function readCatalogSnapshot(at = new Date()): Promise<CatalogSnapshot> {
         contactPhone: settings.contactPhone,
         contactEmail: settings.contactEmail,
         footerLinks: settings.footerLinks,
+        contactLine: settings.contactLine,
+        hoursNote: settings.hoursNote,
+        footerLine: settings.footerLine,
         timezone: settings.timezone,
         openingHours: settings.openingHours,
         deliveryRadiusKm: settings.deliveryRadiusKm,
         baseDeliveryFeeCents: settings.baseDeliveryFeeCents,
         perKmFeeCents: settings.perKmFeeCents,
+        ordersPausedUntil: settings.ordersPausedUntil?.toISOString() ?? null,
+        ordersPausedUntilClosing: settings.ordersPausedUntilClosing,
       },
       dishes: dishes.map(toSnapshotDish),
       bestSellerIds,

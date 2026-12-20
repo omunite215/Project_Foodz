@@ -14,7 +14,7 @@ describe('the staff shell with campaigns and coupons (F12 §15)', () => {
   it('sends a content editor to campaigns, with the menu before them, and no coupons', () => {
     expect(staffShellOf(facts('content_editor'), null, now)).toMatchObject({
       kind: 'staff',
-      screens: ['menu', 'campaigns'],
+      screens: ['overview', 'menu', 'campaigns', 'blog', 'content'],
       home: '/admin/campaigns',
       sidebar: true,
     });
@@ -34,6 +34,27 @@ describe('the staff shell with campaigns and coupons (F12 §15)', () => {
   });
 });
 
+describe('the overview in the staff shell (F16 A214.1)', () => {
+  it('lists the overview first for admin, the demo admin, support and the content editor', () => {
+    for (const [role, isDemo] of [
+      ['admin', false],
+      ['admin', true],
+      ['support', false],
+      ['content_editor', false],
+    ] as const) {
+      const shell = staffShellOf(facts(role, isDemo), null, now);
+      expect(shell.kind === 'staff' && shell.screens[0]).toBe('overview');
+    }
+  });
+
+  it('never lists it for the kitchen, and keeps every home as it was', () => {
+    const kitchen = staffShellOf(facts('kitchen'), null, now);
+    expect(kitchen.kind === 'staff' && kitchen.screens).not.toContain('overview');
+    expect(staffShellOf(facts('admin'), null, now)).toMatchObject({ home: '/admin/orders' });
+    expect(staffShellOf(facts('support'), null, now)).toMatchObject({ home: '/admin/orders' });
+  });
+});
+
 describe('the staff shell with the menu (F12.5 §11)', () => {
   it('lists the menu before campaigns for admins and the demo admin, never for support or the kitchen', () => {
     for (const shell of [
@@ -47,6 +68,22 @@ describe('the staff shell with the menu (F12.5 §11)', () => {
     for (const role of ['support', 'kitchen']) {
       const shell = staffShellOf(facts(role), null, now);
       expect(shell.kind === 'staff' && shell.screens).not.toContain('menu');
+    }
+  });
+});
+
+describe('the staff shell with the blog (F13)', () => {
+  it('gives the blog to content editors, admins and the demo admin, never to support or the kitchen', () => {
+    for (const shell of [
+      staffShellOf(facts('content_editor'), null, now),
+      staffShellOf(facts('admin'), null, now),
+      staffShellOf(facts('admin', true), null, now),
+    ]) {
+      expect(shell.kind === 'staff' && shell.screens).toContain('blog');
+    }
+    for (const role of ['support', 'kitchen']) {
+      const shell = staffShellOf(facts(role), null, now);
+      expect(shell.kind === 'staff' && shell.screens).not.toContain('blog');
     }
   });
 });

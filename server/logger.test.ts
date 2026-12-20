@@ -123,6 +123,19 @@ describe('logger redaction', () => {
     expect(line).toMatchObject({ kind: 'hidden' });
   });
 
+  it("hides F15's contact and footer words, keeping the item (brief §5)", () => {
+    const line = capture({
+      parsedInput: {
+        slug: 'contact-and-footer',
+        values: { contactLine: SECRET, hoursNote: SECRET, footerLine: SECRET },
+      },
+      settings: { contactLine: SECRET, footerLine: SECRET },
+      contactLine: SECRET,
+    });
+    expect(JSON.stringify(line)).not.toContain(SECRET);
+    expect(JSON.stringify(line)).toContain('contact-and-footer');
+  });
+
   it('hides one level down for any parent', () => {
     const line = capture({
       user: { email: SECRET, newEmail: SECRET },
@@ -224,5 +237,28 @@ describe('logged errors (security S4)', () => {
       pino.symbols.serializersSym
     ];
     expect(serializers?.err).toBe(serializeError);
+  });
+});
+
+describe('logger redaction of unsubscribe tokens (F17 §7.1)', () => {
+  const token = 'AQGZAbcdEFGHijklMNOPqrstUVWXyz0123456789-_AbC';
+
+  it('writes no token from a path, a message or a field named token', () => {
+    const lines: string[] = [];
+    const log = createLogger({ write: (line: string) => lines.push(line) });
+    log.info(
+      {
+        path: `/unsubscribe/${token}`,
+        request: { pathname: `https://foodz.example/api/unsubscribe/${token}?x=1` },
+        token,
+        list: ['/api/unsubscribe/' + token],
+      },
+      `opened /unsubscribe/${token}`,
+    );
+    log.warn(`one-click /api/unsubscribe/${token}`);
+    const text = lines.join('\n');
+    expect(text).not.toContain(token);
+    expect(text).toContain('/unsubscribe/[token]');
+    expect(text).toContain('/api/unsubscribe/[token]?x=1');
   });
 });

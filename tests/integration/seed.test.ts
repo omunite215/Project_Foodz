@@ -24,7 +24,13 @@ import {
 } from '../../prisma/seeding/board';
 import { quoteCart } from '@/server/modules/cart/service';
 import { quote } from '@/server/modules/cart/pricing';
-import { currentTermsVersion, getLegalPage } from '@/server/modules/content/service';
+
+const SEEDED_POST_SLUGS = [
+  'how-we-make-kimchi',
+  'a-short-guide-to-thai-curries',
+  'banh-khot-at-home',
+];
+import { currentTermsVersion, getLegalPage } from '@/server/modules/content/public';
 import { redis } from '@/server/redis';
 import {
   coupons,
@@ -103,7 +109,12 @@ const addressCount = (userId: string) =>
 
 describe('seed', () => {
   it('adds the menu, store settings, pages, promotions and blog posts', async () => {
-    expect(await migrator.menuItem.count()).toBe(menuItems.length);
+    // Other suites add dishes of their own; count the seeded ones.
+    expect(
+      await migrator.menuItem.count({
+        where: { slug: { in: menuItems.map((item) => item.slug) } },
+      }),
+    ).toBe(menuItems.length);
     expect(await migrator.menuItem.count({ where: { isSpecial: true } })).toBeGreaterThan(0);
 
     const [store] = await migrator.$queryRaw<{ point: string }[]>`
@@ -111,6 +122,7 @@ describe('seed', () => {
     expect(store?.point).toMatch(/^POINT\(-71\.\d+ 42\.\d+\)$/);
 
     const pages = await migrator.contentPage.findMany({
+      where: { kind: 'PAGE' },
       select: { slug: true, publishedVersion: { select: { contentHtml: true } } },
       orderBy: { slug: 'asc' },
     });
@@ -135,11 +147,29 @@ describe('seed', () => {
     expect(carousel._count.menuItems).toBe(4);
 
     const posts = await migrator.blogPost.findMany({
-      where: { status: 'PUBLISHED' },
-      select: { _count: { select: { tags: true } } },
+      where: { firstPublishedAt: { not: null }, slug: { in: SEEDED_POST_SLUGS } },
+      select: { wordCount: true, _count: { select: { tags: true } } },
     });
     expect(posts).toHaveLength(3);
-    for (const post of posts) expect(post._count.tags).toBeGreaterThan(0);
+    for (const post of posts) {
+      expect(post._count.tags).toBeGreaterThan(0);
+      expect(post.wordCount).toBeGreaterThan(0);
+    }
+  });
+
+  it("keeps the seeded posts' tags in order and one featured post", async () => {
+    const kimchi = await migrator.blogPost.findUniqueOrThrow({
+      where: { slug: 'how-we-make-kimchi' },
+      select: {
+        featured: true,
+        tags: {
+          select: { position: true, tag: { select: { slug: true } } },
+          orderBy: { position: 'asc' },
+        },
+      },
+    });
+    expect(kimchi.featured).toBe(true);
+    expect(kimchi.tags.map((row) => row.tag.slug)).toEqual(['korean', 'behind-the-kitchen']);
   });
 
   it('creates the admin with a working password and two-factor secret', async () => {
@@ -294,15 +324,19 @@ describe('F3 cart settings and copy', () => {
       select: { publishedVersion: { select: { id: true, version: true, contentHtml: true } } },
     });
     const old = page.publishedVersion!;
-    await migrator.contentVersion.update({
-      where: { id: old.id },
-      data: {
-        contentHtml: old.contentHtml.replace(
-          escapeHtml(faqCouponAnswer.to),
-          escapeHtml(faqCouponAnswer.from),
-        ),
-      },
-    });
+    // Versions are insert-only (F15); a fixture simulating an older database may change one.
+    await migrator.$transaction([
+      migrator.$executeRaw`SELECT set_config('foodz.seed_clear', 'on', true)`,
+      migrator.contentVersion.update({
+        where: { id: old.id },
+        data: {
+          contentHtml: old.contentHtml.replace(
+            escapeHtml(faqCouponAnswer.to),
+            escapeHtml(faqCouponAnswer.from),
+          ),
+        },
+      }),
+    ]);
     // Someone edited KBBQ5's description: never touched.
     const kbbq = await migrator.coupon.update({
       where: { code: 'KBBQ5' },
@@ -347,18 +381,21 @@ describe('F3 cart settings and copy', () => {
     expect(fresh.contentHtml).toContain('delivery address');
 
     // A database seeded before F4 still publishes the old paragraph.
-    await migrator.contentVersion.update({
-      where: { id: fresh.id },
-      data: {
-        contentHtml: fresh.contentHtml.replace(
-          escapeHtml(PRIVACY_WHO_SEES_IT),
-          escapeHtml(privacyWhoSeesIt.from),
-        ),
-        content: JSON.parse(
-          JSON.stringify(fresh.content).replace(PRIVACY_WHO_SEES_IT, privacyWhoSeesIt.from),
-        ),
-      },
-    });
+    await migrator.$transaction([
+      migrator.$executeRaw`SELECT set_config('foodz.seed_clear', 'on', true)`,
+      migrator.contentVersion.update({
+        where: { id: fresh.id },
+        data: {
+          contentHtml: fresh.contentHtml.replace(
+            escapeHtml(PRIVACY_WHO_SEES_IT),
+            escapeHtml(privacyWhoSeesIt.from),
+          ),
+          content: JSON.parse(
+            JSON.stringify(fresh.content).replace(PRIVACY_WHO_SEES_IT, privacyWhoSeesIt.from),
+          ),
+        },
+      }),
+    ]);
     expect((await privacyVersion()).contentHtml).not.toContain('Stripe');
 
     const rerun = {

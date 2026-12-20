@@ -109,7 +109,13 @@ describe('Foodz stack', () => {
     const required = requiredAppSettings();
     // The reader above found the schema: these are always required.
     expect(required).toEqual(
-      expect.arrayContaining(['DATABASE_URL', 'FIELD_ENCRYPTION_KEY', 'NEXT_PUBLIC_SITE_URL']),
+      expect.arrayContaining([
+        'DATABASE_URL',
+        'FIELD_ENCRYPTION_KEY',
+        'NEXT_PUBLIC_SITE_URL',
+        'UNSUBSCRIBE_TOKEN_KEY',
+        'EMAIL_ADDRESS_HASH_KEY',
+      ]),
     );
     const hosted = synth({ realtime: 'pusher', pusherAppId: '1', jobs: 'inngest-cloud' });
     for (const stack of [template, hosted]) {

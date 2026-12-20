@@ -49,7 +49,7 @@ declare global {
 }
 
 /** The account forms' actions, and the partner application's (F6 P5.3). */
-export type TurnstileAction = CaptchaAction | 'partner-apply';
+export type TurnstileAction = CaptchaAction | 'partner-apply' | 'contact';
 
 let loading: Promise<TurnstileApi> | undefined;
 

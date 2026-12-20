@@ -60,6 +60,7 @@ import {
   boardCardsInput,
   type BoardDish,
   type BoardRefusalDetails,
+  type BoardPauseState,
   type BoardSnapshot,
   type BoardStaffRole,
   type CancelPreview,
@@ -137,6 +138,7 @@ import {
   storeLabel,
   undoRefusedMessage,
 } from './text';
+import { boardPause, type BoardPause } from '@/server/modules/store-settings/service';
 
 /*
  * The staff order board (F5). Every function re-checks the caller (role, two-factor, demo) even
@@ -277,10 +279,23 @@ async function readCards(
 }
 
 /** The board as the caller's role sees it, for the server render and every refresh (A2). */
+/** The store block's pause, as the board draws it (F18 design 7). */
+function pauseOf(pause: BoardPause): BoardPauseState {
+  return {
+    state: pause.ordersNow.state,
+    words: pause.ordersNow.words,
+    pausedUntil: pause.ordersNow.pausedUntil,
+    canPause: pause.canPause,
+    pauseOptions: [...pause.pauseOptions],
+    untilClosingWords: pause.untilClosingWords,
+  };
+}
+
 export async function getBoard(actor: UserActor, now = new Date()): Promise<BoardSnapshot> {
   const viewer = await requireBoard(actor, READ, false);
   const store = await getStoreStatus(now);
   const statuses = boardStatusesFor(viewer.role);
+  const pause = pauseOf(await boardPause(actor, now));
   const snapshot = await runAs(actor, async (ctx): Promise<BoardSnapshot> => {
     const orders = await listOrdersInStatuses(ctx, statuses);
     const { lines, events, soldOut } = await readCards(ctx, viewer, orders, now);
@@ -308,6 +323,7 @@ export async function getBoard(actor: UserActor, now = new Date()): Promise<Boar
         byName: soldOutName(viewer, dish.soldOutBy),
       })),
       can: abilitiesFor(viewer),
+      pause,
       realtime: { configured: isRealtimeConfigured() },
     };
   });

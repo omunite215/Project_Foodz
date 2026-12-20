@@ -236,7 +236,37 @@ const POLICIES = {
     message: 'Too many wrong codes. Try again in {wait}.',
     unavailableMessage: "We can't check codes right now. Please try again in a minute.",
   },
+  // F14 (§12): the contact form. The wrapper's flood guard is per IP; the service counts the
+  // sender's network (`net:<hash>`), address and the whole site, and words every refusal itself
+  // with the store phone.
+  'contact.page': { points: 30, duration: 600 },
   'contact.submit': { points: 3, duration: 600 },
+  'contact.submit-day': { points: 20, duration: 86_400 },
+  'contact.submit-address': { points: 5, duration: 86_400 },
+  'contact.submit-site': { points: 300, duration: 3600 },
+  // The inbox and review moderation, per staff account.
+  'contact.read': { points: 300, duration: 3600 },
+  'contact.write': {
+    points: 300,
+    duration: 3600,
+    message: "You've made a lot of changes this hour. Try again at {at}.",
+  },
+  'contact.reply': {
+    points: 120,
+    duration: 3600,
+    message: "You've sent a lot of replies this hour. Try again at {at}.",
+  },
+  'review.read': { points: 300, duration: 3600 },
+  'review.moderate': {
+    points: 300,
+    duration: 3600,
+    message: "You've moderated a lot of reviews this hour. Try again at {at}.",
+  },
+  'review.report': {
+    points: 10,
+    duration: 86_400,
+    message: "You've sent a lot of reports today. Try again tomorrow.",
+  },
   'support.create': { points: 5, duration: 3600 },
   'delivery.otp': { points: 5, duration: 900, failClosed: true },
   // The partner app (F6 B13), per account. Locations: one request every 2 seconds, no lockout.
@@ -516,6 +546,74 @@ const POLICIES = {
     message: "You've switched a lot of coupons on or off this hour. Try again at {at}.",
   },
   'coupon.suggest': { points: 30, duration: 600 },
+  // F16: the overview's section reads; nine sections a page, each read again on every range.
+  'analytics.read': { points: 300, duration: 60 },
+  // F17: the inbox, its read marks, its settings and the staff Needs attention card.
+  'notifications.read': { points: 120, duration: 60 },
+  'notifications.mark': { points: 120, duration: 60 },
+  'notifications.settings': {
+    points: 60,
+    duration: 3600,
+    failClosed: true,
+    message: "You've changed a lot of settings this hour. Try again at {at}.",
+  },
+  'attention.read': { points: 120, duration: 60 },
+  // F17 §7.2: only bad unsubscribe tokens spend this, so guessing can't lock out a real link.
+  'unsubscribe.bad': {
+    points: 20,
+    duration: 600,
+    failClosed: true,
+    message: 'Too many tries. Try again at {at}.',
+  },
+  // Requests with a bad unsubscribe token, per network; open, so an outage never stops one.
+  'unsubscribe.ceiling': { points: 300, duration: 60 },
+  // F17 security review L2: a valid token's presses, per account. Open: a replay past it answers
+  // done and changes nothing, and an outage never stops an unsubscribe.
+  'unsubscribe.user': { points: 10, duration: 60 },
+  // F18 security review L3: a valid token's page loads, per account, apart from the presses, so
+  // mail scanners opening the link can't spend the limit a real one-click POST needs.
+  'unsubscribe.page': { points: 30, duration: 60 },
+  // F18 §16: the audit log viewer and the store settings, per staff account.
+  'audit.read': {
+    points: 120,
+    duration: 60,
+    message: "You're moving through the log quickly. Try again at {at}.",
+  },
+  'audit.search': {
+    points: 60,
+    duration: 60,
+    message: 'Too many searches in a minute. Try again at {at}.',
+  },
+  'audit.export': {
+    points: 5,
+    duration: 3600,
+    failClosed: true,
+    message: 'You can export again at {at}.',
+    unavailableMessage: 'Exports are paused for a moment. Try again in a minute.',
+  },
+  'settings.read': {
+    points: 120,
+    duration: 60,
+    message: 'Too many reads in a minute. Try again at {at}.',
+  },
+  'settings.preview': {
+    points: 60,
+    duration: 60,
+    message: 'Too many reviews in a minute. Try again at {at}.',
+  },
+  'settings.write': {
+    points: 30,
+    duration: 3600,
+    failClosed: true,
+    message: "You've saved a lot of changes this hour. You can save again at {at}.",
+    unavailableMessage: 'Saving store settings is paused for a moment. Try again in a minute.',
+  },
+  // Open on purpose (Lead decision 5): the kitchen's emergency control must work in an outage.
+  'orders.pause': {
+    points: 20,
+    duration: 3600,
+    message: "You've changed the pause a lot this hour. Try again at {at}.",
+  },
   // F12.5: the menu admin (§12). A "Save and put on the menu" counts once, under `menu.save`.
   'menu.read': { points: 120, duration: 60 },
   'menu.field-check': { points: 240, duration: 60 },
@@ -549,6 +647,74 @@ const POLICIES = {
     points: 120,
     duration: 3600,
     message: "You've undone a lot of changes this hour. Try again at {at}.",
+  },
+  // F13: the blog (contract §10). The per-post save key is `user:<id>:post:<id>`.
+  'blog.read': { points: 120, duration: 60 },
+  'blog.autosave': {
+    points: 1800,
+    duration: 3600,
+    message: "You've saved a lot this hour. Your changes are kept here; try again at {at}.",
+  },
+  'blog.autosave-post': {
+    points: 3,
+    duration: 6,
+    message: 'Saving too fast. Try again in {wait}.',
+  },
+  'blog.publish': {
+    points: 60,
+    duration: 3600,
+    message: "You've published a lot of posts this hour. Try again at {at}.",
+  },
+  'blog.write': {
+    points: 120,
+    duration: 3600,
+    message: "You've changed a lot of posts this hour. Try again at {at}.",
+  },
+  // An alert goes at the 5th unpublish in an hour.
+  'blog.unpublish': {
+    points: 30,
+    duration: 3600,
+    message: "You've unpublished 30 posts this hour. Try again at {at}, or ask another admin.",
+  },
+  'blog.delete': {
+    points: 30,
+    duration: 3600,
+    message: "You've deleted 30 drafts this hour. Try again at {at}.",
+  },
+  'blog.tag': {
+    points: 60,
+    duration: 3600,
+    message: "You've changed a lot of tags this hour. Try again at {at}.",
+  },
+  // F15: site content (C §11). The per-item save key is `user:<id>:<slug>`.
+  'content.read': { points: 240, duration: 60 },
+  'content.autosave': {
+    points: 1800,
+    duration: 3600,
+    message: "You've saved many times this hour. Try again at {at}.",
+  },
+  'content.autosave-item': {
+    points: 1,
+    duration: 2,
+    message: 'Saving too fast. Try again in {wait}.',
+  },
+  'content.publish': {
+    points: 60,
+    duration: 3600,
+    message: "You've published 60 times this hour. Try again at {at}.",
+  },
+  // A legal publish never runs unlimited.
+  'content.publish-legal': {
+    points: 10,
+    duration: 3600,
+    failClosed: true,
+    message:
+      "You've published 10 legal versions this hour. Try again at {at}, or ask another admin.",
+  },
+  'content.write': {
+    points: 120,
+    duration: 3600,
+    message: "You've made many changes this hour. Try again at {at}.",
   },
   search: { points: 60, duration: 60, message: "You're searching very fast. Try again in {wait}." },
   'action.default': { points: 60, duration: 60 },

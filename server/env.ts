@@ -1,7 +1,7 @@
 import { createEnv } from '@t3-oss/env-nextjs';
 import { z } from 'zod';
 import { clientIpOptInRefused, clientIpWarning } from './client-ip';
-import { hashKeyDistinct } from './security/key-checks';
+import { contactKeyDistinct, hashKeyDistinct } from './security/key-checks';
 import { dispatchOverridesRefused, dispatchTimingWarning } from './modules/delivery/rules';
 import { photonTestUrlProblem, photonTestUrlWarning } from './photon-test-url';
 
@@ -65,6 +65,29 @@ export const env = createEnv({
     ID_NUMBER_HASH_KEY: z
       .string()
       .refine((v) => Buffer.from(v, 'base64').length === 32, 'must be 32 bytes, base64-encoded'),
+    // F17: signs the one-click unsubscribe links in emails (no storage, no expiry).
+    UNSUBSCRIBE_TOKEN_KEY: z
+      .string()
+      .refine((v) => Buffer.from(v, 'base64').length === 32, 'must be 32 bytes, base64-encoded'),
+    // While rotating only: links signed with the old key keep working (verify only).
+    UNSUBSCRIBE_TOKEN_KEY_PREVIOUS: z
+      .string()
+      .refine((v) => Buffer.from(v, 'base64').length === 32, 'must be 32 bytes, base64-encoded')
+      .optional(),
+    // F17: keys the bounced-address list, so it holds no address.
+    EMAIL_ADDRESS_HASH_KEY: z
+      .string()
+      .refine((v) => Buffer.from(v, 'base64').length === 32, 'must be 32 bytes, base64-encoded'),
+
+    // F14 §3.2: keyed hashes of a sender's network. Optional: derived from FIELD_ENCRYPTION_KEY
+    // when unset; when set, it must differ from both keys above.
+    CONTACT_HASH_KEY: z
+      .string()
+      .refine((v) => Buffer.from(v, 'base64').length === 32, 'must be 32 bytes, base64-encoded')
+      .optional(),
+    // F14: the Undo window before a reply's email leaves (10), and the due clocks' test knob.
+    CONTACT_SEND_DELAY_SECONDS: z.coerce.number().int().min(3).max(60).default(10),
+    CONTACT_DUE_SCALE: z.coerce.number().positive().max(10).default(1),
 
     SENTRY_DSN: z.url().optional(),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
@@ -98,7 +121,12 @@ export const env = createEnv({
 
 // Checked when the server starts (instrumentation.ts imports this file).
 if (!hashKeyDistinct(process.env)) {
-  throw new Error('ID_NUMBER_HASH_KEY must differ from FIELD_ENCRYPTION_KEY.');
+  throw new Error(
+    'FIELD_ENCRYPTION_KEY, ID_NUMBER_HASH_KEY, EMAIL_ADDRESS_HASH_KEY and the unsubscribe keys must all differ.',
+  );
+}
+if (!contactKeyDistinct(process.env)) {
+  throw new Error('CONTACT_HASH_KEY must differ from FIELD_ENCRYPTION_KEY and ID_NUMBER_HASH_KEY.');
 }
 if (clientIpOptInRefused(process.env)) {
   throw new Error('CLIENT_IP_FROM_HEADER is for tests only and is refused in production.');

@@ -124,6 +124,14 @@ export type AppErrorCode =
   | 'COUPON_IN_USE'
   | 'COUPON_ENDED'
   | 'STORE_CREDIT_READ_ONLY'
+  // F16: the overview. `details`: RangeRefusal in lib/analytics/sections.ts.
+  | 'RANGE_INVALID'
+  | 'RANGE_TOO_LONG'
+  | 'RANGE_BEFORE_FIGURES'
+  | 'SECTION_NOT_ALLOWED'
+  | 'READ_TOO_SLOW'
+  // F17: a notification setting that reads "Always" or "Not sent".
+  | 'SETTING_LOCKED'
   // F12.5: the menu admin. `details`: DishRefusalDetails in dishes/schema.ts.
   | 'PRICE_NOT_ALLOWED'
   | 'FIELD_NOT_ALLOWED'
@@ -137,6 +145,48 @@ export type AppErrorCode =
   | 'DISH_IN_CAMPAIGN'
   | 'DISH_NOT_ON_MENU'
   | 'MENU_FULL'
+  // F13: the blog.
+  | 'DOCUMENT_INVALID'
+  | 'DOCUMENT_TOO_LONG'
+  | 'LINK_NOT_ALLOWED'
+  | 'NOT_READY_TO_PUBLISH'
+  | 'POST_WAS_PUBLISHED'
+  | 'POST_NOT_PUBLISHED'
+  | 'TAG_LIMIT'
+  | 'TAG_LAST_ON_POST'
+  | 'RENAME_CONFIRM_NEEDED'
+  // F15: site content. `details.problems` lists every publish stop.
+  | 'ADMIN_ONLY'
+  | 'NOTHING_TO_PUBLISH'
+  | 'FIELD_REQUIRED'
+  | 'FIELD_TOO_SHORT'
+  | 'FIELD_TOO_LONG'
+  | 'PHONE_INVALID'
+  | 'EMAIL_INVALID'
+  | 'FAQ_QUESTION_UNANSWERED'
+  | 'FAQ_QUESTION_REPEATED'
+  | 'FAQ_TOO_MANY_QUESTIONS'
+  | 'PICTURE_DESCRIPTION_REQUIRED'
+  | 'PICTURE_CREDIT_REQUIRED'
+  | 'PICTURE_NOT_READY'
+  | 'PICTURE_TOO_SMALL'
+  | 'CONTENT_UNAVAILABLE'
+  // F14: the contact form, the inbox and review moderation. `details` per code in
+  // contact/schema.ts and reviews/schema.ts.
+  | 'MESSAGE_INVALID'
+  | 'MESSAGE_CLOSED'
+  | 'MESSAGE_IN_SPAM'
+  | 'NOT_HOLDER'
+  | 'ALREADY_TAKEN'
+  | 'CONVERSATION_TOO_LONG'
+  | 'REPLY_ALREADY_SENT'
+  | 'REVIEW_NOT_SHAREABLE'
+  | 'REVIEW_NOT_SHARED'
+  | 'REVIEW_NOT_COUNTED'
+  | 'REVIEW_AUTHOR_BANNED'
+  | 'REVIEW_CHANGED'
+  | 'REPORT_NOT_ALLOWED'
+  | 'REPORT_DUPLICATE'
   // Sign-in and account flows.
   | 'INVALID_CREDENTIALS'
   | 'ACCOUNT_SUSPENDED'
@@ -144,7 +194,13 @@ export type AppErrorCode =
   | 'CAPTCHA_FAILED'
   | 'CAPTCHA_UNAVAILABLE'
   | 'LINK_EXPIRED'
-  | 'SIGN_IN_EXPIRED';
+  | 'SIGN_IN_EXPIRED'
+  // F18: the audit log's export and the store settings.
+  | 'STORE_PAUSED'
+  | 'EXPORT_TOO_BIG'
+  | 'MOVE_TOO_FAR'
+  | 'MOVE_WHILE_OPEN'
+  | 'CONFIRM_REQUIRED';
 
 export interface AppErrorOptions {
   fieldErrors?: Record<string, string[]>;

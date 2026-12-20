@@ -263,6 +263,12 @@ export const storeStatusSchema = z.object({
   closesAt: storeMomentSchema.nullable(),
   /** When closed: the next opening. Null when no hours are set. */
   opensAt: storeMomentSchema.nullable(),
+  /**
+   * F18: the kitchen paused new orders until `until` (open by its hours, but checkout refuses
+   * with STORE_PAUSED). `paused` is whether that holds at `at`; it ends by itself.
+   */
+  pause: z.object({ until: instant, untilClosing: z.boolean() }).nullable().optional(),
+  paused: z.boolean().optional(),
   /** Monday first. Null hours: closed that day. */
   weeklyHours: z.array(z.object({ weekday: weekdaySchema, hours: dayHoursSchema.nullable() })),
   store: z.object({
@@ -273,6 +279,10 @@ export const storeStatusSchema = z.object({
   }),
   /** Footer link groups. Every href is a path on this site or an https URL. */
   footerLinks: z.array(footerLinkGroupSchema),
+  /** F15: Contact and footer's published words; blank means the built-in words. */
+  texts: z
+    .object({ contactLine: z.string(), hoursNote: z.string().nullable(), footerLine: z.string() })
+    .optional(),
   delivery: z.object({
     /** The promise shown everywhere: "delivered within 45 minutes". */
     promiseMinutes: z.int().min(1),

@@ -68,6 +68,8 @@ export const STAFF_ROLE_LABELS: Record<StaffRole, string> = {
  * SUPPORT, ADMIN and the demo admin (A18.1); its badge comes from `partnerBadgeAction`.
  */
 export type StaffScreen =
+  // F16 A214.1: the overview, first, for every role that reads analytics (not KITCHEN).
+  | 'overview'
   | 'orderBoard'
   | 'support'
   | 'users'
@@ -77,7 +79,17 @@ export type StaffScreen =
   | 'menu'
   // F12: campaigns (CONTENT_EDITOR, ADMIN, the demo admin) and coupons (SUPPORT, ADMIN, the demo admin).
   | 'campaigns'
-  | 'coupons';
+  | 'coupons'
+  // F13: the blog (CONTENT_EDITOR, ADMIN, the demo admin), after campaigns.
+  | 'blog'
+  // F15: site content (CONTENT_EDITOR, ADMIN, the demo admin), after the blog.
+  | 'content'
+  // F14: the inbox and review moderation (SUPPORT, ADMIN, the demo admin), after support.
+  | 'messages'
+  | 'reviews'
+  // F18: the audit log and the store settings, ADMIN and the demo admin only.
+  | 'auditLog'
+  | 'storeSettings';
 
 export interface StaffUser {
   name: string;

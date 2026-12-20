@@ -26,6 +26,7 @@ import {
 import { Spinner } from '@/components/ui/spinner';
 import { useSlowPending } from '@/components/forms/submit-button';
 import { announce } from '@/lib/announce';
+import { BellLink } from '@/components/notifications/bell-link';
 import { plainHeaderClass, statusHeaderClass } from '@/lib/partner/shell-classes';
 import { cn } from '@/lib/utils';
 
@@ -417,10 +418,13 @@ export function StatusHeader({
   online,
   name,
   photoUrl,
+  userId,
 }: {
   online: boolean;
   name: string;
   photoUrl: string | null;
+  /** F17: the bell, for the approved partner whose screens draw this header. */
+  userId?: string | null;
 }) {
   const Icon = online ? Navigation : NavigationOff;
   const initial = Array.from(name.trim())[0]?.toUpperCase() ?? '';
@@ -433,6 +437,9 @@ export function StatusHeader({
           {online ? 'Online, sharing your location' : 'Offline, not sharing your location'}
         </span>
       </p>
+      {userId ? (
+        <BellLink userId={userId} surface="partner" initialCount={null} className="ml-auto" />
+      ) : null}
       <Link
         href="/partner/profile"
         aria-label="Profile"
