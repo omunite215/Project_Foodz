@@ -102,41 +102,54 @@ test('an editor edits About, publishes it, and puts the old words back', async (
   await hydrated(page);
   const field = page.getByRole('textbox', { name: 'Title', exact: true });
   const before = await field.inputValue();
-  await field.fill('About our Boston kitchen');
-  await expect(page.getByText(/^Saved /)).toBeVisible({ timeout: 20_000 });
+  const changed = `About our Boston kitchen ${Date.now() % 10_000}`;
+  await field.fill(changed);
+  await expect(page.getByRole('main').getByText(/^Saved /)).toBeVisible({ timeout: 20_000 });
   await expectNoAxeViolations(page);
   await page.getByRole('button', { name: 'Publish' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Publish' }).click();
-  await expect(page.getByText(/^Published version \d+/)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('main').getByText(/^Published version \d+/)).toBeVisible({
+    timeout: 20_000,
+  });
 
   await open(page, '/about');
-  await title(page, 'About our Boston kitchen');
+  await title(page, changed);
 
   // History: the version before goes back into the editor, then live again.
   await open(page, '/admin/content/pages/about');
   const restore = page.getByRole('button', { name: /^Restore version \d+$/ }).first();
   await restore.click();
   await page.getByRole('dialog').getByRole('button', { name: 'Restore' }).click();
-  await expect(page.getByText(/is back in the editor/)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('main').getByText(/is back in the editor/)).toBeVisible({
+    timeout: 20_000,
+  });
   await expect(field).toHaveValue(before);
   await page.getByRole('button', { name: 'Publish' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Publish' }).click();
-  await expect(page.getByText(/^Published version \d+/)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('main').getByText(/^Published version \d+/)).toBeVisible({
+    timeout: 20_000,
+  });
   await open(page, '/about');
   await title(page, before);
 });
 
 test('an editor may change the Terms but only an admin publishes them, with a code', async ({
-  page,
+  page: editor,
+  browser,
 }, testInfo) => {
   test.skip(!isWide(testInfo), 'Publishing runs at 1440 only.');
-  await signInStaff(page, STAFF.editor, '/admin/content/pages/terms');
-  await title(page, 'Terms and Conditions');
-  await expect(page.getByText('Only an admin publishes this page.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Publish' })).toHaveCount(0);
+  await signInStaff(editor, STAFF.editor, '/admin/content/pages/terms');
+  await title(editor, 'Terms and Conditions');
+  await expect(editor.getByText('Only an admin publishes this page.')).toBeVisible();
+  await expect(editor.getByRole('button', { name: 'Publish' })).toHaveCount(0);
 
   const secret = skipWithoutAdmin();
-  await page.context().clearCookies();
+  // The admin signs in on a browser of their own, so the editor's session stays out of it.
+  const adminBrowser = await browser.newContext({
+    baseURL: testInfo.project.use.baseURL,
+    viewport: editor.viewportSize(),
+  });
+  const page = await adminBrowser.newPage();
   await open(page, '/terms');
   const line = (await page.getByText(/^Version \d+/).textContent()) ?? '';
   const live = Number(/Version (\d+)/.exec(line)?.[1] ?? 0);
@@ -144,13 +157,16 @@ test('an editor may change the Terms but only an admin publishes them, with a co
   const field = page.getByRole('textbox', { name: 'Title', exact: true });
   const current = await field.inputValue();
   await field.fill(current.endsWith('.') ? current.slice(0, -1) : `${current}.`);
-  await expect(page.getByText(/^Saved /)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('main').getByText(/^Saved /)).toBeVisible({ timeout: 20_000 });
   await page.getByRole('button', { name: 'Publish' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByLabel('6-digit code from your authenticator app')).toBeVisible();
   await expectNoAxeViolations(page);
   await dialog.getByRole('button', { name: 'Publish' }).click();
-  await expect(page.getByText(/^Published version \d+/)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('main').getByText(/^Published version \d+/)).toBeVisible({
+    timeout: 20_000,
+  });
   await open(page, '/terms');
   await expect(page.getByText(new RegExp(`^Version ${live + 1}`))).toBeVisible();
+  await adminBrowser.close();
 });
