@@ -11,7 +11,7 @@ import {
   readyOrder,
   type TestPartner,
 } from './support/dispatch';
-import { clearBulkEarnings, seedBulkEarnings } from './support/earnings';
+import { clearBulkEarnings, seedBulkEarnings, storeToday } from './support/earnings';
 import { signedInAgo, type StaffMember, staffMember } from './support/staff';
 import { fixtureOrderNumber } from './support/order-number';
 
@@ -49,6 +49,7 @@ vi.mock('@/server/security/turnstile', async (importOriginal) => ({
 
 const earnings = await import('@/server/modules/earnings/service');
 const actions = await import('@/server/modules/earnings/actions');
+const { addDays } = await import('@/server/modules/earnings/rules');
 const reportRoute = await import('@/app/admin/partners/earnings/export/route');
 const entriesRoute = await import('@/app/admin/partners/[id]/earnings/export/route');
 const ratings = await import('@/server/modules/ratings/service');
@@ -406,21 +407,28 @@ describe('adjustments and payouts (A61, A62)', () => {
 
     const payout = await dialog(daniel, luis.partnerId, 'payout');
     expect(payout).toMatchObject({ applies: true, defaultAmountCents: 300, stepUpRequired: false });
-    const today = new Date().toISOString().slice(0, 10);
-    const pay = (amount: string, key = payout.idempotencyKey) =>
+    const today = await storeToday(migrator);
+    const pay = (amount: string, key = payout.idempotencyKey, paidOn = today) =>
       asBrowser(daniel.browser, () =>
         actions.recordPayoutAction({
           partnerId: luis.partnerId,
           amount,
           method: 'bank-transfer',
           reference: 'Transfer 88213',
-          paidOn: today,
+          paidOn,
           expectedVersion: payout.version,
           idempotencyKey: key,
         }),
       );
     expect((await pay('4.00'))?.serverError).toMatchObject({
       fieldErrors: { amount: ['Foodz owes Luis $3.00, so enter $3.00 or less.'] },
+    });
+    // The store's tomorrow, which from 7 pm in Boston is already the UTC date.
+    expect((await pay('3.00', uuid(), addDays(today, 1)))?.serverError).toMatchObject({
+      fieldErrors: { paidOn: ["The date can't be in the future."] },
+    });
+    expect((await pay('3.00', uuid(), addDays(today, -367)))?.serverError).toMatchObject({
+      fieldErrors: { paidOn: ['Enter a date within the last year.'] },
     });
     expect((await pay('3.00'))?.data).toMatchObject({
       kind: 'PAYOUT',
