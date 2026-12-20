@@ -216,6 +216,30 @@ describe('reading the blog tables', () => {
   });
 });
 
+const upload = (purpose: 'BLOG_COVER' | 'PARTNER_DOCUMENT', bucket: 'PUBLIC' | 'PRIVATE') =>
+  migrator.upload.create({
+    data: {
+      key: `rls/${uuid()}.webp`,
+      bucket,
+      purpose,
+      status: 'READY',
+      ownerId: userId('content_editor'),
+      contentType: 'image/webp',
+      sizeBytes: 1000,
+      width: 1600,
+      height: 800,
+    },
+    select: { id: true, key: true },
+  });
+const coverKey = async () =>
+  (
+    await runAs(
+      anonymous,
+      (ctx) => db(ctx).$queryRaw<{ cover_upload_key: string | null }[]>`
+        SELECT cover_upload_key FROM blog_public_posts WHERE id = ${ids.public}::uuid`,
+    )
+  )[0]?.cover_upload_key;
+
 describe('the public views', () => {
   it.each(['anonymous', 'customer', 'kitchen', 'demoAdmin', 'content_editor'] as const)(
     'show %s the published and due posts only',
@@ -254,6 +278,31 @@ describe('the public views', () => {
         WHERE id IN (${tagId}::uuid, ${draftTagId}::uuid)`,
     );
     expect(tags).toEqual([{ id: tagId, post_count: 1 }]);
+  });
+
+  it('show a cover only when it is a ready blog cover in the public bucket', async () => {
+    try {
+      const document = await upload('PARTNER_DOCUMENT', 'PRIVATE');
+      await migrator.blogPost.update({
+        where: { id: ids.public },
+        data: { coverUploadId: document.id, coverDecorative: true },
+      });
+      expect(await coverKey()).toBeNull();
+      const privateCover = await upload('BLOG_COVER', 'PRIVATE');
+      await migrator.blogPost.update({
+        where: { id: ids.public },
+        data: { coverUploadId: privateCover.id },
+      });
+      expect(await coverKey()).toBeNull();
+      const cover = await upload('BLOG_COVER', 'PUBLIC');
+      await migrator.blogPost.update({
+        where: { id: ids.public },
+        data: { coverUploadId: cover.id },
+      });
+      expect(await coverKey()).toBe(cover.key);
+    } finally {
+      await migrator.blogPost.update({ where: { id: ids.public }, data: { coverUploadId: null } });
+    }
   });
 });
 

@@ -264,9 +264,9 @@ SELECT
   p.excerpt,
   p.content,
   p.word_count,
-  CASE WHEN u.status = 'READY' THEN u.key END AS cover_upload_key,
-  CASE WHEN u.status = 'READY' THEN u.width END AS cover_width,
-  CASE WHEN u.status = 'READY' THEN u.height END AS cover_height,
+  u.key AS cover_upload_key,
+  u.width AS cover_width,
+  u.height AS cover_height,
   p.cover_key,
   p.cover_alt,
   p.cover_decorative,
@@ -283,7 +283,9 @@ SELECT
   p.featured,
   ARRAY(SELECT bt.tag_id FROM blog_post_tags bt WHERE bt.post_id = p.id ORDER BY bt.position) AS tag_ids
 FROM blog_posts p
-LEFT JOIN uploads u ON u.id = p.cover_upload_id
+-- A cover only when it is a ready blog cover in the public bucket, whatever the row points at.
+LEFT JOIN uploads u ON u.id = p.cover_upload_id AND u.status = 'READY'
+  AND u.purpose = 'BLOG_COVER' AND u.bucket = 'PUBLIC'
 WHERE p.deleted_at IS NULL AND p.unpublished_at IS NULL
   AND p.slug IS NOT NULL AND p.title IS NOT NULL
   AND (p.first_published_at IS NOT NULL OR p.scheduled_for <= app_now());
