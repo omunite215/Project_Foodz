@@ -4,6 +4,9 @@ const port = Number(process.env.E2E_PORT ?? 3456);
 const baseURL = process.env.E2E_BASE_URL ?? `http://localhost:${port}`;
 // The recorded stand-in for the public Photon geocoder (tests/e2e/photon-stub.mjs).
 const photonPort = Number(process.env.PHOTON_STUB_PORT ?? 3480);
+// F19 2.2: with E2E_SERVER_LOG set, the test server's output goes to that file (kept as a CI
+// artifact) instead of being dropped, so a failure can be matched with the server's own log.
+const serverLog = process.env.E2E_SERVER_LOG;
 
 export default defineConfig({
   testDir: 'tests/e2e',
@@ -388,7 +391,9 @@ export default defineConfig({
           env: { PHOTON_STUB_PORT: String(photonPort) },
         },
         {
-          command: `npx next start --port ${port}`,
+          command: serverLog
+            ? `npx next start --port ${port} > "${serverLog}" 2>&1`
+            : `npx next start --port ${port}`,
           url: baseURL,
           // Always start a fresh production server: reusing whatever already listens on the port
           // (a forgotten `next dev`, say) would test different code from what is being pushed.
