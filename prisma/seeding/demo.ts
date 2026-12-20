@@ -591,15 +591,17 @@ async function writeReviews(tx: Tx, people: Record<Person, string>, now: Date) {
 }
 
 async function writeAudit(tx: Tx, people: Record<Person, string>, now: Date) {
-  const [firstCase, gimbap, firstPost] = await Promise.all([
-    tx.supportCase.findFirst({ orderBy: { number: 'asc' }, select: { id: true } }),
-    tx.menuItem.findUnique({ where: { slug: 'gimbap' }, select: { id: true } }),
-    tx.blogPost.findFirst({
-      where: { firstPublishedAt: { not: null }, unpublishedAt: null, deletedAt: null },
-      orderBy: { firstPublishedAt: 'asc' },
-      select: { id: true },
-    }),
-  ]);
+  // One transaction runs one query at a time: each is awaited in turn.
+  const firstCase = await tx.supportCase.findFirst({
+    orderBy: { number: 'asc' },
+    select: { id: true },
+  });
+  const gimbap = await tx.menuItem.findUnique({ where: { slug: 'gimbap' }, select: { id: true } });
+  const firstPost = await tx.blogPost.findFirst({
+    where: { firstPublishedAt: { not: null }, unpublishedAt: null, deletedAt: null },
+    orderBy: { firstPublishedAt: 'asc' },
+    select: { id: true },
+  });
   const ids: StoryIds = {
     people,
     firstCase: firstCase?.id ?? null,
