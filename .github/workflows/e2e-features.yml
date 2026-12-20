@@ -98,7 +98,8 @@ jobs:
           E2E_SERVER_LOG: ${{ runner.temp }}/server-${{ matrix.group }}.log
           # Test-only: the app takes each test's own X-Forwarded-For as its address.
           CLIENT_IP_FROM_HEADER: '1'
-        run: node scripts/e2e-features.mjs "${{ matrix.group }}"
+          GROUP: ${{ matrix.group }}
+        run: node scripts/e2e-features.mjs "$GROUP"
 
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
