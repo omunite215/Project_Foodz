@@ -848,18 +848,25 @@ describe('the storefront catalog (§8)', () => {
     const { redis } = await import('@/server/redis');
     await expireCatalog('anywhere');
     const seen = [await catalogEpoch()];
-    // A flush or a restart without persistence: snapshots cached under the old epochs remain.
-    await redis.del('catalog:epoch');
-    const afterLoss = await catalogEpoch();
-    await expireCatalog('anywhere');
-    const bumped = await catalogEpoch();
-    await redis.del('catalog:epoch');
-    await expireCatalog('anywhere');
-    const bumpedAfterLoss = await catalogEpoch();
-    for (const epoch of [afterLoss, bumped, bumpedAfterLoss]) {
-      expect(seen).not.toContain(epoch);
-      expect(Number(epoch)).toBeGreaterThan(Number(seen.at(-1)));
-      seen.push(epoch);
+    // Both losses within one millisecond, as on a fast machine: the clock alone can't move the
+    // epoch past the bumps made since the last restart.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      // A flush or a restart without persistence: snapshots cached under the old epochs remain.
+      await redis.del('catalog:epoch');
+      const afterLoss = await catalogEpoch();
+      await expireCatalog('anywhere');
+      const bumped = await catalogEpoch();
+      await redis.del('catalog:epoch');
+      await expireCatalog('anywhere');
+      const bumpedAfterLoss = await catalogEpoch();
+      for (const epoch of [afterLoss, bumped, bumpedAfterLoss]) {
+        expect(seen).not.toContain(epoch);
+        expect(Number(epoch)).toBeGreaterThan(Number(seen.at(-1)));
+        seen.push(epoch);
+      }
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

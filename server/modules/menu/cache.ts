@@ -18,19 +18,32 @@ const EPOCH_KEY = 'catalog:epoch';
  *
  * A missing key (a flush, or a restart without persistence) starts again from the time in
  * milliseconds, never from 0: snapshots cached under the earlier epochs are still on disk, and a
- * repeated epoch would serve one of them as if it were fresh.
+ * repeated epoch would serve one of them as if it were fresh. The time alone isn't enough: each
+ * bump adds 1, so a second loss within the same millisecond (or on a server whose clock is
+ * behind) would start below epochs already handed out. The restart is also past the highest
+ * epoch this process has seen.
  */
+let highestSeen = 0;
+
+function noteEpoch(epoch: string | number | null) {
+  const value = Number(epoch);
+  if (Number.isSafeInteger(value) && value > highestSeen) highestSeen = value;
+}
+
 async function startEpochIfMissing() {
-  await redis.set(EPOCH_KEY, String(Date.now()), 'NX');
+  await redis.set(EPOCH_KEY, String(Math.max(Date.now(), highestSeen + 1)), 'NX');
 }
 
 export async function catalogEpoch(): Promise<string> {
   try {
     await waitUntilReady(redis, 300);
-    const epoch = await redis.get(EPOCH_KEY);
-    if (epoch !== null) return epoch;
-    await startEpochIfMissing();
-    return (await redis.get(EPOCH_KEY)) ?? 'none';
+    let epoch = await redis.get(EPOCH_KEY);
+    if (epoch === null) {
+      await startEpochIfMissing();
+      epoch = await redis.get(EPOCH_KEY);
+    }
+    noteEpoch(epoch);
+    return epoch ?? 'none';
   } catch (error) {
     logger.warn({ err: error }, 'catalog epoch unavailable');
     return 'none';
@@ -41,7 +54,7 @@ async function bumpCatalogEpoch() {
   try {
     await waitUntilReady(redis, 500);
     await startEpochIfMissing();
-    await redis.incr(EPOCH_KEY);
+    noteEpoch(await redis.incr(EPOCH_KEY));
   } catch (error) {
     logger.warn({ err: error, alert: 'catalog-epoch' }, 'could not bump the catalog epoch');
   }
