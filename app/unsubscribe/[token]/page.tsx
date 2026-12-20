@@ -8,6 +8,7 @@ import { LogoLink } from '@/components/layout/logo';
 import { PageContainer } from '@/components/layout/page-container';
 import { UnsubscribeCard, type UnsubscribeView } from '@/components/notifications/unsubscribe-card';
 import { authPageHref } from '@/lib/auth-links';
+import { pressedReadsDone } from '@/lib/notifications/unsubscribe-flow';
 import type { ListName } from '@/lib/notifications/unsubscribe-lists';
 import { firstParam } from '@/lib/search-params';
 
@@ -58,16 +59,20 @@ function spokenAddress(masked: string): string {
 type Params = Promise<{ token: string }>;
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
-async function viewFor(token: string, pressed: boolean): Promise<UnsubscribeView> {
+async function viewFor(
+  token: string,
+  { pressed, failed }: { pressed: boolean; failed: boolean },
+): Promise<UnsubscribeView> {
   const network = networkOf(clientIp(await headers()));
   try {
     const state = await unsubscribeState(token, network);
     if (state.state === 'test' || state.state === 'bad') return state;
     const signIn = authPageHref('/sign-in', SETTINGS[state.list]);
-    // A demo account's press changes nothing and still reads as done (contract 7.3).
-    if (state.state === 'done' || pressed) {
-      const done = state.state === 'done' ? state.words : "Done. You won't get these emails.";
-      return { state: 'done', heading: done, signIn };
+    if (state.state === 'done') return { state: 'done', heading: state.words, signIn };
+    // A demo account's press changes nothing and still reads as done (contract 7.3). For anyone
+    // else the address's `done` is never trusted: the list's stored state decides (review L1).
+    if (pressedReadsDone(state, pressed)) {
+      return { state: 'done', heading: "Done. You won't get these emails.", signIn };
     }
     if (state.list === 'offers-test') return { state: 'test' };
     const words = READY[state.list];
@@ -78,6 +83,7 @@ async function viewFor(token: string, pressed: boolean): Promise<UnsubscribeView
       button: state.button,
       maskedTo: state.maskedTo,
       spoken: spokenAddress(state.maskedTo),
+      failed,
     };
   } catch (error) {
     if (error instanceof AppError && error.code === 'RATE_LIMITED') {
@@ -95,7 +101,10 @@ export default async function UnsubscribePage({
   searchParams: SearchParams;
 }) {
   const [{ token }, query] = await Promise.all([params, searchParams]);
-  const view = await viewFor(token, firstParam(query.done) === '1');
+  const view = await viewFor(token, {
+    pressed: firstParam(query.done) === '1',
+    failed: firstParam(query.error) === '1',
+  });
   return (
     <>
       <header className="bg-neutral-8">

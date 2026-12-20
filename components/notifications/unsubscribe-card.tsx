@@ -22,6 +22,8 @@ export type UnsubscribeView =
       button: string;
       maskedTo: string;
       spoken: string;
+      /** The last press didn't go through (security review L1): say so, keep the button. */
+      failed?: boolean;
     }
   /** Sign in, then the settings where the list can be turned back on. */
   | { state: 'done'; heading: string; signIn: Route }
@@ -76,6 +78,11 @@ export function UnsubscribeCard({ token, view }: { token: string; view: Unsubscr
             <span aria-hidden>{view.maskedTo}</span>
             <span className="sr-only">{view.spoken}</span> {view.body}
           </p>
+          {view.failed ? (
+            <p role="alert" className="mt-4 text-body-4 font-medium text-destructive">
+              That didn&apos;t work, so your emails haven&apos;t changed. Try again.
+            </p>
+          ) : null}
           <form action={submitUnsubscribe} className="mt-6">
             <input type="hidden" name="token" value={token} />
             <SendButton label={view.button} />

@@ -2,7 +2,8 @@ import 'server-only';
 import { UNSUBSCRIBE_LISTS, type ListName } from '@/lib/notifications/unsubscribe-lists';
 import { categoryRow, defaultOn } from '@/lib/notifications/categories';
 import { runAsSystem } from '@/server/db/context';
-import { enforceRateLimit } from '@/server/security/rate-limit';
+import { AppError } from '@/server/errors';
+import { enforceRateLimit, takeAttempt } from '@/server/security/rate-limit';
 import { maskAddress } from './deliver';
 import * as repo from './repo';
 import { readUnsubscribeToken } from './unsubscribe-token';
@@ -11,22 +12,37 @@ import { readUnsubscribeToken } from './unsubscribe-token';
  * F17 §7.2-§7.4: what an unsubscribe link does. Opening the page never changes anything (mail
  * scanners open links); the button and the one-click POST turn the token's one list off for
  * its one account, and answer the same whether it was on or already off. Only bad tokens spend
- * the `unsubscribe.bad` limit, so someone guessing can't lock out a real link; every request
- * spends the `unsubscribe.ceiling`.
+ * the network's `unsubscribe.ceiling` and `unsubscribe.bad` limits, so someone guessing can't
+ * lock out a real link, and a mail provider's servers, which carry everyone's one-click POSTs,
+ * are never throttled for valid ones (security review L2). A valid token can't be forged, so it
+ * spends its own account's `unsubscribe.user` limit instead.
  */
 
 export type UnsubscribeState =
-  | { state: 'ready'; list: ListName; maskedTo: string; button: string }
+  | { state: 'ready'; list: ListName; maskedTo: string; button: string; demo: boolean }
   | { state: 'done'; list: ListName; words: string }
   | { state: 'test' }
   | { state: 'bad' };
 
-/** The ceiling for every request, then the bad-token limit for a bad one (throws 429). */
+/** The MAC first (constant time); only a bad token spends the network's limits (throws 429). */
 async function checkToken(token: string, network: string) {
-  await enforceRateLimit('unsubscribe.ceiling', `network:${network}`);
   const check = readUnsubscribeToken(token);
-  if (!check.ok) await enforceRateLimit('unsubscribe.bad', `network:${network}`);
+  if (!check.ok) {
+    await enforceRateLimit('unsubscribe.ceiling', `network:${network}`);
+    await enforceRateLimit('unsubscribe.bad', `network:${network}`);
+  }
   return check;
+}
+
+/** One point of the account's own limit: false when it is spent (the press then does nothing). */
+async function accountPoint(userId: string): Promise<boolean> {
+  try {
+    await takeAttempt('unsubscribe.user', `user:${userId}`);
+    return true;
+  } catch (error) {
+    if (error instanceof AppError && error.code === 'RATE_LIMITED') return false;
+    throw error;
+  }
 }
 
 /** For the page (GET): reads, never writes. */
@@ -35,6 +51,7 @@ export async function unsubscribeState(token: string, network: string): Promise<
   if (!check.ok) return { state: 'bad' };
   const info = UNSUBSCRIBE_LISTS[check.list];
   if (info.test) return { state: 'test' };
+  await enforceRateLimit('unsubscribe.user', `user:${check.userId}`);
   return runAsSystem('unsubscribe page', async (ctx) => {
     const user = await repo.userExists(ctx, check.userId);
     if (!user || user.deletedAt) return { state: 'done', list: check.list, words: info.done };
@@ -49,6 +66,7 @@ export async function unsubscribeState(token: string, network: string): Promise<
       list: check.list,
       maskedTo: maskAddress(user.email),
       button: info.button,
+      demo: user.isDemo,
     };
   });
 }
@@ -66,6 +84,8 @@ export async function unsubscribe(
   if (!check.ok) return { state: 'bad' };
   const info = UNSUBSCRIBE_LISTS[check.list];
   if (info.test) return { state: 'test' };
+  // A replay past the account's limit still answers done, and changes nothing.
+  if (!(await accountPoint(check.userId))) return { state: 'done', words: info.done };
   await runAsSystem('unsubscribe', async (ctx) => {
     const user = await repo.userExists(ctx, check.userId);
     if (!user || user.deletedAt || user.isDemo) return;

@@ -535,8 +535,11 @@ const POLICIES = {
     failClosed: true,
     message: 'Too many tries. Try again at {at}.',
   },
-  // Every request to the unsubscribe page and route; open, so an outage never stops one.
+  // Requests with a bad unsubscribe token, per network; open, so an outage never stops one.
   'unsubscribe.ceiling': { points: 300, duration: 60 },
+  // Security review L2: a valid token's reads and presses, per account. Open: a replay past it
+  // answers done and changes nothing, and an outage never stops an unsubscribe.
+  'unsubscribe.user': { points: 10, duration: 60 },
   search: { points: 60, duration: 60, message: "You're searching very fast. Try again in {wait}." },
   'action.default': { points: 60, duration: 60 },
 } as const satisfies Record<string, Policy>;

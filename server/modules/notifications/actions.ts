@@ -4,6 +4,7 @@ import type { Route } from 'next';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
 import type { Surface } from '@/lib/notifications/categories';
+import { unsubscribeQuery } from '@/lib/notifications/unsubscribe-flow';
 import { networkOf } from '@/server/client-ip';
 import { publicAction, userAction } from '@/server/action';
 import { needsAttention } from './attention';
@@ -115,9 +116,10 @@ export async function submitUnsubscribe(form: FormData): Promise<void> {
   const token = typeof raw === 'string' ? raw.slice(0, 200) : '';
   const result = await unsubscribeAction({ token });
   const page = `/unsubscribe/${encodeURIComponent(token)}`;
-  const limited = result?.serverError?.code === 'RATE_LIMITED';
+  // Security review L1: "done" only when the server said so; an error says it didn't work.
+  const query = unsubscribeQuery(result);
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the token page, with a query
-  redirect((limited ? `${page}?limited=1` : `${page}?done=1`) as Route);
+  redirect((query ? `${page}?${query}` : page) as Route);
 }
 
 export const needsAttentionAction = userAction
