@@ -175,6 +175,15 @@ export function save(
   );
 }
 
+/** A publish already made with this key: its item, version and how (a replay answers it). */
+export async function findPublishedByKey(ctx: DbContext, key: string) {
+  const rows = await db(ctx).$queryRaw<{ slug: string; version: number; how: string }[]>`
+    SELECT p.slug, v.version, v.how FROM content_versions v
+    JOIN content_pages p ON p.id = v.page_id
+    WHERE v.idempotency_key = ${key}::uuid`;
+  return rows[0] ?? null;
+}
+
 export function publish(
   ctx: DbContext,
   input: {

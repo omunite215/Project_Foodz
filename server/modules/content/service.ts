@@ -487,6 +487,19 @@ export async function publishItem(
   }
 
   const done = await runAs(actor, async (ctx) => {
+    // A replay answers the first publish, whatever has moved since (C §5.4).
+    const replay = await repo.findPublishedByKey(ctx, input.idempotencyKey);
+    if (replay) {
+      if (replay.slug !== slug) refuse({ outcome: 'conflict' }, slug);
+      const after = await repo.findItem(ctx, slug);
+      return {
+        version: after?.version ?? input.expectedVersion,
+        hasChanges: after?.has_changes ?? false,
+        checks: after ? await checksOf(ctx, after) : [],
+        published: { version: replay.version, how: replay.how, path: ITEMS[slug].path },
+        replayed: true,
+      };
+    }
     const row = await repo.findItem(ctx, slug);
     if (!row) throw notFound('That page');
     if (row.version !== input.expectedVersion) {
@@ -547,10 +560,12 @@ export async function publishItem(
       hasChanges: after?.has_changes ?? false,
       checks: after ? await checksOf(ctx, after) : [],
       published: { version, how, path: ITEMS[slug].path },
-    } satisfies ContentWriteResult;
+      replayed: false,
+    };
   });
-  await expireContentCache(slug);
-  return done;
+  if (!done.replayed) await expireContentCache(slug);
+  const { replayed: _replayed, ...result } = done;
+  return result satisfies ContentWriteResult;
 }
 
 async function simpleStep(
