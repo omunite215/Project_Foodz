@@ -9,6 +9,7 @@ import { PageContainer } from '@/components/layout/page-container';
 import { LegalUnavailable } from '@/components/legal/legal-unavailable';
 import { FaqQuestionList, MoreHelp, OnThisPage, VersionLine } from '@/components/legal/page-parts';
 import { ITEMS, type PageSlug } from '@/lib/content/items';
+import { sharingImages } from '@/lib/sharing';
 import { loadSignedIn, loadSiteTexts, loadStoreStatus } from '@/lib/storefront-data';
 
 const site = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3456';
@@ -24,10 +25,6 @@ const loadPage = cache(async (slug: PageSlug) => {
     return { page: null, failed: true };
   }
 });
-
-const sharingImages = (picture: { url: string; alt: string; width: number; height: number }) => [
-  { url: picture.url, alt: picture.alt, width: picture.width, height: picture.height },
-];
 
 /** A page's metadata (C §8.3): its search words or title, the site's sharing picture. */
 export async function sitePageMetadata(slug: PageSlug): Promise<Metadata> {
@@ -46,7 +43,7 @@ export async function sitePageMetadata(slug: PageSlug): Promise<Metadata> {
       url,
       title,
       description,
-      ...(picture ? { images: sharingImages(picture) } : {}),
+      images: sharingImages(picture),
     },
     twitter: { card: picture ? 'summary_large_image' : 'summary' },
     ...(item.indexable ? {} : { robots: { index: false, follow: false } }),

@@ -4,6 +4,8 @@ import { cache } from 'react';
 import { listPublic } from '@/server/modules/blog/public';
 import { BlogList, TagChips } from '@/components/blog/blog-list';
 import { PageContainer } from '@/components/layout/page-container';
+import { sharingImages } from '@/lib/sharing';
+import { loadSiteTexts } from '@/lib/storefront-data';
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -25,11 +27,17 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const page = pageOf((await searchParams).page);
   const path = page > 1 ? `/blog?page=${page}` : '/blog';
+  const texts = await loadSiteTexts();
   return {
     title: page > 1 ? `Blog, page ${page}` : 'Blog',
     description: 'Recipes, guides and notes from the Foodz kitchen.',
     alternates: { canonical: `${site}${path}` },
-    openGraph: { type: 'website', title: 'The Foodz blog', url: `${site}${path}` },
+    openGraph: {
+      type: 'website',
+      title: 'The Foodz blog',
+      url: `${site}${path}`,
+      images: sharingImages(texts?.picture),
+    },
   };
 }
 

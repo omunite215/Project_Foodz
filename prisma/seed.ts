@@ -7,6 +7,7 @@ import { PrismaClient } from '../server/db/generated/client';
 import { alwaysOpenRefusal, sampleAccountsRefusal, seedDatabase } from './seeding';
 import { writePartnerFixtureImages } from './seeding/partner-images';
 import { writeStorageSettings } from './seeding/settings';
+import { writeSharingPicture } from './seeding/sharing-picture';
 
 function env(
   name: string,
@@ -53,6 +54,16 @@ async function main() {
 
     if (!(await writeStorageSettings(prisma, process.env))) {
       process.stdout.write('Photo storage not recorded: S3_PUBLIC_URL is not set.\n');
+    }
+
+    // F19 D9: the default sharing picture (kept when staff have picked one).
+    try {
+      const sharing = await writeSharingPicture(prisma, process.env);
+      if (sharing === null) process.stdout.write('Sharing picture skipped: no storage set.\n');
+      if (sharing === 'set') process.stdout.write('Sharing picture: the default is set.\n');
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'storage error';
+      process.stdout.write(`Sharing picture not written (${reason}).\n`);
     }
 
     const created = Object.entries(result.created).filter(([, n]) => n > 0);

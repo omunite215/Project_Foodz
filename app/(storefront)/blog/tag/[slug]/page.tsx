@@ -8,6 +8,8 @@ import { BlogList, TagChips } from '@/components/blog/blog-list';
 import { tagHref } from '@/components/blog/post-card';
 import { PageContainer } from '@/components/layout/page-container';
 import { isSitePath } from '@/lib/navigation';
+import { sharingImages } from '@/lib/sharing';
+import { loadSiteTexts } from '@/lib/storefront-data';
 
 type Props = {
   params: Promise<{ slug: string }>;
@@ -30,14 +32,19 @@ const load = cache((slug: string, page: number) =>
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const { slug } = await params;
   const page = pageOf((await searchParams).page);
-  const data = await load(slug, page);
+  const [data, texts] = await Promise.all([load(slug, page), loadSiteTexts()]);
   if (!data?.tag) return { title: 'Page not found' };
   const path = `/blog/tag/${data.tag.slug}${page > 1 ? `?page=${page}` : ''}`;
   return {
     title: `${data.tag.name} posts${page > 1 ? `, page ${page}` : ''}`,
     description: `Posts from the Foodz kitchen tagged ${data.tag.name}.`,
     alternates: { canonical: `${site}${path}` },
-    openGraph: { type: 'website', title: `${data.tag.name} posts`, url: `${site}${path}` },
+    openGraph: {
+      type: 'website',
+      title: `${data.tag.name} posts`,
+      url: `${site}${path}`,
+      images: sharingImages(texts?.picture),
+    },
   };
 }
 
