@@ -189,6 +189,7 @@ export const POLICY_KEYS = {
   'blog.read': 'caller',
   'blog.autosave': 'caller',
   'blog.autosave-post': 'account and item',
+  'blog.create': 'account',
   'blog.publish': 'caller',
   'blog.write': 'caller',
   'blog.unpublish': 'account',

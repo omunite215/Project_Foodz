@@ -14,7 +14,7 @@ import { AppError, demoReadOnly, forbidden, invalidInput, notFound } from '@/ser
 import { logger } from '@/server/logger';
 import { audit } from '@/server/modules/audit/service';
 import { getStoreStatus } from '@/server/modules/menu/service';
-import { takeAttempt } from '@/server/security/rate-limit';
+import { takeAttempt, takeAttempts } from '@/server/security/rate-limit';
 import { publicUrl } from '@/server/storage/s3';
 import * as repo from './repo';
 import { headingLevels, isDue, publishChecks, stateOf, storedCreditOf } from './rules';
@@ -471,10 +471,14 @@ export async function savePost(
   if (input.postId && input.expectedVersion === undefined) {
     throw invalidInput('Reload the post and try again.');
   }
-  await takeAttempt(
-    'blog.autosave-post',
-    `user:${actor.userId}:post:${input.postId ?? input.newId}`,
-  );
+  // A first save makes a post, so it also counts against the account's new posts (F13 F7).
+  await takeAttempts([
+    {
+      policy: 'blog.autosave-post',
+      key: `user:${actor.userId}:post:${input.postId ?? input.newId}`,
+    },
+    ...(input.postId ? [] : [{ policy: 'blog.create' as const, key: `user:${actor.userId}` }]),
+  ]);
 
   const lines = savedLines
     .pick({

@@ -291,6 +291,7 @@ this table and the code differ; run it with `UPDATE_RATE_LIMITS=1` to rewrite th
 | `blog.read`                   | 120                     | 1 min  | allows     | caller            |
 | `blog.autosave`               | 1800                    | 1 h    | allows     | caller            |
 | `blog.autosave-post`          | 3                       | 6 s    | allows     | account and item  |
+| `blog.create`                 | 30                      | 1 h    | allows     | account           |
 | `blog.publish`                | 60                      | 1 h    | allows     | caller            |
 | `blog.write`                  | 120                     | 1 h    | allows     | caller            |
 | `blog.unpublish`              | 30                      | 1 h    | allows     | account           |

@@ -669,6 +669,12 @@ export const POLICIES = {
     duration: 6,
     message: 'Saving too fast. Try again in {wait}.',
   },
+  // F19 (F13 F7): new posts per account, whatever new id each first save sends.
+  'blog.create': {
+    points: 30,
+    duration: 3600,
+    message: "You've started a lot of posts this hour. Try again at {at}.",
+  },
   'blog.publish': {
     points: 60,
     duration: 3600,
