@@ -5,6 +5,7 @@ import {
   LogOut,
   Map as MapIcon,
   Megaphone,
+  Newspaper,
   Settings,
   SquareKanban,
   Store,
@@ -70,10 +71,12 @@ const SCREENS = {
   menu: { label: 'Menu', href: '/admin/menu' satisfies Route, icon: UtensilsCrossed },
   campaigns: { label: 'Campaigns', href: '/admin/campaigns' satisfies Route, icon: Megaphone },
   coupons: { label: 'Coupons', href: '/admin/coupons' satisfies Route, icon: TicketPercent },
+  // F13: the blog's posts and tags.
+  blog: { label: 'Blog', href: '/admin/blog' satisfies Route, icon: Newspaper },
 } as const;
 
 /** The day's operations come first; promotions follow a separator when there is anything above. */
-const PROMOTIONS = new Set<string>(['menu', 'campaigns', 'coupons']);
+const PROMOTIONS = new Set<string>(['menu', 'campaigns', 'coupons', 'blog']);
 
 /** Screens the sidebar links to; one the server lists before its page exists stays out. */
 const isListed = (screen: string): screen is keyof typeof SCREENS => screen in SCREENS;

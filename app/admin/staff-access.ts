@@ -221,3 +221,30 @@ export async function menuPageMetadata(title: string): Promise<Metadata> {
   }
   return { title };
 }
+
+export type BlogAccess =
+  | { kind: 'allowed'; actor: UserActor; shell: Extract<StaffShell, { kind: 'staff' }> }
+  | { kind: 'handledByLayout' }
+  /** KITCHEN and SUPPORT at a blog address (F13). */
+  | { kind: 'noAccess' };
+
+/** May this request read the blog's staff screens? CONTENT_EDITOR, ADMIN and the demo admin. */
+export async function blogAccess(): Promise<BlogAccess> {
+  const shell = await loadStaffShell();
+  if (shell.kind !== 'staff') return { kind: 'handledByLayout' };
+  if (!shell.screens.includes('blog')) return { kind: 'noAccess' };
+  const actor = await getActor();
+  if (actor.kind !== 'user') return { kind: 'handledByLayout' };
+  return { kind: 'allowed', actor, shell };
+}
+
+/** A blog page's tab title, or the gate's (never a post's title for someone without access). */
+export async function blogPageMetadata(title: string): Promise<Metadata> {
+  const shell = await loadStaffShell();
+  if (shell.kind === 'notStaff') return STOREFRONT_NOT_FOUND;
+  if (shell.kind === 'twoFactorRequired') return { title: GATE_TAB_TITLES.twoFactor };
+  if (shell.kind === 'staff' && !shell.screens.includes('blog')) {
+    return { title: GATE_TAB_TITLES.blogNoAccess };
+  }
+  return { title, robots: { index: false, follow: false } };
+}

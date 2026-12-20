@@ -82,6 +82,8 @@ export function staffShellOf(
   const coupons = can(role, { coupon: ['read'] });
   // F12.5 (§11): the menu for CONTENT_EDITOR, ADMIN and the demo admin.
   const menu = can(role, { menu: ['read'] });
+  // F13: the blog for CONTENT_EDITOR, ADMIN and the demo admin.
+  const blog = can(role, { blog: ['read'] });
   const screens: StaffScreen[] = [
     ...(board ? (['orderBoard'] as const) : []),
     ...(support ? (['support'] as const) : []),
@@ -91,6 +93,7 @@ export function staffShellOf(
     ...(menu ? (['menu'] as const) : []),
     ...(campaigns ? (['campaigns'] as const) : []),
     ...(coupons ? (['coupons'] as const) : []),
+    ...(blog ? (['blog'] as const) : []),
   ];
   return {
     kind: 'staff',

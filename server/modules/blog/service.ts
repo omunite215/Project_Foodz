@@ -2,6 +2,7 @@ import 'server-only';
 import { freePostAddress, POST_ADDRESS_WORDS, postAddressProblem } from '@/lib/blog-address';
 import { slugify } from '@/lib/dish-address';
 import { checkDocument, EMPTY_DOCUMENT } from '@/lib/content/document';
+import { linkedPostSlugs, storefrontResolver, toRenderBlocks } from '@/lib/content/render';
 import { creditLineOf, parseCreditLink } from '@/lib/photo-credit';
 import { CONTENT_LINK_WORDS } from '@/lib/site-links';
 import { clockAt } from '@/server/security/rate-limit';
@@ -254,6 +255,29 @@ export async function getPostEditor(actor: UserActor, rawInput: unknown, now = n
   const { postId } = postIdInput.parse(rawInput);
   const zone = await storeZone(now);
   return runAs(actor, (ctx) => viewIn(ctx, actor, postId, now, zone));
+}
+
+/**
+ * The staff preview (F13 design 6): the saved post drawn as readers would see it, links to posts
+ * that aren't public drawn as text, with the tags it carries.
+ */
+export async function getPostPreview(actor: UserActor, rawInput: unknown, now = new Date()) {
+  authorize(actor, 'read', false);
+  const { postId } = postIdInput.parse(rawInput);
+  const zone = await storeZone(now);
+  return runAs(actor, async (ctx) => {
+    const view = await viewIn(ctx, actor, postId, now, zone);
+    const [linked, tags] = await Promise.all([
+      repo.publicSlugsIn(ctx, linkedPostSlugs(view.document)),
+      repo.findTags(ctx, view.tagIds),
+    ]);
+    const order = new Map(view.tagIds.map((id, index) => [id, index]));
+    return {
+      view,
+      blocks: toRenderBlocks(view.document, storefrontResolver(linked)),
+      tags: tags.toSorted((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0)),
+    };
+  });
 }
 
 export async function getEditorContext(actor: UserActor): Promise<EditorContext> {
