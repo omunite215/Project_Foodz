@@ -106,6 +106,8 @@ interface SaveFacts {
   upload: Awaited<ReturnType<typeof repo.findUpload>>;
   linkOk: boolean;
   zone: string;
+  /** The database's clock, read with the rows: the save is checked at it. */
+  now: Date;
 }
 
 async function saveFacts(
@@ -113,6 +115,7 @@ async function saveFacts(
   input: SaveCampaignInput,
   zone: string,
 ): Promise<SaveFacts> {
+  const now = await repo.databaseNow(ctx);
   const stored = input.campaignId ? await repo.findCampaign(ctx, input.campaignId) : null;
   if (input.campaignId && !stored) throw notFound('That campaign');
   const couponId = input.content.couponId;
@@ -126,7 +129,7 @@ async function saveFacts(
     const parsed = parseSiteLink(href);
     if (parsed.ok) linkOk = (await verifySiteLink(ctx, parsed.link)).ok;
   }
-  return { stored, coupon, dishes, upload, linkOk, zone };
+  return { stored, coupon, dishes, upload, linkOk, zone, now };
 }
 
 const couponUsableNow = (coupon: repo.CouponFactsRow, now: Date) =>
@@ -413,14 +416,15 @@ export async function saveCampaign(
   input: unknown,
   options: SaveOptions = {},
 ): Promise<SaveCampaignResult> {
-  const now = options.now ?? new Date();
+  const appNow = options.now ?? new Date();
   const parsed = saveCampaignInput.parse(input);
   requireWrite(actor, 'update');
   if (!parsed.campaignId) requireWrite(actor, 'create');
-  const { zone } = await storeClock(now);
+  const { zone } = await storeClock(appNow);
 
   // Every rule at once, before anything is written (§5.2 step 1).
   const facts = await runAs(actor, (ctx) => saveFacts(ctx, parsed, zone));
+  const now = facts.now;
   const status = facts.stored ? statusOf(facts.stored, now) : null;
   if (status === 'ended' && facts.stored) {
     const early = facts.stored.endedEarlyAt !== null;
@@ -599,7 +603,7 @@ export async function saveCampaign(
       });
     }
   }
-  const view = await getCampaignView(actor, campaignId, now);
+  const view = await getCampaignView(actor, campaignId, appNow);
   return {
     campaign: view,
     noticeWords:
@@ -625,11 +629,12 @@ export async function saveCampaign(
 export async function duplicateCampaign(
   actor: UserActor,
   input: unknown,
-  now = new Date(),
+  appNow = new Date(),
 ): Promise<DuplicateCampaignResult> {
   const parsed = campaignRef.parse(input);
   requireWrite(actor, 'create');
   const built = await runAs(actor, async (ctx) => {
+    const now = await repo.databaseNow(ctx);
     const source = await repo.findCampaign(ctx, parsed.campaignId);
     if (!source) throw notFound('That campaign');
     const dishes = await repo.findDishes(
@@ -640,9 +645,9 @@ export async function duplicateCampaign(
       ? ((await repo.findCoupons(ctx, [source.couponId]))[0] ?? null)
       : null;
     const upload = source.imageUploadId ? await repo.findUpload(ctx, source.imageUploadId) : null;
-    return { source, dishes, coupon, upload };
+    return { source, dishes, coupon, upload, now };
   });
-  const { source } = built;
+  const { source, now } = built;
   const notes: string[] = [];
   const fields = PLACEMENT_FIELDS[source.placement];
   const dishIds = source.menuItems
@@ -709,7 +714,7 @@ export async function duplicateCampaign(
       mode: 'draft',
       order: null,
     },
-    { now, duplicatedFrom: source.id },
+    { now: appNow, duplicatedFrom: source.id },
   );
   return { campaignId: result.campaign.id, notes, replayed: result.replayed };
 }
@@ -722,22 +727,26 @@ async function quick(
   actor: UserActor,
   input: unknown,
   action: QuickAction,
-  now = new Date(),
+  appNow = new Date(),
 ): Promise<CampaignActionResult> {
   const parsed = campaignRef.parse(input);
   requireWrite(actor, 'update');
-  const { zone } = await storeClock(now);
+  const { zone } = await storeClock(appNow);
   const timings = promotionsTimings();
   const box: {
     outcome: repo.Outcome | null;
     before: repo.CampaignRecord | null;
     code: string | null;
+    now: Date;
   } = {
     outcome: null,
     before: null,
     code: null,
+    now: appNow,
   };
   await runAs(actor, async (ctx) => {
+    // The instant the database function decides at: `now()` holds for the transaction.
+    box.now = await repo.databaseNow(ctx);
     box.before = await repo.findCampaign(ctx, parsed.campaignId);
     const outcome = await repo.quickAction(
       ctx,
@@ -751,7 +760,7 @@ async function quick(
     if (outcome.outcome !== 'done') {
       const common = commonOutcome(outcome);
       if (common) throw common;
-      if (outcome.outcome === 'ended') throw endedError(outcome, now, zone);
+      if (outcome.outcome === 'ended') throw endedError(outcome, box.now, zone);
       if (outcome.outcome === 'state') throw raceError(outcome);
       throw new AppError('CONFLICT', 'Something changed. Check the campaign again.', 409);
     }
@@ -788,7 +797,8 @@ async function quick(
       endsAt: text(outcome.endsAt) ? utcInstant(String(outcome.endsAt)).toISOString() : null,
     });
   }
-  const [row] = await getCampaignRows(actor, [parsed.campaignId], now);
+  const now = box.now;
+  const [row] = await getCampaignRows(actor, [parsed.campaignId], appNow);
   const before = box.before;
   const title = row?.title ?? before?.title ?? 'The campaign';
   const code = box.code;

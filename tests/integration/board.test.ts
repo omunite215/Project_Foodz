@@ -1372,7 +1372,11 @@ describe('what each role reads (A13.1, A14.2, T10, T11)', () => {
     });
     const timeline = (detail?.data?.timeline ?? []).find((entry) => entry.type === 'accepted');
     expect(timeline?.by).toEqual({ kind: 'staff', name: null, role: 'kitchen' });
-    expect(JSON.stringify(detail?.data)).not.toMatch(/Maya|Lopez|0123|Faneuil|4242/);
+    // Ids and instants are blanked first: a random uuid or a timestamp can hold "0123" or "4242".
+    const shown = JSON.stringify(detail?.data)
+      .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<id>')
+      .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z/g, '<instant>');
+    expect(shown).not.toMatch(/Maya|Lopez|0123|Faneuil|4242/);
 
     const sample = await cashOrder(priya);
     const full = await as(demo, () => board.staffOrderDetailAction({ orderId: sample }));
