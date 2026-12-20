@@ -18,6 +18,7 @@ export interface CspOptions {
   storageOrigins?: string[];
   /** Realtime (Pusher/Soketi) socket origins. */
   socketOrigins?: string[];
+  /** Where browsers report what the policy blocked (same origin: `/api/csp-report`). */
   reportUri?: string;
 }
 
@@ -32,7 +33,6 @@ const STRIPE_FRAMES = [
 ];
 const TURNSTILE = 'https://challenges.cloudflare.com';
 const MAP_TILES = 'https://tiles.openfreemap.org';
-const SENTRY = 'https://*.ingest.sentry.io';
 
 export function buildCsp(options: CspOptions): string {
   const { nonce, isDev, imageOrigins = [], socketOrigins = [] } = options;
@@ -56,7 +56,6 @@ export function buildCsp(options: CspOptions): string {
       'https://api.stripe.com',
       MAP_TILES,
       TURNSTILE,
-      SENTRY,
       ...storage,
       ...socketOrigins,
       ...(isDev ? ['ws:'] : []),

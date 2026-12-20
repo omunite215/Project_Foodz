@@ -2,6 +2,9 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { REQUEST_PATH_HEADER, REQUEST_SEARCH_HEADER } from '@/lib/request-path';
 import { buildCsp, originOf, permissionsPolicy, storageOrigins } from '@/server/security/csp';
 
+/** Browsers send what the policy blocked here (app/api/csp-report/route.ts). */
+const CSP_REPORT_PATH = '/api/csp-report';
+
 // Runs before every page request. Authorization is NOT decided here (that happens in the
 // data access layer); this only attaches per-request security headers and a request id.
 export function proxy(request: NextRequest) {
@@ -23,6 +26,7 @@ export function proxy(request: NextRequest) {
     imageOrigins: [originOf(process.env.S3_PUBLIC_URL)].filter((v): v is string => Boolean(v)),
     storageOrigins: storageOrigins(process.env),
     socketOrigins,
+    reportUri: CSP_REPORT_PATH,
   });
 
   const requestHeaders = new Headers(request.headers);

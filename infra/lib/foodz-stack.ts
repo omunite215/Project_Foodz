@@ -419,6 +419,11 @@ export class FoodzStack extends Stack {
       FIELD_ENCRYPTION_KEY: fromSecret(appValues, 'FIELD_ENCRYPTION_KEY'),
       ID_NUMBER_HASH_KEY: fromSecret(appValues, 'ID_NUMBER_HASH_KEY'),
       UNSUBSCRIBE_TOKEN_KEY: fromSecret(appValues, 'UNSUBSCRIBE_TOKEN_KEY'),
+      ...(config.unsubscribeKeyRotation
+        ? {
+            UNSUBSCRIBE_TOKEN_KEY_PREVIOUS: fromSecret(appValues, 'UNSUBSCRIBE_TOKEN_KEY_PREVIOUS'),
+          }
+        : {}),
       EMAIL_ADDRESS_HASH_KEY: fromSecret(appValues, 'EMAIL_ADDRESS_HASH_KEY'),
       TURNSTILE_SECRET_KEY: fromSecret(appValues, 'TURNSTILE_SECRET_KEY'),
       ...(inngestEventKey && inngestSigningKey
@@ -640,7 +645,7 @@ export class FoodzStack extends Stack {
       image: ecs.ContainerImage.fromEcrRepository(repository, `${config.imageTag}-migrate`),
       logging: logDriver('migrate'),
       // The seed records where photos are uploaded to, and that this is production (F12.5 S3).
-      environment: { S3_PUBLIC_URL: webEnvironment.S3_PUBLIC_URL, FOODZ_DEPLOYMENT: 'production' },
+      environment: { S3_PUBLIC_URL: `${siteUrl}/media`, FOODZ_DEPLOYMENT: 'production' },
       secrets: {
         DATABASE_ADMIN_URL: fromSecret(adminUrl),
         DATABASE_MIGRATOR_URL: fromSecret(migratorUrl),

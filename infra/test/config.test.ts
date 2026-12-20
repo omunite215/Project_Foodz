@@ -13,7 +13,9 @@ describe('readConfig', () => {
       jobs: 'inngest',
       stripe: false,
       retainData: true,
+      unsubscribeKeyRotation: false,
     });
+    expect(read({ ...base, unsubscribeKeyRotation: 'true' }).unsubscribeKeyRotation).toBe(true);
   });
 
   it('refuses a custom domain without its certificate, and a certificate outside us-east-1', () => {

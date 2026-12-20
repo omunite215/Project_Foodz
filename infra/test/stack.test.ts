@@ -124,6 +124,12 @@ describe('Foodz stack', () => {
     }
   });
 
+  it('passes the previous unsubscribe key only while it is being rotated (F17 I2)', () => {
+    expect(webSettingNames(template).has('UNSUBSCRIBE_TOKEN_KEY_PREVIOUS')).toBe(false);
+    const rotating = synth({ unsubscribeKeyRotation: 'true' });
+    expect(webSettingNames(rotating).has('UNSUBSCRIBE_TOKEN_KEY_PREVIOUS')).toBe(true);
+  });
+
   it('checks /api/health on the target group', () => {
     template.hasResourceProperties('AWS::ElasticLoadBalancingV2::TargetGroup', {
       HealthCheckPath: '/api/health',

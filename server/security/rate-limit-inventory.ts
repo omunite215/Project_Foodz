@@ -176,6 +176,7 @@ export const POLICY_KEYS = {
   'menu.order': 'caller',
   'menu.undo': 'caller',
   search: 'network',
+  'csp.report': 'network',
   'action.default': 'caller or network',
 } as const satisfies Record<RateLimitPolicy, LimitKey>;
 

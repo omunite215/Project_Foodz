@@ -628,6 +628,9 @@ export const POLICIES = {
     message: "You've undone a lot of changes this hour. Try again at {at}.",
   },
   search: { points: 60, duration: 60, message: "You're searching very fast. Try again in {wait}." },
+  // F19 2.4: what the content security policy blocked, as browsers report it; one page can
+  // send a few at once.
+  'csp.report': { points: 30, duration: 60 },
   'action.default': { points: 60, duration: 60 },
 } as const satisfies Record<string, Policy>;
 
