@@ -248,3 +248,15 @@ export async function findCaseNumber(ctx: DbContext, id: string) {
     SELECT c.number FROM support_cases c WHERE c.id = ${id}::uuid`;
   return rows[0]?.number ?? null;
 }
+
+/** One cleanup batch: entries past the 13-month line go, network details past 90 days clear. */
+export async function retentionBatch(ctx: DbContext, asOf: Date, limit: number) {
+  const rows = await db(ctx).$queryRaw<
+    { removed: number; cleared: number; floor: Date; networkFloor: Date }[]
+  >`
+    SELECT removed, cleared, floor, network_floor AS "networkFloor"
+    FROM app_audit_retention(${asOf}, ${limit})`;
+  const row = rows[0];
+  if (!row) throw new Error('The audit cleanup answered nothing.');
+  return row;
+}

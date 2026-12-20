@@ -297,3 +297,34 @@ describe('search and people (§1.4, §4.6)', () => {
     expect(hidden?.data?.map((p) => p.id) ?? []).not.toContain(admin.userId);
   });
 });
+
+describe('the nightly cleanup and the keeping line (§4.7, §19)', () => {
+  it('removes past the line, clears old network details, reruns to 0 and says so', async () => {
+    const { recordRetentionRun, retentionStep } = await import('@/server/modules/audit/retention');
+    const asOf = new Date();
+    const first = await retentionStep(asOf);
+    expect(first.removed).toBeGreaterThanOrEqual(1);
+    expect(first.cleared).toBeGreaterThanOrEqual(1);
+    expect(await retentionStep(asOf)).toMatchObject({ removed: 0, cleared: 0 });
+    await recordRetentionRun(asOf, {
+      removed: first.removed,
+      cleared: first.cleared,
+      before: first.floor.toISOString(),
+      networkBefore: first.networkFloor.toISOString(),
+    });
+    expect(await migrator.auditLog.count({ where: { id: BigInt(ids.ancient ?? '0') } })).toBe(0);
+    const old = await migrator.auditLog.findUniqueOrThrow({
+      where: { id: BigInt(ids.old ?? '0') },
+    });
+    expect(old).toMatchObject({ ip: null, userAgent: null });
+
+    as(admin);
+    const line = await actions.auditRetentionAction();
+    expect(line?.data?.failed).toBe(false);
+    expect(line?.data?.words).toMatch(
+      /^We keep entries for 13 months, and network details for 90 days\. Last cleanup: .+, removed [\d,]+ entr(y|ies) and cleared network details on \d+\.$/,
+    );
+    as(support);
+    expect((await actions.auditRetentionAction())?.serverError?.code).toBe('FORBIDDEN');
+  });
+});

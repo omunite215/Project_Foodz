@@ -1,6 +1,7 @@
 import 'server-only';
 import type { InngestFunction } from 'inngest';
 import { accountEmail } from './functions/account-email';
+import { auditRetention } from './functions/audit';
 import { campaignSchedule, campaignSweep } from './functions/campaigns';
 import { demoNightlyReset, earningsReconcile, ratingReminder } from './functions/earnings';
 import {
@@ -53,6 +54,7 @@ import {
 /** Every background function the app serves at /api/inngest. */
 export const functions: InngestFunction.Any[] = [
   accountEmail,
+  auditRetention,
   campaignSchedule,
   campaignSweep,
   notificationEmail,
