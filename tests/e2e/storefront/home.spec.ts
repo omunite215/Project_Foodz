@@ -146,7 +146,8 @@ test.describe('Home', () => {
 
     // The seeded hours, or open around the clock where the seed ran with SEED_ALWAYS_OPEN=1.
     const footer = page.locator('footer');
-    await expect(footer.getByText(/^(Mon–Thu|Mon–Sun)$/)).toBeVisible();
+    // Today's row also carries a screen-reader " (today)".
+    await expect(footer.getByText(/^(Mon–Thu|Mon–Sun)( \(today\))?$/)).toBeVisible();
     await expect(footer.getByText(/^(11 am–10 pm|Open 24 hours)$/)).toBeVisible();
     await expect(footer.getByText('88 Harbor Street, Boston, MA 02210')).toBeVisible();
   });
