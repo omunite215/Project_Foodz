@@ -18,17 +18,22 @@ import { cn } from '@/lib/utils';
 
 export type PauseChoice = { minutes: 15 | 30 | 60 } | { untilClosing: true };
 
-export function usePauseControls(onChanged: (words: string) => void) {
+/** What a pause or resume answered: its words, and the pause's end when it paused. */
+export type PauseChange = { words: string; until: string | null };
+
+export function usePauseControls(onChanged: (change: PauseChange) => void) {
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const run = async (task: () => Promise<{ ok: boolean; message: string }>) => {
+  const run = async (
+    task: () => Promise<{ ok: true; change: PauseChange } | { ok: false; message: string }>,
+  ) => {
     setPending(true);
     setFailure(null);
     const result = await task();
     setPending(false);
     if (result.ok) {
-      announce(result.message);
-      onChanged(result.message);
+      announce(result.change.words);
+      onChanged(result.change);
     } else setFailure(result.message);
   };
   const pause = (choice: PauseChoice) =>
@@ -37,14 +42,14 @@ export function usePauseControls(onChanged: (words: string) => void) {
         pauseOrdersAction({ ...choice, key: crypto.randomUUID() }),
       );
       return outcome.ok
-        ? { ok: true, message: outcome.data.words }
+        ? { ok: true, change: { words: outcome.data.words, until: outcome.data.until } }
         : { ok: false, message: outcome.error.message };
     });
   const resume = () =>
     run(async () => {
       const outcome = await callAction(() => resumeOrdersAction({ key: crypto.randomUUID() }));
       return outcome.ok
-        ? { ok: true, message: outcome.data.words }
+        ? { ok: true, change: { words: outcome.data.words, until: null } }
         : { ok: false, message: outcome.error.message };
     });
   return { pending, failure, pause, resume };
@@ -106,7 +111,7 @@ export function OrdersNowCard({
   canPause: boolean;
   pauseOptions: StoreSettingsPage['pauseOptions'];
   untilClosingWords: string | null;
-  onChanged: (words: string) => void;
+  onChanged: (change: PauseChange) => void;
 }) {
   const controls = usePauseControls(onChanged);
   const paused = ordersNow.state === 'paused';
