@@ -187,7 +187,7 @@ export function SlideToConfirm({
       draggable.current = null;
     };
     // Created once; the callbacks read the latest state through refs.
-    // oxlint-disable-next-line react/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps, react/exhaustive-effect-dependencies
   }, []);
 
   // Only a ready slider moves; once busy the handle sits at the end.
@@ -206,7 +206,8 @@ export function SlideToConfirm({
       // Back at the start (a refused accept springs back).
       if (Number(gsap.getProperty(handle, 'x')) > 0 && ready) springBack();
     }
-    // oxlint-disable-next-line react/exhaustive-deps
+    // Only a new state moves the handle: the tap window closing mid-drag mustn't spring it back.
+    // oxlint-disable-next-line react/exhaustive-deps, react/exhaustive-effect-dependencies
   }, [state]);
 
   // Accepted: the fill completes, then the check pops in (150 ms, then 200 ms).

@@ -129,7 +129,7 @@ function ViewerContent({
     const timer = setTimeout(() => void renew(), 0);
     return () => clearTimeout(timer);
     // Only on opening.
-    // oxlint-disable-next-line react/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps, react/exhaustive-effect-dependencies
   }, []);
 
   useEffect(() => {

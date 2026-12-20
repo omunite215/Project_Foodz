@@ -44,7 +44,7 @@ export function SignedOutNotice() {
     queryClient.clear();
     headingRef.current?.focus();
     // Once: the session doesn't come back without a page load.
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps, react/exhaustive-effect-dependencies
   }, []);
   // Everything behind is inert and hidden (review P10): on a shared phone the order behind the
   // notice is gone from the screen and the accessibility tree, not just covered.

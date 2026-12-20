@@ -40,6 +40,6 @@ export function useMovedRows<R extends { id: string }>({
   useEffect(() => {
     for (const row of rows.data ?? []) patch(row);
     // A new answer only; `patch` is a fresh function each render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps, react/exhaustive-effect-dependencies
   }, [rows.data]);
 }
