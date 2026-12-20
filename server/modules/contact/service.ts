@@ -643,7 +643,6 @@ export async function replyMessage(actor: UserActor, rawInput: unknown): Promise
   const body = cleanBody(input.body);
   const problem = replyProblem(body);
   if (problem) throw invalidInput(problem, { body: [problem] });
-  const sendAfter = new Date(Date.now() + sendDelaySeconds() * 1000);
   const done = await step(actor, input.messageId, async (ctx) => {
     const result = await repo.reply(ctx, {
       id: input.messageId,
@@ -651,7 +650,7 @@ export async function replyMessage(actor: UserActor, rawInput: unknown): Promise
       body,
       after: input.after,
       key: input.key,
-      sendAfter,
+      delaySeconds: sendDelaySeconds(),
     });
     if (result.outcome === 'ok' && result.replayed) return { result, notice: 'Reply queued.' };
     if (result.outcome === 'ok' && result.took) {
@@ -829,18 +828,24 @@ export async function notSpam(actor: UserActor, rawInput: unknown): Promise<Step
 /** Claims a due reply and emails it; answers 'sent', 'skipped' or throws to retry. */
 export async function sendReplyStep(replyId: string): Promise<'sent' | 'skipped'> {
   const claim = await runAsSystem('contact reply claim', (ctx) => repo.claimReply(ctx, replyId));
+  // Woken a moment before the database's clock says it's due: throw, and the step runs again.
+  if (claim.early === true) throw new Error('contact reply not due yet');
   if (claim.outcome !== 'ok') return 'skipped';
-  const status = await getStoreStatus();
+  // The store's details sign the email; without them it still goes, signed "Foodz".
+  const status = await getStoreStatus().catch((error: unknown) => {
+    logger.warn({ err: error, replyId }, 'store details unavailable for a contact reply');
+    return null;
+  });
   const parts = replyEmailParts({
     number: Number(claim.number),
     topic: isContactTopic(claim.topic) ? claim.topic : 'other',
     receivedAt: String(claim.receivedAt),
-    timeZone: status.timeZone,
+    timeZone: status?.timeZone ?? 'America/New_York',
     store: {
-      name: status.store.name,
-      addressShort: status.store.addressText.split('\n')[0] ?? '',
-      phoneDisplay: displayPhone(status.store.phone).display,
-      contactEmail: status.store.email,
+      name: status?.store.name ?? 'Foodz',
+      addressShort: status?.store.addressText.split('\n')[0] ?? '',
+      phoneDisplay: status ? displayPhone(status.store.phone).display : '',
+      contactEmail: status?.store.email ?? '',
     },
     body: textOf(claim.body) ?? '',
   });

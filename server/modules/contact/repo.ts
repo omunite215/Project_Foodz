@@ -261,12 +261,12 @@ export async function reply(
     body: string;
     after: string;
     key: string;
-    sendAfter: Date;
+    delaySeconds: number;
   },
 ) {
   return first(
     await db(ctx).$queryRaw`SELECT app_contact_reply(${input.id}::uuid, ${input.expected},
-      ${input.body}, ${input.after}, ${input.key}::uuid, app_utc(${input.sendAfter.toISOString()})) AS r`,
+      ${input.body}, ${input.after}, ${input.key}::uuid, ${input.delaySeconds}::integer) AS r`,
   );
 }
 

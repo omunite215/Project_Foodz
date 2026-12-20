@@ -482,8 +482,9 @@ $$;
 -- ---------------------------------------------------------------- contact: replies (§1.5)
 
 -- Queues a reply; takes the message when nobody holds it. Answers the first result for a key.
+-- The undo window counts on the database's clock (3 to 60 seconds), the one the send step reads.
 CREATE OR REPLACE FUNCTION app_contact_reply(target uuid, expected integer, reply_body text,
-  then_step text, key uuid, send_after timestamp(3)) RETURNS jsonb
+  then_step text, key uuid, delay_seconds integer) RETURNS jsonb
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
   AS $$
 DECLARE
@@ -493,6 +494,7 @@ DECLARE
   live integer;
   took boolean := false;
   v integer;
+  send_at timestamp(3) := app_now() + make_interval(secs => greatest(3, least(60, delay_seconds)));
 BEGIN
   IF NOT app_contact_staff() THEN RETURN jsonb_build_object('outcome', 'forbidden'); END IF;
   SELECT * INTO m FROM contact_messages WHERE id = target FOR UPDATE;
@@ -529,7 +531,7 @@ BEGIN
   END IF;
   INSERT INTO contact_replies (message_id, body, state, then_step, send_after, undo_until, staff_id,
     staff_name, staff_role, idempotency_key, created_at)
-  VALUES (target, reply_body, 'QUEUED', then_step, send_after, send_after, app_user_id(),
+  VALUES (target, reply_body, 'QUEUED', then_step, send_at, send_at, app_user_id(),
     app_actor_name(), app_role(), key, app_now())
   RETURNING * INTO r;
   UPDATE contact_messages SET status = CASE WHEN status = 'NEW' THEN 'OPEN' ELSE status END,
@@ -614,7 +616,8 @@ BEGIN
   SELECT * INTO m FROM contact_messages WHERE id = r.message_id FOR UPDATE;
   SELECT * INTO r FROM contact_replies WHERE id = reply FOR UPDATE;
   IF r.state NOT IN ('QUEUED', 'SENDING') OR r.send_after > app_now() THEN
-    RETURN jsonb_build_object('outcome', 'skip', 'state', r.state);
+    RETURN jsonb_build_object('outcome', 'skip', 'state', r.state,
+      'early', r.state = 'QUEUED' AND r.send_after > app_now());
   END IF;
   UPDATE contact_replies SET state = 'SENDING', claimed_at = app_now(), attempts = attempts + 1
   WHERE id = reply;
@@ -1343,7 +1346,7 @@ REVOKE ALL ON FUNCTION contact_move_allowed(text, text), contact_messages_status
   app_contact_lock(uuid), app_inbox_staff(), app_contact_submit(jsonb),
   app_contact_take(uuid, integer, boolean), app_contact_release(uuid, integer),
   app_contact_assign(uuid, integer, uuid),
-  app_contact_reply(uuid, integer, text, text, uuid, timestamp(3)), app_contact_reply_undo(uuid),
+  app_contact_reply(uuid, integer, text, text, uuid, integer), app_contact_reply_undo(uuid),
   app_contact_reply_retry(uuid, integer), app_contact_reply_claim(uuid),
   app_contact_reply_sent(uuid, text), app_contact_reply_failed(uuid, text),
   app_contact_note(uuid, text, uuid), app_contact_close(uuid, integer, text),
@@ -1364,7 +1367,7 @@ BEGIN
       app_inbox_staff(), app_contact_submit(jsonb),
       app_contact_take(uuid, integer, boolean), app_contact_release(uuid, integer),
       app_contact_assign(uuid, integer, uuid),
-      app_contact_reply(uuid, integer, text, text, uuid, timestamp(3)), app_contact_reply_undo(uuid),
+      app_contact_reply(uuid, integer, text, text, uuid, integer), app_contact_reply_undo(uuid),
       app_contact_reply_retry(uuid, integer), app_contact_reply_claim(uuid),
       app_contact_reply_sent(uuid, text), app_contact_reply_failed(uuid, text),
       app_contact_note(uuid, text, uuid), app_contact_close(uuid, integer, text),
