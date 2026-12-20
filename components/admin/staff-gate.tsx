@@ -291,6 +291,25 @@ export function StaffGate({
       description: 'The blog is for content editors and admins. Ask an admin if you need it.',
       action: <MenuGateAction />,
     },
+    messagesNoAccess: {
+      media: (
+        <Disc tone="grey">
+          <Lock className="size-8" />
+        </Disc>
+      ),
+      description:
+        'Messages and reviews are for support staff and admins. Ask an admin if you need them.',
+      action: <MenuGateAction />,
+    },
+    messageNotFound: {
+      illustration: 'pageEaten' as const,
+      description: 'It may not exist, or the address is wrong.',
+      action: (
+        <Button asChild size="touch">
+          <Link href="/admin/messages">Back to messages</Link>
+        </Button>
+      ),
+    },
     postNotFound: {
       illustration: 'pageEaten' as const,
       description: 'It may have been deleted for good, or the address is wrong.',

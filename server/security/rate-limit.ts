@@ -236,7 +236,37 @@ const POLICIES = {
     message: 'Too many wrong codes. Try again in {wait}.',
     unavailableMessage: "We can't check codes right now. Please try again in a minute.",
   },
+  // F14 (§12): the contact form. The wrapper's flood guard is per IP; the service counts the
+  // sender's network (`net:<hash>`), address and the whole site, and words every refusal itself
+  // with the store phone.
+  'contact.page': { points: 30, duration: 600 },
   'contact.submit': { points: 3, duration: 600 },
+  'contact.submit-day': { points: 20, duration: 86_400 },
+  'contact.submit-address': { points: 5, duration: 86_400 },
+  'contact.submit-site': { points: 300, duration: 3600 },
+  // The inbox and review moderation, per staff account.
+  'contact.read': { points: 300, duration: 3600 },
+  'contact.write': {
+    points: 300,
+    duration: 3600,
+    message: "You've made a lot of changes this hour. Try again at {at}.",
+  },
+  'contact.reply': {
+    points: 120,
+    duration: 3600,
+    message: "You've sent a lot of replies this hour. Try again at {at}.",
+  },
+  'review.read': { points: 300, duration: 3600 },
+  'review.moderate': {
+    points: 300,
+    duration: 3600,
+    message: "You've moderated a lot of reviews this hour. Try again at {at}.",
+  },
+  'review.report': {
+    points: 10,
+    duration: 86_400,
+    message: "You've sent a lot of reports today. Try again tomorrow.",
+  },
   'support.create': { points: 5, duration: 3600 },
   'delivery.otp': { points: 5, duration: 900, failClosed: true },
   // The partner app (F6 B13), per account. Locations: one request every 2 seconds, no lockout.

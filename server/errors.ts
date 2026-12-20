@@ -147,6 +147,22 @@ export type AppErrorCode =
   | 'TAG_LIMIT'
   | 'TAG_LAST_ON_POST'
   | 'RENAME_CONFIRM_NEEDED'
+  // F14: the contact form, the inbox and review moderation. `details` per code in
+  // contact/schema.ts and reviews/schema.ts.
+  | 'MESSAGE_INVALID'
+  | 'MESSAGE_CLOSED'
+  | 'MESSAGE_IN_SPAM'
+  | 'NOT_HOLDER'
+  | 'ALREADY_TAKEN'
+  | 'CONVERSATION_TOO_LONG'
+  | 'REPLY_ALREADY_SENT'
+  | 'REVIEW_NOT_SHAREABLE'
+  | 'REVIEW_NOT_SHARED'
+  | 'REVIEW_NOT_COUNTED'
+  | 'REVIEW_AUTHOR_BANNED'
+  | 'REVIEW_CHANGED'
+  | 'REPORT_NOT_ALLOWED'
+  | 'REPORT_DUPLICATE'
   // Sign-in and account flows.
   | 'INVALID_CREDENTIALS'
   | 'ACCOUNT_SUSPENDED'

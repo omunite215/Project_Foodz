@@ -39,7 +39,11 @@ export type GateKind =
   /** F13: KITCHEN and SUPPORT at a blog address. */
   | 'blogNoAccess'
   /** F13: an unknown post. */
-  | 'postNotFound';
+  | 'postNotFound'
+  /** F14: KITCHEN and CONTENT_EDITOR at the inbox or review moderation. */
+  | 'messagesNoAccess'
+  /** F14: an unknown message, or one the demo admin may not read. */
+  | 'messageNotFound';
 
 export const GATE_TITLES: Record<GateKind, string> = {
   twoFactor: 'Two-factor sign-in needed',
@@ -62,6 +66,8 @@ export const GATE_TITLES: Record<GateKind, string> = {
   dishNotFound: 'Dish not found',
   blogNoAccess: "You don't have access to this page",
   postNotFound: 'Post not found',
+  messagesNoAccess: "You don't have access to this page",
+  messageNotFound: 'Message not found',
 };
 
 /** Before " | Foodz Admin". */
@@ -86,4 +92,6 @@ export const GATE_TAB_TITLES: Record<GateKind, string> = {
   dishNotFound: 'Dish not found',
   blogNoAccess: 'No access',
   postNotFound: 'Post not found',
+  messagesNoAccess: 'No access',
+  messageNotFound: 'Message not found',
 };

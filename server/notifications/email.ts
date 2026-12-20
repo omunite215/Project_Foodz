@@ -15,11 +15,17 @@ export interface Email {
   subject: string;
   text: string;
   html: string;
+  /** F14: where the person's answer goes (the store's contact address). */
+  replyTo?: string;
+  /** F14: a stable `Message-ID`, so a retried send is one email in the person's mailbox. */
+  messageId?: string;
 }
 
-export async function sendEmail(email: Email) {
-  await transporter.sendMail({ from: process.env.EMAIL_FROM, ...email });
+export async function sendEmail(email: Email): Promise<{ messageId: string | null }> {
+  const sent: unknown = await transporter.sendMail({ from: process.env.EMAIL_FROM, ...email });
   logger.info({ subject: email.subject }, 'email sent');
+  const id = typeof sent === 'object' && sent !== null ? Reflect.get(sent, 'messageId') : undefined;
+  return { messageId: typeof id === 'string' ? id : null };
 }
 
 const escape = (value: string) => value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -69,6 +75,8 @@ ${footer.map((line) => `<p style="${SMALL_STYLE}">${escape(line)}</p>`).join('\n
   };
 }
 
+const PRE_STYLE =
+  'font-size:16px;line-height:1.5;color:#23262f;margin:0 0 24px;white-space:pre-wrap;overflow-wrap:anywhere';
 const QUOTE_STYLE =
   'font-size:16px;line-height:1.5;color:#353945;margin:0 0 24px;border-left:3px solid #e6e8ec;padding-left:12px;white-space:pre-wrap';
 
@@ -79,13 +87,15 @@ const QUOTE_STYLE =
  */
 export function letterEmail(options: {
   heading: string;
-  paragraphs: (string | { quote: string })[];
+  paragraphs: (string | { quote: string } | { preformatted: string })[];
   action?: string;
   url?: string;
   footer?: string[];
 }) {
   const { heading, paragraphs, action, url, footer = [] } = options;
-  const plain = paragraphs.map((p) => (typeof p === 'string' ? p : p.quote));
+  const plain = paragraphs.map((p) =>
+    typeof p === 'string' ? p : 'quote' in p ? p.quote : p.preformatted,
+  );
   const link = action && url ? { action, url } : null;
   const button = link
     ? `<p style="margin:0 0 24px"><a href="${escape(link.url)}" style="${BUTTON_STYLE}">${escape(link.action)}</a></p>
@@ -103,7 +113,9 @@ export function letterEmail(options: {
         .map((p) =>
           typeof p === 'string'
             ? `<p style="${TEXT_STYLE}">${escape(p)}</p>`
-            : `<p style="${QUOTE_STYLE}">${escape(p.quote)}</p>`,
+            : 'quote' in p
+              ? `<p style="${QUOTE_STYLE}">${escape(p.quote)}</p>`
+              : `<p style="${PRE_STYLE}">${escape(p.preformatted)}</p>`,
         )
         .join('\n')}
 ${button}${footer.map((line) => `<p style="${SMALL_STYLE}">${escape(line)}</p>`).join('\n')}`,

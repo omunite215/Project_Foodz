@@ -222,6 +222,33 @@ export async function menuPageMetadata(title: string): Promise<Metadata> {
   return { title };
 }
 
+export type InboxAccess =
+  | { kind: 'allowed'; actor: UserActor; shell: Extract<StaffShell, { kind: 'staff' }> }
+  | { kind: 'handledByLayout' }
+  /** KITCHEN and CONTENT_EDITOR at the inbox or review moderation (F14 A184). */
+  | { kind: 'noAccess' };
+
+/** May this request read the inbox (`messages`) or moderate reviews (`reviews`)? (F14) */
+export async function inboxAccess(screen: 'messages'): Promise<InboxAccess> {
+  const shell = await loadStaffShell();
+  if (shell.kind !== 'staff') return { kind: 'handledByLayout' };
+  if (!shell.screens.includes(screen)) return { kind: 'noAccess' };
+  const actor = await getActor();
+  if (actor.kind !== 'user') return { kind: 'handledByLayout' };
+  return { kind: 'allowed', actor, shell };
+}
+
+/** An inbox page's tab title, or the gate's (never a sender's name). */
+export async function inboxPageMetadata(screen: 'messages', title: string): Promise<Metadata> {
+  const shell = await loadStaffShell();
+  if (shell.kind === 'notStaff') return STOREFRONT_NOT_FOUND;
+  if (shell.kind === 'twoFactorRequired') return { title: GATE_TAB_TITLES.twoFactor };
+  if (shell.kind === 'staff' && !shell.screens.includes(screen)) {
+    return { title: GATE_TAB_TITLES.messagesNoAccess };
+  }
+  return { title };
+}
+
 export type BlogAccess =
   | { kind: 'allowed'; actor: UserActor; shell: Extract<StaffShell, { kind: 'staff' }> }
   | { kind: 'handledByLayout' }

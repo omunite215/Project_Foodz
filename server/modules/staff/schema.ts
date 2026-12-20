@@ -79,7 +79,9 @@ export type StaffScreen =
   | 'campaigns'
   | 'coupons'
   // F13: the blog (CONTENT_EDITOR, ADMIN, the demo admin), after campaigns.
-  | 'blog';
+  | 'blog'
+  // F14: the inbox (SUPPORT, ADMIN, the demo admin), after support.
+  | 'messages';
 
 export interface StaffUser {
   name: string;

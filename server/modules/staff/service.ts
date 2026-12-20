@@ -84,9 +84,12 @@ export function staffShellOf(
   const menu = can(role, { menu: ['read'] });
   // F13: the blog for CONTENT_EDITOR, ADMIN and the demo admin.
   const blog = can(role, { blog: ['read'] });
+  // F14: the inbox for SUPPORT, ADMIN and the demo admin.
+  const messages = can(role, { contact: ['read'] });
   const screens: StaffScreen[] = [
     ...(board ? (['orderBoard'] as const) : []),
     ...(support ? (['support'] as const) : []),
+    ...(messages ? (['messages'] as const) : []),
     ...(users ? (['users'] as const) : []),
     ...(liveMap ? (['liveMap'] as const) : []),
     ...(partners ? (['partners'] as const) : []),

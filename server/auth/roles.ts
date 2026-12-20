@@ -80,8 +80,9 @@ export const statements = {
     'remove-credit',
     'ban-member',
   ],
-  contact: ['read', 'update'],
-  review: ['create', 'moderate'],
+  // F14: `assign` hands a message to someone (ADMIN only); `report` flags a public review.
+  contact: ['read', 'update', 'assign'],
+  review: ['create', 'moderate', 'report'],
   // F9: a partner reads his own ledger; SUPPORT reads ledgers and records cash; ADMIN adjusts,
   // records payouts (both with step-up) and runs the report and its CSVs.
   earnings: ['read-own', 'read', 'record-cash', 'adjust', 'payout', 'report'],
@@ -116,14 +117,14 @@ const customer = ac.newRole({
   ...selfServiceWithDelete,
   order: ['create', 'read-own', 'cancel'],
   partner: ['apply'],
-  review: ['create'],
+  review: ['create', 'report'],
 });
 
 const partner = ac.newRole({
   ...selfServiceWithDelete,
   order: ['create', 'read-own', 'cancel'],
   partner: ['apply', 'deliver'],
-  review: ['create'],
+  review: ['create', 'report'],
   earnings: ['read-own'],
 });
 
@@ -195,7 +196,7 @@ const admin = ac.newRole({
     'remove-credit',
     'ban-member',
   ],
-  contact: ['read', 'update'],
+  contact: ['read', 'update', 'assign'],
   review: ['moderate'],
   earnings: ['read', 'record-cash', 'adjust', 'payout', 'report'],
   analytics: ['read'],
