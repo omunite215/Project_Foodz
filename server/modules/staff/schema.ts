@@ -80,8 +80,9 @@ export type StaffScreen =
   | 'coupons'
   // F13: the blog (CONTENT_EDITOR, ADMIN, the demo admin), after campaigns.
   | 'blog'
-  // F14: the inbox (SUPPORT, ADMIN, the demo admin), after support.
-  | 'messages';
+  // F14: the inbox and review moderation (SUPPORT, ADMIN, the demo admin), after support.
+  | 'messages'
+  | 'reviews';
 
 export interface StaffUser {
   name: string;

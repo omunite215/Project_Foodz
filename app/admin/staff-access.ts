@@ -229,7 +229,7 @@ export type InboxAccess =
   | { kind: 'noAccess' };
 
 /** May this request read the inbox (`messages`) or moderate reviews (`reviews`)? (F14) */
-export async function inboxAccess(screen: 'messages'): Promise<InboxAccess> {
+export async function inboxAccess(screen: 'messages' | 'reviews'): Promise<InboxAccess> {
   const shell = await loadStaffShell();
   if (shell.kind !== 'staff') return { kind: 'handledByLayout' };
   if (!shell.screens.includes(screen)) return { kind: 'noAccess' };
@@ -239,7 +239,10 @@ export async function inboxAccess(screen: 'messages'): Promise<InboxAccess> {
 }
 
 /** An inbox page's tab title, or the gate's (never a sender's name). */
-export async function inboxPageMetadata(screen: 'messages', title: string): Promise<Metadata> {
+export async function inboxPageMetadata(
+  screen: 'messages' | 'reviews',
+  title: string,
+): Promise<Metadata> {
   const shell = await loadStaffShell();
   if (shell.kind === 'notStaff') return STOREFRONT_NOT_FOUND;
   if (shell.kind === 'twoFactorRequired') return { title: GATE_TAB_TITLES.twoFactor };

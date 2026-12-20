@@ -13,6 +13,7 @@ import {
   Wallet,
   LifeBuoy,
   Mail,
+  MessageSquareQuote,
   UsersRound,
   UtensilsCrossed,
 } from 'lucide-react';
@@ -63,8 +64,9 @@ import { roleLabel, useStaffShell } from './staff-shell-context';
 const SCREENS = {
   orderBoard: { label: 'Order board', href: '/admin/orders' satisfies Route, icon: SquareKanban },
   support: { label: 'Support', href: '/admin/support' satisfies Route, icon: LifeBuoy },
-  // F14: the contact inbox, after support; no count badge (cut, C16).
+  // F14: the contact inbox and review moderation, after support; no count badge (cut, C16).
   messages: { label: 'Messages', href: '/admin/messages' satisfies Route, icon: Mail },
+  reviews: { label: 'Reviews', href: '/admin/reviews' satisfies Route, icon: MessageSquareQuote },
   // F11 1.1: no count badge (nothing on the list needs action).
   users: { label: 'Users', href: '/admin/users' satisfies Route, icon: UsersRound },
   liveMap: { label: 'Live map', href: '/admin/map' satisfies Route, icon: MapIcon },
