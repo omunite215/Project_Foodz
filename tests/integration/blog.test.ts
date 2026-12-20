@@ -283,11 +283,10 @@ describe('saving a draft', () => {
     expect(result?.serverError).toBeUndefined();
     const row = await migrator.blogPost.findUniqueOrThrow({
       where: { id: result.data!.postId },
-      select: { title: true, content: true, contentHtml: true },
+      select: { title: true, content: true },
     });
     expect(row.title).toBe(title);
     expect(JSON.stringify(row.content)).toContain('<img src=x onerror=alert(1)> tasty');
-    expect(row.contentHtml).toBe('');
   });
 
   it.each([

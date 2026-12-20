@@ -80,6 +80,8 @@ export type StaffScreen =
   | 'coupons'
   // F13: the blog (CONTENT_EDITOR, ADMIN, the demo admin), after campaigns.
   | 'blog'
+  // F15: site content (CONTENT_EDITOR, ADMIN, the demo admin), after the blog.
+  | 'content'
   // F14: the inbox and review moderation (SUPPORT, ADMIN, the demo admin), after support.
   | 'messages'
   | 'reviews';

@@ -15,6 +15,10 @@ export const metadata: Metadata = {
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
+/** The built-in line, until Contact and footer has one (F15). */
+const CONTACT_LINE =
+  "Questions about an order, allergies or catering? Send us a message and we'll reply by email.";
+
 /**
  * Contact us (F14 design 1): the form, with the topic from `?topic=` when it names one, and the
  * other ways to reach the kitchen beside it. A signed-in sender's name and phone are filled in
@@ -33,8 +37,7 @@ export default async function ContactPage({ searchParams }: { searchParams: Sear
         Contact us
       </h1>
       <p className="mx-auto mt-3 max-w-[560px] text-center text-body-4 text-muted-foreground md:text-body-2">
-        Questions about an order, allergies or catering? Send us a message and we&apos;ll reply by
-        email.
+        {status?.texts?.contactLine || CONTACT_LINE}
       </p>
 
       <div className="mx-auto mt-10 grid max-w-[1100px] gap-8 md:mt-15 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
@@ -61,7 +64,12 @@ export default async function ContactPage({ searchParams }: { searchParams: Sear
               </p>
             )}
           </div>
-          <OpeningHours status={status} />
+          <div>
+            <OpeningHours status={status} />
+            {status?.texts?.hoursNote ? (
+              <p className="mt-3 text-body-4 text-muted-foreground">{status.texts.hoursNote}</p>
+            ) : null}
+          </div>
         </aside>
       </div>
     </PageContainer>

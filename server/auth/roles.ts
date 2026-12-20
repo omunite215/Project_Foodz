@@ -65,7 +65,9 @@ export const statements = {
   campaign: ['read', 'create', 'update', 'delete'],
   // F13: `read` opens the blog's staff screens.
   blog: ['read', 'create', 'update', 'publish', 'delete'],
-  content: ['update', 'publish'],
+  // F15: `read` opens Site content; `publish-legal` publishes the Terms, the Privacy Policy and
+  // the Partner Terms (ADMIN only, with a code).
+  content: ['read', 'update', 'publish', 'publish-legal'],
   settings: ['update'],
   // F6: `reinstate` gives a suspended partner access back and reopens a rejection (U27, B24).
   partner: ['apply', 'deliver', 'review-application', 'suspend', 'reinstate'],
@@ -155,7 +157,7 @@ const contentEditor = ac.newRole({
   // F12 (A118.1): public codes that are on or scheduled, for the builder; nothing else of coupons.
   coupon: ['pick'],
   blog: ['read', 'create', 'update', 'publish', 'delete'],
-  content: ['update', 'publish'],
+  content: ['read', 'update', 'publish'],
 });
 
 // Admins get Better Auth's user management, except impersonation.
@@ -184,7 +186,7 @@ const admin = ac.newRole({
   coupon: ['read', 'read-uses', 'pick', 'create', 'update', 'delete'],
   campaign: ['read', 'create', 'update', 'delete'],
   blog: ['read', 'create', 'update', 'publish', 'delete'],
-  content: ['update', 'publish'],
+  content: ['read', 'update', 'publish', 'publish-legal'],
   settings: ['update'],
   partner: ['review-application', 'suspend', 'reinstate'],
   delivery: ['dispatch', 'track-any', 'assign', 'confirm-handover'],

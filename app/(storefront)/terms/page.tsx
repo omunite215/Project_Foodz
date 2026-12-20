@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { getLegalPage } from '@/server/modules/content/service';
+import { getLegalPage } from '@/server/modules/content/public';
 import { LegalPage } from '@/components/legal/legal-page';
 import { LegalUnavailable } from '@/components/legal/legal-unavailable';
 import { readOrNull } from '@/lib/storefront-data';

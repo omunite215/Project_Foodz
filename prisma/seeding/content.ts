@@ -24,6 +24,10 @@ export const siteSettings = {
   },
   contactEmail: 'hello@foodz.example',
   contactPhone: '+1 617 555 0142',
+  // F15: Contact and footer's lines (the built-in words until staff publish their own).
+  contactLine:
+    "Questions about an order, allergies or catering? Send us a message and we'll reply by email.",
+  footerLine: 'Korean, Thai and Vietnamese food, cooked to order and delivered hot in Boston.',
   socialLinks: {},
   // Each label says where it goes, and nothing links to a page that does not exist yet.
   footerLinks: [

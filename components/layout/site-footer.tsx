@@ -7,6 +7,9 @@ import { PageContainer } from './page-container';
 
 /** Only used when the store settings cannot be read. */
 const FALLBACK_YEAR = '2026';
+/** The built-in line, until Contact and footer has one (F15). */
+const FOOTER_LINE =
+  'Korean, Thai and Vietnamese food, cooked to order and delivered hot in Boston.';
 
 /** Hours, address and links come from the store settings, so changing them changes the page. */
 export function SiteFooter({ status }: { status: StoreStatus | null }) {
@@ -19,12 +22,17 @@ export function SiteFooter({ status }: { status: StoreStatus | null }) {
           <div className="xl:col-span-4">
             <LogoLink imageClassName="h-10" />
             <p className="mt-3 max-w-[336px] text-body-5 text-muted-foreground">
-              Korean, Thai and Vietnamese food, cooked to order and delivered hot in Boston.
+              {status?.texts?.footerLine || FOOTER_LINE}
             </p>
             {status ? <ContactList store={status.store} className="mt-6" /> : null}
           </div>
           <div className="xl:col-span-3">
             <OpeningHours status={status} />
+            {status?.texts?.hoursNote ? (
+              <p className="mt-3 max-w-[336px] text-body-5 text-muted-foreground">
+                {status.texts.hoursNote}
+              </p>
+            ) : null}
           </div>
           {groups.length > 0 ? (
             <div className="md:col-span-2 xl:col-span-5">

@@ -1,6 +1,16 @@
 import { z } from 'zod';
+import {
+  type ItemKind,
+  type ItemSlug,
+  type ItemState,
+  itemSlug,
+  LEGAL_SLUGS,
+} from '@/lib/content/items';
+import type { RenderBlock } from '@/lib/content/render';
+import type { PageHeading } from '@/lib/content/anchors';
+import type { FaqStructure } from '@/lib/content/faq';
 
-export const LEGAL_SLUGS = ['terms', 'privacy', 'partner-terms'] as const;
+export { LEGAL_SLUGS };
 export const legalSlugSchema = z.enum(LEGAL_SLUGS);
 export type LegalSlug = z.infer<typeof legalSlugSchema>;
 
@@ -26,8 +36,8 @@ export type LegalPage = z.infer<typeof legalPageSchema>;
 
 // ------------------------------------------------------------------ stored editor document
 
-// The subset of the editor's JSON (TipTap / ProseMirror) that public pages render. Anything else
-// in a stored document is dropped rather than rendered.
+// The subset of the editor's JSON (TipTap / ProseMirror) that the partner app's plain pages
+// render. Anything else in a stored document is dropped rather than rendered.
 interface EditorNode {
   type?: unknown;
   text?: unknown;
@@ -66,4 +76,148 @@ export function toContentBlocks(document: unknown): ContentBlock[] {
     }
   }
   return blocks;
+}
+
+// ------------------------------------------------------------------ public pages (F15 §5)
+
+export interface PublicPage {
+  slug: ItemSlug;
+  title: string;
+  version: number;
+  publishedAt: string;
+  firstPublishedAt: string;
+  searchTitle: string | null;
+  searchDescription: string | null;
+  blocks: RenderBlock[];
+  headings: PageHeading[];
+  faq: FaqStructure | null;
+}
+
+export interface SiteTexts {
+  homeTitle: string;
+  description: string;
+  picture: { url: string; alt: string; width: number; height: number } | null;
+}
+
+// ------------------------------------------------------------------ staff inputs (C §4)
+
+const expectedVersion = z.int().min(1).max(2_000_000_000);
+
+export const itemInput = z.object({ slug: itemSlug }).strict();
+export const versionInput = z
+  .object({ slug: itemSlug, version: z.int().min(1).max(100_000) })
+  .strict();
+
+/** A page sends `title`, `document` and the search fields; a site text sends `values`. */
+export const autosaveInput = z
+  .object({
+    slug: itemSlug,
+    expectedVersion,
+    title: z.string().max(480).optional(),
+    document: z.unknown().optional(),
+    values: z.unknown().optional(),
+    searchTitle: z.string().max(480).nullable().optional(),
+    searchDescription: z.string().max(1280).nullable().optional(),
+  })
+  .strict();
+
+export const publishInput = z
+  .object({
+    slug: itemSlug,
+    expectedVersion,
+    expectedLiveVersion: z.int().min(1).nullable(),
+    idempotencyKey: z.uuid(),
+    stepUp: z.unknown().optional(),
+  })
+  .strict();
+
+export const discardInput = z.object({ slug: itemSlug, expectedVersion }).strict();
+export const restoreInput = z
+  .object({ slug: itemSlug, expectedVersion, version: z.int().min(1).max(100_000) })
+  .strict();
+export const attachPictureInput = z.object({ expectedVersion, uploadId: z.uuid() }).strict();
+
+// ------------------------------------------------------------------ staff views
+
+export interface ContentCheck {
+  code: string;
+  level: 'stop' | 'warning';
+  field?: string;
+  words: string;
+}
+
+export interface ContentListRow {
+  slug: ItemSlug;
+  kind: ItemKind;
+  name: string;
+  path: string;
+  adminPath: string;
+  legal: boolean;
+  state: ItemState;
+  liveVersion: number | null;
+  publishedAt: string | null;
+  updatedAt: string;
+  updatedBy: string | null;
+}
+
+export interface ContentList {
+  rows: ContentListRow[];
+  readOnly: boolean;
+}
+
+interface ItemViewBase {
+  slug: ItemSlug;
+  name: string;
+  path: string;
+  legal: boolean;
+  version: number;
+  hasChanges: boolean;
+  restoredFrom: number | null;
+  liveVersion: number | null;
+  publishedAt: string | null;
+  updatedAt: string;
+  updatedBy: string | null;
+  checks: ContentCheck[];
+  readOnly: boolean;
+  /** This viewer may publish this item (legal pages: ADMIN only). */
+  canPublish: boolean;
+  /** Publishing asks for an authenticator code first (legal pages). */
+  needsCode: boolean;
+  serverNow: string;
+}
+
+export interface PageItemView extends ItemViewBase {
+  kind: 'PAGE';
+  title: string;
+  document: unknown;
+  searchTitle: string | null;
+  searchDescription: string | null;
+  searchAllowed: boolean;
+  words: number;
+}
+
+export interface SiteTextView extends ItemViewBase {
+  kind: 'SITE_TEXT';
+  values: Record<string, unknown>;
+  picture: { url: string; width: number | null; height: number | null } | null;
+}
+
+export type ItemView = PageItemView | SiteTextView;
+
+export interface VersionView {
+  version: number;
+  title: string;
+  publishedAt: string;
+  publishedBy: string | null;
+  how: string;
+  words: number | null;
+  restoredFrom: number | null;
+  live: boolean;
+}
+
+export interface ContentWriteResult {
+  version: number;
+  hasChanges: boolean;
+  checks: ContentCheck[];
+  published?: { version: number; how: string; path: string };
 }

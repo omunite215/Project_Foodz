@@ -84,6 +84,8 @@ export function staffShellOf(
   const menu = can(role, { menu: ['read'] });
   // F13: the blog for CONTENT_EDITOR, ADMIN and the demo admin.
   const blog = can(role, { blog: ['read'] });
+  // F15: Site content for CONTENT_EDITOR, ADMIN and the demo admin, after the blog.
+  const content = can(role, { content: ['read'] });
   // F14: the inbox and review moderation for SUPPORT, ADMIN and the demo admin.
   const messages = can(role, { contact: ['read'] });
   const reviews = can(role, { review: ['moderate'] });
@@ -99,6 +101,7 @@ export function staffShellOf(
     ...(campaigns ? (['campaigns'] as const) : []),
     ...(coupons ? (['coupons'] as const) : []),
     ...(blog ? (['blog'] as const) : []),
+    ...(content ? (['content'] as const) : []),
   ];
   return {
     kind: 'staff',
@@ -184,7 +187,14 @@ export function stepUpFreshUntilFor(actor: UserActor, now = new Date()): Promise
  * `earnings` (F9: adjust, payout), `users` (F11), `promotions` (F12: coupons that give more away)
  * or `menu` (F12.5: price cuts).
  */
-export type StepUpAction = 'refund' | 'partner' | 'earnings' | 'users' | 'promotions' | 'menu';
+export type StepUpAction =
+  | 'refund'
+  | 'partner'
+  | 'earnings'
+  | 'users'
+  | 'promotions'
+  | 'menu'
+  | 'content';
 
 export const stepUpRequired = (action: StepUpAction = 'refund') =>
   new AppError('STEP_UP_REQUIRED', 'Enter a code from your authenticator app to continue.', 403, {
@@ -196,6 +206,10 @@ export const stepUpRequired = (action: StepUpAction = 'refund') =>
         hint: 'We ask for a code before changes that give money away, at most every 10 minutes.',
       }),
       // F12.5 (§4.4): price cuts on the menu.
+      // F15 (§5.4): legal pages.
+      ...(action === 'content' && {
+        hint: 'We ask for a code before publishing the Terms, the Privacy Policy or the Partner Terms, at most every 10 minutes.',
+      }),
       ...(action === 'menu' && {
         hint: 'We ask for a code before price cuts, at most every 10 minutes.',
       }),

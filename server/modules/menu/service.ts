@@ -651,6 +651,11 @@ function statusFrom(settings: CatalogSnapshot['settings'], at: Date): StoreStatu
       email: settings.contactEmail,
     },
     footerLinks: footerLinksOf(settings.footerLinks),
+    texts: {
+      contactLine: settings.contactLine ?? '',
+      hoursNote: settings.hoursNote ?? null,
+      footerLine: settings.footerLine ?? '',
+    },
     delivery: {
       promiseMinutes: DELIVERY_PROMISE_MINUTES,
       radiusKm: settings.deliveryRadiusKm,

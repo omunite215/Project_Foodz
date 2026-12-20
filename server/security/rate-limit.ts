@@ -618,6 +618,36 @@ const POLICIES = {
     duration: 3600,
     message: "You've changed a lot of tags this hour. Try again at {at}.",
   },
+  // F15: site content (C §11). The per-item save key is `user:<id>:<slug>`.
+  'content.read': { points: 240, duration: 60 },
+  'content.autosave': {
+    points: 1800,
+    duration: 3600,
+    message: "You've saved many times this hour. Try again at {at}.",
+  },
+  'content.autosave-item': {
+    points: 1,
+    duration: 2,
+    message: 'Saving too fast. Try again in {wait}.',
+  },
+  'content.publish': {
+    points: 60,
+    duration: 3600,
+    message: "You've published 60 times this hour. Try again at {at}.",
+  },
+  // A legal publish never runs unlimited.
+  'content.publish-legal': {
+    points: 10,
+    duration: 3600,
+    failClosed: true,
+    message:
+      "You've published 10 legal versions this hour. Try again at {at}, or ask another admin.",
+  },
+  'content.write': {
+    points: 120,
+    duration: 3600,
+    message: "You've made many changes this hour. Try again at {at}.",
+  },
   search: { points: 60, duration: 60, message: "You're searching very fast. Try again in {wait}." },
   'action.default': { points: 60, duration: 60 },
 } as const satisfies Record<string, Policy>;

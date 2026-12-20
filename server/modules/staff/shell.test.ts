@@ -14,7 +14,7 @@ describe('the staff shell with campaigns and coupons (F12 §15)', () => {
   it('sends a content editor to campaigns, with the menu before them, and no coupons', () => {
     expect(staffShellOf(facts('content_editor'), null, now)).toMatchObject({
       kind: 'staff',
-      screens: ['menu', 'campaigns', 'blog'],
+      screens: ['menu', 'campaigns', 'blog', 'content'],
       home: '/admin/campaigns',
       sidebar: true,
     });

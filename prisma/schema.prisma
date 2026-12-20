@@ -1622,7 +1622,6 @@ model BlogPost {
   excerpt           String?
   coverKey          String?            @map("cover_key")
   content           Json               @default("{\"type\":\"doc\",\"content\":[]}")
-  contentHtml       String             @default("") @map("content_html")
   wordCount         Int                @default(0) @map("word_count")
   coverUploadId     String?            @map("cover_upload_id") @db.Uuid
   coverAlt          String?            @map("cover_alt")
@@ -1878,6 +1877,13 @@ model SiteSettings {
   socialLinks          Json                                   @default("{}") @map("social_links")
   footerLinks          Json                                   @default("[]") @map("footer_links")
   seo                  Json                                   @default("{}")
+  /// F15: written only by `app_content_publish` (Contact and footer, Search and sharing).
+  contactLine          String                                 @default("") @map("contact_line")
+  hoursNote            String?                                @map("hours_note")
+  footerLine           String                                 @default("") @map("footer_line")
+  sharingUploadId      String?                                @map("sharing_upload_id") @db.Uuid
+  sharingAlt           String?                                @map("sharing_alt")
+  sharingCredit        Json?                                  @map("sharing_credit")
   updatedById          String?                                @map("updated_by_id") @db.Uuid
   updatedAt            DateTime                               @updatedAt @map("updated_at")
 
@@ -1885,31 +1891,49 @@ model SiteSettings {
   @@map("site_settings")
 }
 
+/// F15 (brief §4): six pages and two site texts. `working_copy` is what staff edit; customers
+/// read the `content_public_items` view. Row-level security, CHECKs and the definer functions
+/// that write these rows live in SQL; no client writes them.
 model ContentPage {
   id                 String           @id @default(uuid(7)) @db.Uuid
   slug               String           @unique
+  kind               String
   title              String
-  draft              Json?
+  workingCopy        Json             @map("working_copy")
+  searchTitle        String?          @map("search_title")
+  searchDescription  String?          @map("search_description")
+  version            Int              @default(1)
+  hasChanges         Boolean          @default(false) @map("has_changes")
+  restoredFrom       Int?             @map("restored_from")
   publishedVersionId String?          @unique @map("published_version_id") @db.Uuid
-  updatedAt          DateTime         @updatedAt @map("updated_at")
-  publishedVersion   ContentVersion?  @relation("PublishedVersion", fields: [publishedVersionId], references: [id], onDelete: SetNull)
+  updatedById        String?          @map("updated_by") @db.Uuid
+  updatedAt          DateTime         @default(now()) @map("updated_at")
+  publishedVersion   ContentVersion?  @relation("PublishedVersion", fields: [publishedVersionId], references: [id], onDelete: Restrict)
   versions           ContentVersion[] @relation("PageVersions")
 
   @@map("content_pages")
 }
 
+/// Insert-only (trigger): what customers saw, version by version.
 model ContentVersion {
-  id            String       @id @default(uuid(7)) @db.Uuid
-  pageId        String       @map("page_id") @db.Uuid
-  version       Int
-  title         String
-  content       Json
-  contentHtml   String       @map("content_html")
-  publishedById String       @map("published_by_id") @db.Uuid
-  publishedAt   DateTime     @default(now()) @map("published_at")
-  page          ContentPage  @relation("PageVersions", fields: [pageId], references: [id], onDelete: Cascade)
-  publishedBy   User         @relation(fields: [publishedById], references: [id], onDelete: Restrict)
-  publishedOf   ContentPage? @relation("PublishedVersion")
+  id                String       @id @default(uuid(7)) @db.Uuid
+  pageId            String       @map("page_id") @db.Uuid
+  version           Int
+  title             String
+  content           Json
+  /// Seeded versions only; F15 writes ''.
+  contentHtml       String       @default("") @map("content_html")
+  publishedById     String?      @map("published_by_id") @db.Uuid
+  publishedAt       DateTime     @default(now()) @map("published_at")
+  how               String       @default("SEED")
+  searchTitle       String?      @map("search_title")
+  searchDescription String?      @map("search_description")
+  wordCount         Int?         @map("word_count")
+  restoredFrom      Int?         @map("restored_from")
+  idempotencyKey    String?      @unique @map("idempotency_key") @db.Uuid
+  page              ContentPage  @relation("PageVersions", fields: [pageId], references: [id], onDelete: Cascade)
+  publishedBy       User?        @relation(fields: [publishedById], references: [id], onDelete: Restrict)
+  publishedOf       ContentPage? @relation("PublishedVersion")
 
   @@unique([pageId, version])
   @@map("content_versions")
@@ -1941,6 +1965,8 @@ enum UploadPurpose {
   PARTNER_DOCUMENT
   REFUND_PHOTO
   REPORT_PHOTO
+  /// F15: the default sharing picture (Search and sharing).
+  SITE_IMAGE
 }
 
 model Upload {

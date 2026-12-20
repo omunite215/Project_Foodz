@@ -30,7 +30,7 @@ const SEEDED_POST_SLUGS = [
   'a-short-guide-to-thai-curries',
   'banh-khot-at-home',
 ];
-import { currentTermsVersion, getLegalPage } from '@/server/modules/content/service';
+import { currentTermsVersion, getLegalPage } from '@/server/modules/content/public';
 import { redis } from '@/server/redis';
 import {
   coupons,
@@ -117,6 +117,7 @@ describe('seed', () => {
     expect(store?.point).toMatch(/^POINT\(-71\.\d+ 42\.\d+\)$/);
 
     const pages = await migrator.contentPage.findMany({
+      where: { kind: 'PAGE' },
       select: { slug: true, publishedVersion: { select: { contentHtml: true } } },
       orderBy: { slug: 'asc' },
     });
@@ -317,15 +318,19 @@ describe('F3 cart settings and copy', () => {
       select: { publishedVersion: { select: { id: true, version: true, contentHtml: true } } },
     });
     const old = page.publishedVersion!;
-    await migrator.contentVersion.update({
-      where: { id: old.id },
-      data: {
-        contentHtml: old.contentHtml.replace(
-          escapeHtml(faqCouponAnswer.to),
-          escapeHtml(faqCouponAnswer.from),
-        ),
-      },
-    });
+    // Versions are insert-only (F15); a fixture simulating an older database may change one.
+    await migrator.$transaction([
+      migrator.$executeRaw`SELECT set_config('foodz.seed_clear', 'on', true)`,
+      migrator.contentVersion.update({
+        where: { id: old.id },
+        data: {
+          contentHtml: old.contentHtml.replace(
+            escapeHtml(faqCouponAnswer.to),
+            escapeHtml(faqCouponAnswer.from),
+          ),
+        },
+      }),
+    ]);
     // Someone edited KBBQ5's description: never touched.
     const kbbq = await migrator.coupon.update({
       where: { code: 'KBBQ5' },
@@ -370,18 +375,21 @@ describe('F3 cart settings and copy', () => {
     expect(fresh.contentHtml).toContain('delivery address');
 
     // A database seeded before F4 still publishes the old paragraph.
-    await migrator.contentVersion.update({
-      where: { id: fresh.id },
-      data: {
-        contentHtml: fresh.contentHtml.replace(
-          escapeHtml(PRIVACY_WHO_SEES_IT),
-          escapeHtml(privacyWhoSeesIt.from),
-        ),
-        content: JSON.parse(
-          JSON.stringify(fresh.content).replace(PRIVACY_WHO_SEES_IT, privacyWhoSeesIt.from),
-        ),
-      },
-    });
+    await migrator.$transaction([
+      migrator.$executeRaw`SELECT set_config('foodz.seed_clear', 'on', true)`,
+      migrator.contentVersion.update({
+        where: { id: fresh.id },
+        data: {
+          contentHtml: fresh.contentHtml.replace(
+            escapeHtml(PRIVACY_WHO_SEES_IT),
+            escapeHtml(privacyWhoSeesIt.from),
+          ),
+          content: JSON.parse(
+            JSON.stringify(fresh.content).replace(PRIVACY_WHO_SEES_IT, privacyWhoSeesIt.from),
+          ),
+        },
+      }),
+    ]);
     expect((await privacyVersion()).contentHtml).not.toContain('Stripe');
 
     const rerun = {

@@ -147,6 +147,22 @@ export type AppErrorCode =
   | 'TAG_LIMIT'
   | 'TAG_LAST_ON_POST'
   | 'RENAME_CONFIRM_NEEDED'
+  // F15: site content. `details.problems` lists every publish stop.
+  | 'ADMIN_ONLY'
+  | 'NOTHING_TO_PUBLISH'
+  | 'FIELD_REQUIRED'
+  | 'FIELD_TOO_SHORT'
+  | 'FIELD_TOO_LONG'
+  | 'PHONE_INVALID'
+  | 'EMAIL_INVALID'
+  | 'FAQ_QUESTION_UNANSWERED'
+  | 'FAQ_QUESTION_REPEATED'
+  | 'FAQ_TOO_MANY_QUESTIONS'
+  | 'PICTURE_DESCRIPTION_REQUIRED'
+  | 'PICTURE_CREDIT_REQUIRED'
+  | 'PICTURE_NOT_READY'
+  | 'PICTURE_TOO_SMALL'
+  | 'CONTENT_UNAVAILABLE'
   // F14: the contact form, the inbox and review moderation. `details` per code in
   // contact/schema.ts and reviews/schema.ts.
   | 'MESSAGE_INVALID'

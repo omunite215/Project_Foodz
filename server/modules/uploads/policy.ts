@@ -10,6 +10,7 @@ export const UPLOAD_PURPOSES = [
   'PARTNER_DOCUMENT',
   'REFUND_PHOTO',
   'REPORT_PHOTO',
+  'SITE_IMAGE',
 ] as const;
 export type UploadPurpose = (typeof UPLOAD_PURPOSES)[number];
 
@@ -76,6 +77,13 @@ export const UPLOAD_POLICIES: Record<UploadPurpose, UploadPolicy> = {
     maxBytes: 10 * MB,
     maxDimension: 1600,
     permission: { order: ['create'] },
+  },
+  // F15 (§5.9): the default sharing picture; at least 1200 × 630, checked when it is added.
+  SITE_IMAGE: {
+    bucket: 'PUBLIC',
+    maxBytes: 8 * MB,
+    maxDimension: 2400,
+    permission: { content: ['update'] },
   },
 };
 
