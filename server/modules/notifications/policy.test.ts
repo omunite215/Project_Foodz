@@ -193,3 +193,24 @@ describe('the email log (F17 §2.3)', () => {
     expect(maskAddress('nope')).toBe('•••');
   });
 });
+
+describe('a setting never mutes an always email (security review L5.3)', () => {
+  it.each(Object.entries(KINDS).filter(([, kind]) => kind.email === 'always'))(
+    '%s still sends with its category switched off',
+    (_name, kind) => {
+      const role =
+        kind.audience === 'staff'
+          ? (kind.roles?.[0] ?? 'admin')
+          : kind.audience === 'partner'
+            ? 'partner'
+            : 'customer';
+      const settings = { [`${kind.category}.email`]: false, [`${kind.category}.app`]: false };
+      expect(
+        decideEmail(
+          kind,
+          facts({ role, partnerStatus: role === 'partner' ? 'APPROVED' : null, settings }),
+        ),
+      ).toEqual({ outcome: 'send' });
+    },
+  );
+});

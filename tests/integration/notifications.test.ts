@@ -732,3 +732,184 @@ describe('limits (F17 §5 table)', () => {
     });
   });
 });
+
+const oneClick = (token: string, from: string) =>
+  route.POST(
+    new Request(`https://foodz.example/api/unsubscribe/${token}`, {
+      method: 'POST',
+      headers: {
+        'x-forwarded-for': from,
+        'content-type': 'application/x-www-form-urlencoded',
+      },
+      body: 'List-Unsubscribe=One-Click',
+    }),
+    { params: Promise.resolve({ token }) },
+  );
+
+const offersRow = (userId: string) =>
+  migrator.notificationSetting.findUnique({
+    where: {
+      userId_audience_category_channel: {
+        userId,
+        audience: 'customer',
+        category: 'offers',
+        channel: 'email',
+      },
+    },
+  });
+
+describe('security review fixes (F17 L1, L2, L3, L5)', () => {
+  it("L1: a valid link's page reads ready for a real account, whatever its address says", async () => {
+    const id = uuid();
+    await migrator.user.create({
+      data: { id, name: 'Rae', email: email('rae', id), emailVerified: true, role: 'partner' },
+    });
+    const state = await unsubscribeState(makeUnsubscribeToken('warnings', id), network());
+    expect(state).toMatchObject({ state: 'ready', demo: false });
+  });
+
+  it("L2: a mail provider's network past the ceiling still unsubscribes with valid tokens", async () => {
+    const provider = `203.0.113.${Math.floor(Math.random() * 200) + 1}`;
+    // The provider's network has spent the whole per-network ceiling already.
+    for (let index = 0; index < 300; index += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- spending the ceiling point by point
+      await enforceRateLimit('unsubscribe.ceiling', `network:${provider}`);
+    }
+    const people = [uuid(), uuid(), uuid()];
+    await migrator.user.createMany({
+      data: people.map((id) => ({ id, name: 'Reader', email: email('reader', id) })),
+    });
+    for (const id of people) {
+      // oxlint-disable-next-line no-await-in-loop -- one POST at a time
+      const response = await oneClick(makeUnsubscribeToken('offers', id), provider);
+      expect(response.status).toBe(200);
+      // oxlint-disable-next-line no-await-in-loop -- one read at a time
+      expect(await offersRow(id)).toMatchObject({ on: false, how: 'one-click' });
+    }
+    // A bad token from that network is still refused by the ceiling.
+    expect((await oneClick('bad-token', provider)).status).toBe(429);
+  });
+
+  it('L2: one token replayed past its account limit answers 200 and changes nothing', async () => {
+    const id = uuid();
+    await migrator.user.create({ data: { id, name: 'Rex', email: email('rex', id) } });
+    const token = makeUnsubscribeToken('offers', id);
+    for (let index = 0; index < 10; index += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one POST at a time
+      expect((await oneClick(token, network())).status).toBe(200);
+    }
+    expect(await offersRow(id)).toMatchObject({ on: false });
+    // Turned back on in the settings; the eleventh replay in the minute leaves it on.
+    await migrator.notificationSetting.update({
+      where: {
+        userId_audience_category_channel: {
+          userId: id,
+          audience: 'customer',
+          category: 'offers',
+          channel: 'email',
+        },
+      },
+      data: { on: true, how: 'settings' },
+    });
+    expect((await oneClick(token, network())).status).toBe(200);
+    expect(await offersRow(id)).toMatchObject({ on: true, how: 'settings' });
+  });
+
+  it("L3a, L5.6: the demo admin can't add a notice to a real person's inbox", async () => {
+    const demoAdmin = uuid();
+    await migrator.user.create({
+      data: {
+        id: demoAdmin,
+        name: 'Demo admin',
+        email: email('demo-admin', demoAdmin),
+        role: 'admin',
+        isDemo: true,
+      },
+    });
+    const row = {
+      userId: ids.alice,
+      type: 'help.answered',
+      audience: 'customer',
+      category: 'support',
+      title: 'Planted',
+      body: 'Planted',
+    };
+    await expect(
+      runAs(actor(demoAdmin, 'admin', true), (ctx) =>
+        db(ctx).notification.createMany({ data: [row] }),
+      ),
+    ).rejects.toThrow(/row-level security|permission denied/i);
+    await expect(
+      runAs(actor(ids.alice), (ctx) => db(ctx).notification.createMany({ data: [row] })),
+    ).rejects.toThrow(/row-level security|permission denied/i);
+    // Real support still can (support decisions notify under the staff context).
+    expect(
+      await runAs(actor(ids.support, 'support'), (ctx) =>
+        db(ctx).notification.createMany({ data: [{ ...row, title: 'From support' }] }),
+      ),
+    ).toEqual({ count: 1 });
+  });
+
+  it("L3b: a demo account can't delete its own settings", async () => {
+    await migrator.notificationSetting.create({
+      data: {
+        userId: ids.demo,
+        audience: 'customer',
+        category: 'rating-reminders',
+        channel: 'app',
+        on: true,
+        how: 'settings',
+      },
+    });
+    const { count } = await runAs(actor(ids.demo, 'customer', true), (ctx) =>
+      db(ctx).notificationSetting.deleteMany({ where: { userId: ids.demo } }),
+    );
+    expect(count).toBe(0);
+    expect(await migrator.notificationSetting.count({ where: { userId: ids.demo } })).toBe(1);
+    await migrator.notificationSetting.deleteMany({ where: { userId: ids.demo } });
+  });
+
+  it("L3c, L5.1: nobody deletes their own send log, and nobody reads another's", async () => {
+    const logId = uuid();
+    await migrator.emailLog.create({
+      data: {
+        id: logId,
+        userId: ids.alice,
+        kind: 'help.answered',
+        category: 'support',
+        subject: 'Your help request',
+        maskedTo: 'a•••@test.dev',
+        idempotencyKey: `l3c-${logId}`,
+      },
+    });
+    await migrator.notificationSetting.upsert({
+      where: {
+        userId_audience_category_channel: {
+          userId: ids.alice,
+          audience: 'customer',
+          category: 'rating-reminders',
+          channel: 'app',
+        },
+      },
+      create: {
+        userId: ids.alice,
+        audience: 'customer',
+        category: 'rating-reminders',
+        channel: 'app',
+        on: false,
+        how: 'settings',
+      },
+      update: {},
+    });
+    const deleted = await runAs(actor(ids.alice), (ctx) =>
+      db(ctx).emailLog.deleteMany({ where: { userId: ids.alice } }),
+    );
+    expect(deleted.count).toBe(0);
+    expect(await migrator.emailLog.count({ where: { id: logId } })).toBe(1);
+    const asBob = await runAs(actor(ids.bob), async (ctx) => ({
+      logs: await db(ctx).emailLog.findMany({ where: { userId: ids.alice } }),
+      settings: await db(ctx).notificationSetting.findMany({ where: { userId: ids.alice } }),
+    }));
+    expect(asBob).toEqual({ logs: [], settings: [] });
+  });
+});
