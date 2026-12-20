@@ -13,6 +13,9 @@ import { cn } from '@/lib/utils';
 
 gsap.registerPlugin(Draggable);
 
+/** What `Draggable.create` returns: gsap types it as the base class, not the exported subclass. */
+type DraggableInstance = ReturnType<typeof Draggable.create>[number];
+
 /*
  * Slide to accept (F7 design 1.5, P22): one button drawn as a track with a handle. Sliding the
  * handle past 80% of the track accepts; earlier, it springs back. A pointer tap without a drag
@@ -77,7 +80,7 @@ export function SlideToConfirm({
   const handleRef = useRef<HTMLSpanElement>(null);
   const fillRef = useRef<HTMLSpanElement>(null);
   const labelRef = useRef<HTMLSpanElement>(null);
-  const draggable = useRef<Draggable | null>(null);
+  const draggable = useRef<DraggableInstance | null>(null);
   // One tap path for every caller (review B1): the arm is a time, taken at once.
   const taps = useRef<TapState>(NO_TAP);
   const [armed, setArmed] = useState(false);

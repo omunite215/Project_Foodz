@@ -71,7 +71,7 @@ export function proxy(request: NextRequest) {
 }
 
 /** The requested query (`?…`, or ''), without the router's own cache-busting parameter. */
-function requestedSearch(url: URL) {
+function requestedSearch(url: Pick<URL, 'search'>) {
   const search = new URLSearchParams(url.search);
   search.delete('_rsc');
   const query = search.toString();
@@ -79,7 +79,7 @@ function requestedSearch(url: URL) {
 }
 
 /** The requested path and query, without the router's own cache-busting parameter. */
-function requestedPath(url: URL) {
+function requestedPath(url: Pick<URL, 'pathname' | 'search'>) {
   return `${url.pathname}${requestedSearch(url)}`;
 }
 
