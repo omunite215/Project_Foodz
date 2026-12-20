@@ -23,6 +23,8 @@ process.env.BETTER_AUTH_URL = 'http://localhost:3456';
 process.env.NEXT_PUBLIC_SITE_URL ??= 'http://localhost:3456';
 process.env.FIELD_ENCRYPTION_KEY = randomBytes(32).toString('base64');
 process.env.ID_NUMBER_HASH_KEY = randomBytes(32).toString('base64');
+process.env.UNSUBSCRIBE_TOKEN_KEY = randomBytes(32).toString('base64');
+process.env.EMAIL_ADDRESS_HASH_KEY = randomBytes(32).toString('base64');
 process.env.TURNSTILE_SECRET_KEY = 'test-turnstile-secret';
 
 // Each test browser has its own address (support/browser.ts sends it as X-Forwarded-For).

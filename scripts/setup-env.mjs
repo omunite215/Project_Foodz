@@ -18,6 +18,8 @@ const values = {
   BETTER_AUTH_SECRET: secret(32),
   FIELD_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
   ID_NUMBER_HASH_KEY: randomBytes(32).toString('base64'),
+  UNSUBSCRIBE_TOKEN_KEY: randomBytes(32).toString('base64'),
+  EMAIL_ADDRESS_HASH_KEY: randomBytes(32).toString('base64'),
   SEED_ADMIN_PASSWORD: secret(18),
   DEMO_PASSWORD: secret(12),
 };

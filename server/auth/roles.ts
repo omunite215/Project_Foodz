@@ -92,6 +92,9 @@ export const statements = {
   address: ['manage-own'],
   // Hearted dishes (F3). The shared demo customer may use them: they hold no personal data.
   favorite: ['manage-own'],
+  // F17: one's own inbox and settings (not the kitchen), and the staff Needs attention card.
+  notification: ['read-own', 'update-own'],
+  attention: ['read'],
 } as const;
 
 export const ac = createAccessControl(statements);
@@ -116,6 +119,7 @@ const customer = ac.newRole({
   order: ['create', 'read-own', 'cancel'],
   partner: ['apply'],
   review: ['create'],
+  notification: ['read-own', 'update-own'],
 });
 
 const partner = ac.newRole({
@@ -124,6 +128,7 @@ const partner = ac.newRole({
   partner: ['apply', 'deliver'],
   review: ['create'],
   earnings: ['read-own'],
+  notification: ['read-own', 'update-own'],
 });
 
 const kitchen = ac.newRole({
@@ -146,6 +151,8 @@ const support = ac.newRole({
   coupon: ['read', 'read-uses'],
   // F16: the overview's service figures and their CSVs, never money or couriers.
   analytics: ['read', 'read-service', 'export'],
+  notification: ['read-own', 'update-own'],
+  attention: ['read'],
 });
 
 const contentEditor = ac.newRole({
@@ -158,6 +165,8 @@ const contentEditor = ac.newRole({
   content: ['update', 'publish'],
   // F16: campaigns and dishes on the overview, with small counts hidden.
   analytics: ['read', 'read-campaigns'],
+  notification: ['read-own', 'update-own'],
+  attention: ['read'],
 });
 
 // Admins get Better Auth's user management, except impersonation.
@@ -204,6 +213,8 @@ const admin = ac.newRole({
   analytics: ['read', 'read-sales', 'read-service', 'read-campaigns', 'read-couriers', 'export'],
   audit: ['read'],
   staff: ['assign-role'],
+  notification: ['read-own', 'update-own'],
+  attention: ['read'],
 });
 
 export const roles = {
