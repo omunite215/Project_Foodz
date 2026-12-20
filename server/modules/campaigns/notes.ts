@@ -74,14 +74,14 @@ const validWall = (date?: string, time?: string) =>
 export async function getCampaignNotes(
   actor: UserActor,
   input: unknown,
-  now = new Date(),
+  appNow = new Date(),
 ): Promise<CampaignNotes> {
   requireRead(actor);
   const parsed = campaignNotesInput.parse(input);
-  const { zone } = await storeClock(now);
+  const { zone } = await storeClock(appNow);
   const placement = parsed.placement ?? 'HOME_CAROUSEL';
   const empty: CampaignNotes = {
-    serverNow: now.toISOString(),
+    serverNow: appNow.toISOString(),
     scheduleProblem: null,
     summaryWords: null,
     order: null,
@@ -97,8 +97,9 @@ export async function getCampaignNotes(
   };
 
   return runAs(actor, async (ctx) => {
+    const now = await repo.databaseNow(ctx);
     const stored = parsed.campaignId ? await repo.findCampaign(ctx, parsed.campaignId) : null;
-    const notes: CampaignNotes = { ...empty };
+    const notes: CampaignNotes = { ...empty, serverNow: now.toISOString() };
 
     // The schedule, as the save would read it.
     const startWall = parsed.schedule?.start;

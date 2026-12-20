@@ -64,6 +64,7 @@ const credit: CreditLine = {
 
 const snapshot = (over: Partial<CatalogSnapshot> = {}): CatalogSnapshot => ({
   readAt: NOW.toISOString(),
+  clockOffsetMs: 0,
   settings: {
     storeName: 'Foodz',
     addressText: '',

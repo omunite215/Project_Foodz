@@ -26,6 +26,15 @@ const withDbNow = (rows: { r: Outcome | null; at: string | null }[]): Outcome =>
 /** The database's clock in the functions' ISO format (`app_iso`'s). */
 const DB_NOW = Prisma.sql`to_char(app_now(), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 
+/**
+ * The database's clock, constant for the rest of this transaction. A code's start and end are
+ * read against it, never against this server's clock (which drifts).
+ */
+export async function databaseNow(ctx: DbContext): Promise<Date> {
+  const rows = await db(ctx).$queryRaw<{ now: Date }[]>`SELECT app_now() AS "now"`;
+  return rows[0]?.now ?? new Date();
+}
+
 export async function saveCoupon(
   ctx: DbContext,
   payload: Record<string, unknown>,
