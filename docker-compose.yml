@@ -93,7 +93,12 @@ services:
   jobs:
     <<: *hardening
     image: inngest/inngest:v1.52.0
-    command: inngest dev -u ${INNGEST_APP_URL:-http://host.docker.internal:3456/api/inngest} --no-discovery
+    # Two places the app can be: `npm run dev` on the host, or the `app` profile's container (F19
+    # D3: the demo courier's run needs these jobs). Whichever is down only logs a failed sync.
+    command: >-
+      inngest dev --no-discovery
+      -u ${INNGEST_APP_URL:-http://host.docker.internal:3456/api/inngest}
+      -u http://app:3000/api/inngest
     extra_hosts:
       - host.docker.internal:host-gateway
     ports:
