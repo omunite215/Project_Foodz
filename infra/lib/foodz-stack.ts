@@ -384,6 +384,8 @@ export class FoodzStack extends Stack {
         }
       : { PUSHER_USE_TLS: 'true' };
 
+    // Where public photos are served from; the web task reads it and the seed records it.
+    const s3PublicUrl = `${siteUrl}/media`;
     const webEnvironment: Record<string, string> = {
       NODE_ENV: 'production',
       // Test-only switches (CLIENT_IP_FROM_HEADER, INNGEST_DEV) are refused when this is set.
@@ -396,7 +398,7 @@ export class FoodzStack extends Stack {
       S3_REGION: this.region,
       S3_PUBLIC_BUCKET: publicBucket.bucketName,
       S3_PRIVATE_BUCKET: privateBucket.bucketName,
-      S3_PUBLIC_URL: `${siteUrl}/media`,
+      S3_PUBLIC_URL: s3PublicUrl,
       EMAIL_FROM: config.emailFrom,
       PUSHER_APP_ID: config.pusherAppId,
       NEXT_PUBLIC_PUSHER_KEY: config.pusherKey,
@@ -638,7 +640,7 @@ export class FoodzStack extends Stack {
       image: ecs.ContainerImage.fromEcrRepository(repository, `${config.imageTag}-migrate`),
       logging: logDriver('migrate'),
       // The seed records where photos are uploaded to, and that this is production (F12.5 S3).
-      environment: { S3_PUBLIC_URL: webEnvironment.S3_PUBLIC_URL, FOODZ_DEPLOYMENT: 'production' },
+      environment: { S3_PUBLIC_URL: s3PublicUrl, FOODZ_DEPLOYMENT: 'production' },
       secrets: {
         DATABASE_ADMIN_URL: fromSecret(adminUrl),
         DATABASE_MIGRATOR_URL: fromSecret(migratorUrl),
