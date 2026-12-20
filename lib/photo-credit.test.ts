@@ -160,6 +160,22 @@ describe('the credit line', () => {
     );
   });
 
+  it('says a blog cover was cropped from the original (F13)', () => {
+    const line = creditLineOf(
+      {
+        source: 'FLICKR',
+        author: 'Ann Lee',
+        authorUrl: null,
+        originalUrl: 'https://www.flickr.com/photos/ann/1',
+        title: 'Kimchi jars',
+        license: 'CC_BY_2_0',
+      },
+      'cropped',
+    );
+    expect(line?.made).toBe('cropped from the original');
+    expect(line && creditWords(line)).toContain('cropped from the original');
+  });
+
   it('gives no line for our own photos or photos without a credit', () => {
     expect(
       creditLineOf(
