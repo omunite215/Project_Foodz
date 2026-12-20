@@ -7,7 +7,7 @@ import { type Browser, asBrowser, nextHeaders, newBrowser, switchBrowser } from 
 import { staffMember } from './support/staff';
 
 /*
- * F19 2.1: a shared demo account's limits count per visitor (F12.5 L3), a page's own read counts
+ * F19 2.1: a shared demo account's limits count per visitor network (F12.5 L3), a page's own read counts
  * against its list's limit (F12.5 L1), and one caller runs at most three overview reads at once
  * (F17 L4).
  */
@@ -112,16 +112,24 @@ describe('limit keys (F12.5 L3)', () => {
     );
   });
 
-  it('counts the shared demo admin per visitor: network and session', async () => {
+  it('counts the shared demo admin per visitor network', async () => {
     const first = await demoVisitor('2001:db8:5:6::10');
     const key = await keyAs(first);
-    expect(key).toMatch(new RegExp(`^demo:${demoAdminId}:2001:db8:5:6::/64:[0-9a-f]{16}$`));
+    expect(key).toBe(`demo:${demoAdminId}:2001:db8:5:6::/64`);
     // The same visitor moving within the /64 keeps the count.
     expect(await keyAs({ ...first, ip: '2001:db8:5:6::99' })).toBe(key);
-    // Another network, or another sign-in from the same network, counts on its own.
+    // Another network counts on its own.
     expect(await keyAs({ ...first, ip: '2001:db8:5:7::10' })).not.toBe(key);
-    const second = await demoVisitor('2001:db8:5:6::10');
-    expect(await keyAs(second)).not.toBe(key);
+  });
+
+  it('signing in to the demo again from the same network brings no fresh limits', async () => {
+    const ip = `2001:db8:${Math.floor(Math.random() * 0xffff).toString(16)}:9::1`;
+    const spent = await demoVisitor(ip);
+    await useUp('analytics.read', await keyAs(spent));
+    const again = await demoVisitor(ip);
+    expect(await keyAs(again)).toBe(await keyAs(spent));
+    const refused = await asBrowser(again, () => overviewTodayAction({}));
+    expect(refused?.serverError?.code).toBe('RATE_LIMITED');
   });
 
   it('one demo visitor using up the reads leaves the others theirs', async () => {

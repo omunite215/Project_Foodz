@@ -335,7 +335,7 @@ this table and the code differ; run it with `UPDATE_RATE_LIMITS=1` to rewrite th
 | `csp.report`                  | 30                      | 1 min  | allows     | network           |
 | `action.default`              | 60                      | 1 min  | allows     | caller or network |
 
-- **caller**: The signed-in account. A shared demo account counts per visitor (network and session), so one visitor can't use up the others.
+- **caller**: The signed-in account. A shared demo account counts per visitor network (IPv4 address or IPv6 /64), so one visitor can't use up the others, and signing in again brings no fresh count.
 - **account**: The account itself, demo or not: guards against guessing and per-account caps.
 - **network**: The client's IPv4 address, or its IPv6 /64.
 - **email**: A hash of the email address.
