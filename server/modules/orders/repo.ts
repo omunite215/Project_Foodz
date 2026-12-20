@@ -925,6 +925,8 @@ export async function findPricingFacts(
       baseDeliveryFeeCents: true,
       perKmFeeCents: true,
       deliveryRadiusKm: true,
+      ordersPausedUntil: true,
+      ordersPausedUntilClosing: true,
     },
   });
   const address = await db(ctx).$queryRaw<AddressAreaRow[]>`

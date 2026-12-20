@@ -75,6 +75,19 @@ export function openState(hours: OpeningHours, timeZone: string, at: Date): Open
 }
 
 /**
+ * F18 SS3.2: new orders are paused only while the store is open and the pause's end is ahead,
+ * so a pause ends on time by itself and never carries into the next opening.
+ */
+export function pauseActive(
+  pause: { until: Date | string } | null | undefined,
+  open: Pick<OpenState, 'isOpen'>,
+  at: Date,
+): boolean {
+  if (!pause || !open.isOpen) return false;
+  return new Date(pause.until).getTime() > at.getTime();
+}
+
+/**
  * When the store last closed, while it is closed: "We closed at 10 pm while you were checking
  * out" (F4 S3.5). Null while open, or when it has not been open since yesterday.
  */
@@ -112,11 +125,13 @@ export function weekdayAt(at: Date, timeZone: string): Weekday {
 export function storeStatusAt(status: StoreStatus, at: Date): StoreStatus {
   const hours: OpeningHours = {};
   for (const day of status.weeklyHours) hours[day.weekday] = day.hours;
+  const open = openState(hours, status.timeZone, at);
   return {
     ...status,
     at: at.toISOString(),
     today: weekdayAt(at, status.timeZone),
-    ...openState(hours, status.timeZone, at),
+    ...open,
+    ...(status.pause !== undefined && { paused: pauseActive(status.pause, open, at) }),
   };
 }
 

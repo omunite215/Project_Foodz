@@ -16,7 +16,7 @@ import {
   type SnapshotCoupon,
   type SnapshotDish,
 } from './catalog';
-import { isValidTimeZone, openState, weekdayAt } from './hours';
+import { isValidTimeZone, openState, pauseActive, weekdayAt } from './hours';
 import { countSearchTerms, findSearchMatches, findSimilarTitles, findStoreSettings } from './repo';
 import {
   type CampaignBanner,
@@ -499,11 +499,20 @@ function statusFrom(settings: CatalogSnapshot['settings'], at: Date): StoreStatu
     timeZone = FALLBACK_TIME_ZONE;
   }
 
+  const open = openState(hours, timeZone, at);
+  const pause = settings.ordersPausedUntil
+    ? {
+        until: new Date(settings.ordersPausedUntil).toISOString(),
+        untilClosing: settings.ordersPausedUntilClosing ?? false,
+      }
+    : null;
   return {
     timeZone,
     at: at.toISOString(),
     today: weekdayAt(at, timeZone),
-    ...openState(hours, timeZone, at),
+    ...open,
+    pause,
+    paused: pauseActive(pause, open, at),
     weeklyHours: WEEKDAYS.map((weekday) => ({ weekday, hours: hours[weekday] ?? null })),
     store: {
       name: settings.storeName,

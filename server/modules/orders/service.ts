@@ -1,4 +1,5 @@
 import 'server-only';
+import { currentOrdersPause, storePaused } from '@/server/modules/store-settings/service';
 import { createHash } from 'node:crypto';
 import { displayPhone, parsePhone } from '@/lib/phone';
 import { can } from '@/server/auth/roles';
@@ -525,6 +526,11 @@ async function placeOrderOnce(
     });
   }
 
+  // F18 S1: new orders paused by the kitchen. Read fresh (never the catalog's cache) and checked
+  // again under the transaction below, before anything is created or charged.
+  const pause = await currentOrdersPause(now);
+  if (pause) throw storePaused(pause, pause.timeZone);
+
   // Priced again from the database (S8.1): nothing the browser kept is trusted.
   const pricing = await priceCartForCheckout(
     actor,
@@ -575,6 +581,13 @@ async function placeOrderOnce(
       addressId: input.addressId,
       menuItemIds: okLines.map((line) => line.menuItemId),
     });
+    const paused = facts.settings?.ordersPausedUntil;
+    if (paused && paused.getTime() > now.getTime() && facts.settings) {
+      throw storePaused(
+        { until: paused, untilClosing: facts.settings.ordersPausedUntilClosing },
+        store.timeZone,
+      );
+    }
     if (!stillPriced(facts, pricing, address)) throw new PricesMoved();
 
     const again = await findByAttemptKey(ctx, actor.userId, input.attemptKey);

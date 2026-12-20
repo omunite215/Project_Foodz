@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { isValidTimeZone, lastClosing, openState, storeStatusAt, weekdayAt } from './hours';
+import {
+  isValidTimeZone,
+  lastClosing,
+  openState,
+  pauseActive,
+  storeStatusAt,
+  weekdayAt,
+} from './hours';
 import type { OpeningHours, StoreStatus } from './schema';
 
 const NEW_YORK = 'America/New_York';
@@ -255,5 +262,21 @@ describe('lastClosing: when the store last closed (F4 S3.5)', () => {
   it('is null while open, and when the store was not open recently', () => {
     expect(lastClosing(hours, NEW_YORK, at('2026-11-20T00:00:00Z'))).toBeNull();
     expect(lastClosing({}, NEW_YORK, at('2026-11-20T03:01:00Z'))).toBeNull();
+  });
+});
+
+describe('pauseActive: a pause on new orders (F18 §11)', () => {
+  const open = { isOpen: true };
+  const at = new Date('2026-11-16T18:00:00.000Z');
+
+  it('holds while open and before its end, and ends itself', () => {
+    expect(pauseActive({ until: '2026-11-16T18:15:00.000Z' }, open, at)).toBe(true);
+    expect(pauseActive({ until: '2026-11-16T18:00:00.000Z' }, open, at)).toBe(false);
+    expect(pauseActive({ until: new Date('2026-11-16T17:59:00.000Z') }, open, at)).toBe(false);
+  });
+
+  it('never holds while closed, so it never carries into the next opening', () => {
+    expect(pauseActive({ until: '2026-11-17T18:15:00.000Z' }, { isOpen: false }, at)).toBe(false);
+    expect(pauseActive(null, open, at)).toBe(false);
   });
 });

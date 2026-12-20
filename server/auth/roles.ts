@@ -64,7 +64,8 @@ export const statements = {
   campaign: ['read', 'create', 'update', 'delete'],
   blog: ['create', 'update', 'publish', 'delete'],
   content: ['update', 'publish'],
-  settings: ['update'],
+  // F18: the store settings page (`read`), saving a section (`update`) and pausing new orders.
+  settings: ['read', 'update', 'pause'],
   // F6: `reinstate` gives a suspended partner access back and reopens a rejection (U27, B24).
   partner: ['apply', 'deliver', 'review-application', 'suspend', 'reinstate'],
   // F7: `assign` sends a staff offer, takes an order off a courier and restarts a search.
@@ -85,7 +86,8 @@ export const statements = {
   earnings: ['read-own', 'read', 'record-cash', 'adjust', 'payout', 'report'],
   // F16: `read` opens the overview; each section needs its own read; `export` its CSVs.
   analytics: ['read', 'read-sales', 'read-service', 'read-campaigns', 'read-couriers', 'export'],
-  audit: ['read'],
+  // F18: the audit log viewer and its export, ADMIN only.
+  audit: ['read', 'export'],
   staff: ['assign-role'],
   // Self-service on one's own account and address book.
   account: ['update-own', 'export-own', 'delete-own'],
@@ -196,7 +198,7 @@ const admin = ac.newRole({
   campaign: ['read', 'create', 'update', 'delete'],
   blog: ['create', 'update', 'publish', 'delete'],
   content: ['update', 'publish'],
-  settings: ['update'],
+  settings: ['read', 'update', 'pause'],
   partner: ['review-application', 'suspend', 'reinstate'],
   delivery: ['dispatch', 'track-any', 'assign', 'confirm-handover'],
   support: [
@@ -211,7 +213,7 @@ const admin = ac.newRole({
   review: ['moderate'],
   earnings: ['read', 'record-cash', 'adjust', 'payout', 'report'],
   analytics: ['read', 'read-sales', 'read-service', 'read-campaigns', 'read-couriers', 'export'],
-  audit: ['read'],
+  audit: ['read', 'export'],
   staff: ['assign-role'],
   notification: ['read-own', 'update-own'],
   attention: ['read'],

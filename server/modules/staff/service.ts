@@ -173,11 +173,19 @@ export function stepUpFreshUntilFor(actor: UserActor, now = new Date()): Promise
 
 /**
  * `action`: what the code is for: `refund` (F5), `partner` (F6: approve, suspend, reinstate),
- * `earnings` (F9: adjust, payout), `users` (F11) or `promotions` (F12: coupons that give more away).
+ * `earnings` (F9: adjust, payout), `users` (F11), `promotions` (F12: coupons that give more away),
+ * `audit` (F18: the log's export) or `settings` (F18: risky store settings).
  */
-export const stepUpRequired = (
-  action: 'refund' | 'partner' | 'earnings' | 'users' | 'promotions' = 'refund',
-) =>
+export type StepUpAction =
+  | 'refund'
+  | 'partner'
+  | 'earnings'
+  | 'users'
+  | 'promotions'
+  | 'audit'
+  | 'settings';
+
+export const stepUpRequired = (action: StepUpAction = 'refund') =>
   new AppError('STEP_UP_REQUIRED', 'Enter a code from your authenticator app to continue.', 403, {
     details: {
       action,
@@ -214,7 +222,7 @@ export async function passStepUp(
   actor: UserActor,
   code: unknown,
   now = new Date(),
-  action: 'refund' | 'partner' | 'earnings' | 'users' | 'promotions' = 'refund',
+  action: StepUpAction = 'refund',
 ): Promise<void> {
   if (code === undefined || code === null) throw stepUpRequired(action);
   const { method, code: value } = stepUpInput.parse(code);
@@ -229,7 +237,7 @@ export async function passStepUp(
         action: 'staff.step-up',
         targetType: 'user',
         targetId: actor.userId,
-        data: { outcome, method },
+        data: { outcome, method, for: action },
       }),
     );
 
@@ -281,7 +289,7 @@ export async function passStepUp(
       action: 'staff.step-up',
       targetType: 'user',
       targetId: actor.userId,
-      data: { outcome: 'passed', method },
+      data: { outcome: 'passed', method, for: action },
     });
   });
   await attempt.refund();

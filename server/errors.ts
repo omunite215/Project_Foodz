@@ -139,7 +139,13 @@ export type AppErrorCode =
   | 'CAPTCHA_FAILED'
   | 'CAPTCHA_UNAVAILABLE'
   | 'LINK_EXPIRED'
-  | 'SIGN_IN_EXPIRED';
+  | 'SIGN_IN_EXPIRED'
+  // F18: the audit log's export and the store settings.
+  | 'STORE_PAUSED'
+  | 'EXPORT_TOO_BIG'
+  | 'MOVE_TOO_FAR'
+  | 'MOVE_WHILE_OPEN'
+  | 'CONFIRM_REQUIRED';
 
 export interface AppErrorOptions {
   fieldErrors?: Record<string, string[]>;

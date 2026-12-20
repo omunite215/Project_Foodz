@@ -540,6 +540,47 @@ const POLICIES = {
   // Security review L2: a valid token's reads and presses, per account. Open: a replay past it
   // answers done and changes nothing, and an outage never stops an unsubscribe.
   'unsubscribe.user': { points: 10, duration: 60 },
+  // F18 §16: the audit log viewer and the store settings, per staff account.
+  'audit.read': {
+    points: 120,
+    duration: 60,
+    message: "You're moving through the log quickly. Try again at {at}.",
+  },
+  'audit.search': {
+    points: 60,
+    duration: 60,
+    message: 'Too many searches in a minute. Try again at {at}.',
+  },
+  'audit.export': {
+    points: 5,
+    duration: 3600,
+    failClosed: true,
+    message: 'You can export again at {at}.',
+    unavailableMessage: 'Exports are paused for a moment. Try again in a minute.',
+  },
+  'settings.read': {
+    points: 120,
+    duration: 60,
+    message: 'Too many reads in a minute. Try again at {at}.',
+  },
+  'settings.preview': {
+    points: 60,
+    duration: 60,
+    message: 'Too many reviews in a minute. Try again at {at}.',
+  },
+  'settings.write': {
+    points: 30,
+    duration: 3600,
+    failClosed: true,
+    message: "You've saved a lot of changes this hour. You can save again at {at}.",
+    unavailableMessage: 'Saving store settings is paused for a moment. Try again in a minute.',
+  },
+  // Open on purpose (Lead decision 5): the kitchen's emergency control must work in an outage.
+  'orders.pause': {
+    points: 20,
+    duration: 3600,
+    message: "You've changed the pause a lot this hour. Try again at {at}.",
+  },
   search: { points: 60, duration: 60, message: "You're searching very fast. Try again in {wait}." },
   'action.default': { points: 60, duration: 60 },
 } as const satisfies Record<string, Policy>;
