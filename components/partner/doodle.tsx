@@ -26,7 +26,7 @@ const layer = (name: DoodleName, part: 'ink' | 'accent'): CSSProperties => {
 
 export function Doodle({ name, className }: { name: DoodleName; className?: string }) {
   return (
-    <span aria-hidden className={cn('relative mx-auto block aspect-[4/3]', className)}>
+    <span aria-hidden className={cn('relative mx-auto block aspect-[4/3] max-w-full', className)}>
       <span className="absolute inset-0 bg-[var(--doodle-accent)]" style={layer(name, 'accent')} />
       <span className="absolute inset-0 bg-[var(--doodle-ink)]" style={layer(name, 'ink')} />
     </span>

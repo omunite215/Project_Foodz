@@ -81,14 +81,14 @@ export function EmptyState({
         ) : null}
         <EmptyTitle
           className={cn(
-            'font-heading font-normal tracking-normal text-neutral-2',
+            'font-heading font-normal tracking-normal text-neutral-2 dark:text-foreground',
             (illustration || media) && 'mt-6',
             size === 'page' ? 'text-h4 md:text-h3' : 'text-title-1',
           )}
         >
           <Title className="text-balance">{title}</Title>
         </EmptyTitle>
-        <EmptyDescription className="mt-3 text-body-4 text-neutral-3">
+        <EmptyDescription className="mt-3 text-body-4 text-neutral-3 dark:text-muted-foreground">
           {description}
         </EmptyDescription>
       </EmptyHeader>
