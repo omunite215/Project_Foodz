@@ -26,6 +26,7 @@ import {
   pickAddress,
   saveWorkAddress,
   stripeReachable,
+  waitForQuoteSettled,
 } from '../checkout-support';
 import { isPhone, openCart } from './support';
 
@@ -205,8 +206,7 @@ test.describe('Checkout', () => {
     ).toBeVisible();
 
     await expect(payButton(page)).toHaveText(/^Place order · \$\d+\.\d\d$/);
-    const label = (await payButton(page).textContent()) ?? '';
-    const total = label.replace('Place order · ', '');
+    const total = await waitForQuoteSettled(page);
 
     // Enter in a field never places the order (D47).
     await phone.press('Enter');
@@ -415,22 +415,7 @@ test.describe('Checkout', () => {
     if (await skippedWhileClosed(page)) return;
     await choose(page, /^Cash on delivery/);
     await expect(payButton(page)).toHaveText(/^Place order · \$\d+\.\d\d$/);
-    // Under load the first figure can still be moving while the quote settles, so the total is
-    // read once the summary has loaded and the button has held the same amount for a moment.
-    await expect(inMain(page).locator('[aria-busy="true"]')).toHaveCount(0, { timeout: 15_000 });
-    let shown = '';
-    await expect
-      .poll(
-        async () => {
-          const before = (await payButton(page).textContent()) ?? '';
-          await page.waitForTimeout(750);
-          const after = (await payButton(page).textContent()) ?? '';
-          shown = after.replace('Place order · ', '');
-          return before === after && /^\$\d+\.\d\d$/.test(shown);
-        },
-        { timeout: 15_000 },
-      )
-      .toBe(true);
+    const shown = await waitForQuoteSettled(page);
 
     // The page's figure is a cent off what the server works out: one press is refused.
     let rewritten = false;

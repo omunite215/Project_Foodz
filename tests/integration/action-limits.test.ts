@@ -212,7 +212,9 @@ describe('the two-factor step (auth.two-factor)', () => {
     const refused = await overTheLimit(10, () =>
       authActions.verifyTwoFactorAction({ method: 'totp', code: '123456' }),
     );
-    expect(refused.message).toBe('Too many wrong codes. Try again in 5 minutes.');
+    // The five minutes count from the first code, so a slow run reads a little less (F19 2.2).
+    expect(refused.message).toMatch(/^Too many wrong codes\. Try again in [1-5] minutes?\.$/);
+    expect(refused.retryAfterSeconds).toBeLessThanOrEqual(300);
   });
 });
 

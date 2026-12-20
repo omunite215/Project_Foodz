@@ -379,43 +379,48 @@ export default defineConfig({
       : []),
   ],
   // Tests run against a production build, the same thing users get.
-  webServer: process.env.E2E_BASE_URL
-    ? undefined
-    : [
-        {
-          // Address searches get recorded answers instead of waiting on photon.komoot.io.
-          command: 'node tests/e2e/photon-stub.mjs',
-          url: `http://127.0.0.1:${photonPort}/api/?q=`,
-          reuseExistingServer: false,
-          timeout: 20_000,
-          env: { PHOTON_STUB_PORT: String(photonPort) },
-        },
-        {
-          command: serverLog
-            ? `npx next start --port ${port} > "${serverLog}" 2>&1`
-            : `npx next start --port ${port}`,
-          url: baseURL,
-          // Always start a fresh production server: reusing whatever already listens on the port
-          // (a forgotten `next dev`, say) would test different code from what is being pushed.
-          // To test a server that is already running, set E2E_BASE_URL instead.
-          reuseExistingServer: false,
-          timeout: 120_000,
-          env: {
-            BETTER_AUTH_URL: baseURL,
-            NEXT_PUBLIC_SITE_URL: baseURL,
-            NEXT_TELEMETRY_DISABLED: '1',
-            // Test-only: each test sends its own X-Forwarded-For, so per-network limits stay apart
-            // (tests/e2e/account/support.ts). A server given through E2E_BASE_URL needs it too.
-            CLIENT_IP_FROM_HEADER: '1',
-            // Test-only: lets DISPATCH_* shorten the dispatch timings for the courier tests.
-            FOODZ_TEST_TIMING: '1',
-            // Test-only: address search goes to the stand-in above (server/photon-test-url.ts).
-            PHOTON_TEST_URL: `http://127.0.0.1:${photonPort}/api/`,
-            // Test-only: /e2e-error fails on purpose, for the 500 page (server/e2e-error-route.ts).
-            E2E_ERROR_ROUTE: '1',
-            // "Try the demo" on /sign-in (server/demo-sign-in.ts), whatever the local .env says.
-            DEMO_SIGN_IN: '1',
+  webServer: [
+    {
+      // Address searches get recorded answers instead of waiting on photon.komoot.io. Started
+      // for a server given through E2E_BASE_URL too (F19 2.2): start that one with
+      // PHOTON_TEST_URL=http://127.0.0.1:<PHOTON_STUB_PORT>/api/, and a stand-in already
+      // running there is used as it is.
+      command: 'node tests/e2e/photon-stub.mjs',
+      url: `http://127.0.0.1:${photonPort}/api/?q=`,
+      reuseExistingServer: Boolean(process.env.E2E_BASE_URL),
+      timeout: 20_000,
+      env: { PHOTON_STUB_PORT: String(photonPort) },
+    },
+    ...(process.env.E2E_BASE_URL
+      ? []
+      : [
+          {
+            command: serverLog
+              ? `npx next start --port ${port} > "${serverLog}" 2>&1`
+              : `npx next start --port ${port}`,
+            url: baseURL,
+            // Always start a fresh production server: reusing whatever already listens on the port
+            // (a forgotten `next dev`, say) would test different code from what is being pushed.
+            // To test a server that is already running, set E2E_BASE_URL instead.
+            reuseExistingServer: false,
+            timeout: 120_000,
+            env: {
+              BETTER_AUTH_URL: baseURL,
+              NEXT_PUBLIC_SITE_URL: baseURL,
+              NEXT_TELEMETRY_DISABLED: '1',
+              // Test-only: each test sends its own X-Forwarded-For, so per-network limits stay apart
+              // (tests/e2e/account/support.ts). A server given through E2E_BASE_URL needs it too.
+              CLIENT_IP_FROM_HEADER: '1',
+              // Test-only: lets DISPATCH_* shorten the dispatch timings for the courier tests.
+              FOODZ_TEST_TIMING: '1',
+              // Test-only: address search goes to the stand-in above (server/photon-test-url.ts).
+              PHOTON_TEST_URL: `http://127.0.0.1:${photonPort}/api/`,
+              // Test-only: /e2e-error fails on purpose, for the 500 page (server/e2e-error-route.ts).
+              E2E_ERROR_ROUTE: '1',
+              // "Try the demo" on /sign-in (server/demo-sign-in.ts), whatever the local .env says.
+              DEMO_SIGN_IN: '1',
+            },
           },
-        },
-      ],
+        ]),
+  ],
 });
