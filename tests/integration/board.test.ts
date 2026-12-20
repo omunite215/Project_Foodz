@@ -1261,7 +1261,7 @@ describe('dishes off the menu on the switch (F12.5 §10)', () => {
     expect(Date.parse(fromMenu.undoUntil!) - before).toBeLessThan(15_000);
     const audit = await migrator.auditLog.findFirstOrThrow({
       where: { targetId: gimbap, action: 'menu.dish-sold-out' },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { id: 'desc' },
     });
     expect(audit.data).toMatchObject({ from: 'menu-admin' });
   });

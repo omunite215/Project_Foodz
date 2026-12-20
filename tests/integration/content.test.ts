@@ -95,7 +95,7 @@ async function versionCount(slug: string) {
 async function lastAudit(action: string, targetId: string) {
   return migrator.auditLog.findFirstOrThrow({
     where: { action, targetId },
-    orderBy: { createdAt: 'desc' },
+    orderBy: { id: 'desc' },
     select: { data: true, actorId: true },
   });
 }
