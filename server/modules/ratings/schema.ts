@@ -114,6 +114,8 @@ const dishRating = z
     stars,
     tags: z.array(z.string().max(40)).max(11).default([]),
     comment,
+    /** F14 S10 (F19 1.4): share the comment on the dish's page, or stop sharing it. */
+    share: z.boolean().optional(),
   })
   .strict()
   .superRefine(checkTags('dish'));
@@ -181,6 +183,33 @@ export const partnerRatingsInput = z
 
 export type RatingCardState = 'open' | 'rated' | 'skipped' | 'closed' | 'none';
 
+/** F14's share state of a dish comment, as the rating card shows it. */
+export type DishShare =
+  | 'private'
+  | 'waiting'
+  | 'published'
+  | 'not-published'
+  | 'withdrawn'
+  /** Written before comments could be shared (F14 U12): only the team reads it. */
+  | 'unshareable';
+
+const SHARE_WORDS = {
+  PRIVATE: 'private',
+  WAITING: 'waiting',
+  PUBLISHED: 'published',
+  NOT_PUBLISHED: 'not-published',
+  WITHDRAWN: 'withdrawn',
+} as const satisfies Record<string, DishShare>;
+
+const isShareState = (value: string): value is keyof typeof SHARE_WORDS =>
+  Object.hasOwn(SHARE_WORDS, value);
+
+/** A review's stored share state in the card's words (F14 S10-S11). */
+export function dishShareOf(shareState: string, shareable = true): DishShare {
+  if (!shareable) return 'unshareable';
+  return isShareState(shareState) ? SHARE_WORDS[shareState] : 'private';
+}
+
 export interface RatingDishRow {
   menuItemId: string;
   title: string;
@@ -190,6 +219,10 @@ export interface RatingDishRow {
   tags: DishTag[];
   comment: string | null;
   editedAt: string | null;
+  /** The saved rating's id (for "Share my review publicly" on the summary), or null. */
+  reviewId: string | null;
+  /** Null until the dish is rated. */
+  share: DishShare | null;
 }
 
 export interface RatingCourierRow {

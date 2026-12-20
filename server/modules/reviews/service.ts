@@ -15,6 +15,7 @@ import {
   type ReviewsPage,
   type ReviewStep,
   reviewsQueryInput,
+  SHARE_DECISION_HOURS,
   type ShareState,
   shareReviewInput,
 } from './schema';
@@ -28,8 +29,6 @@ import {
 
 export const READ_ONLY_WORDS = 'Read-only in the demo';
 export const PAGE_SIZE = 25;
-/** A shared review waits at most a day for a decision (the queue sorts by it). */
-const DECISION_HOURS = 24;
 
 function authorize(actor: UserActor, write: boolean) {
   if (!can(actor.role, { review: ['moderate'] })) throw forbidden();
@@ -195,7 +194,7 @@ export async function shareMyReview(
 ): Promise<{ state: ShareState; version: number }> {
   const input = shareReviewInput.parse(rawInput);
   if (!can(actor.role, { review: ['create'] })) throw forbidden();
-  const due = new Date(Date.now() + DECISION_HOURS * 3_600_000);
+  const due = new Date(Date.now() + SHARE_DECISION_HOURS * 3_600_000);
   const result = await runAs(actor, (ctx) =>
     repo.authorSync(ctx, input.reviewId, input.share, due),
   );

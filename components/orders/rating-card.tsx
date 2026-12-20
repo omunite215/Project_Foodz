@@ -3,13 +3,16 @@
 import { Check, CircleAlert, Info, Lock, ShieldCheck, Soup, SquarePen, Star } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { rateOrderAction, skipRatingAction } from '@/server/modules/ratings/actions';
-import type {
-  OrderRatingView,
-  RateOrderInput,
-  RatingCourierRow,
-  RatingDishRow,
-  Stars,
+import {
+  dishShareOf,
+  type OrderRatingView,
+  type RateOrderInput,
+  type RatingCourierRow,
+  type RatingDishRow,
+  type Stars,
 } from '@/server/modules/ratings/schema';
+import { shareReviewAction } from '@/server/modules/reviews/actions';
+import type { ShareState } from '@/server/modules/reviews/schema';
 import { DishPlate } from '@/components/dish/dish-plate';
 import { FormAlert } from '@/components/forms/form-alert';
 import { SubmitButton } from '@/components/forms/submit-button';
@@ -20,6 +23,7 @@ import {
   StarWord,
   TagToggles,
 } from '@/components/ratings/rating-fields';
+import { ShareSwitch } from '@/components/ratings/share-switch';
 import { StarsDisplay } from '@/components/ratings/stars-display';
 import { Button } from '@/components/ui/button';
 import { type ActionOutcome, callAction } from '@/lib/action-result';
@@ -34,6 +38,7 @@ import {
   draftChanged,
   draftFrom,
   editUntilLine,
+  isShared,
   keepTags,
   RATING_COPY,
   type RatingDraft,
@@ -41,6 +46,9 @@ import {
   ratingRequest,
   type RowDraft,
   sendRefusal,
+  shareHint,
+  shareRefusal,
+  shareStateLine,
   summaryListName,
   thanksLine,
 } from '@/lib/rating-text';
@@ -58,12 +66,18 @@ import { useOnline } from '@/lib/use-online';
 export interface RatingClient {
   rate: (input: RateOrderInput) => Promise<ActionOutcome<OrderRatingView>>;
   skip: (orderId: string) => Promise<ActionOutcome<OrderRatingView>>;
+  /** "Share my review publicly" on the summary (F14 S11); the real action when left out. */
+  share?: (input: {
+    reviewId: string;
+    share: boolean;
+  }) => Promise<ActionOutcome<{ state: ShareState; version: number }>>;
 }
 
-const ACTIONS: RatingClient = {
+const ACTIONS = {
   rate: (input) => callAction(() => rateOrderAction(input)),
   skip: (orderId) => callAction(() => skipRatingAction({ orderId })),
-};
+  share: (input) => callAction(() => shareReviewAction(input)),
+} satisfies Required<RatingClient>;
 
 const EMPTY_ROW: RowDraft = { stars: null, tags: [], comment: '', commentOpen: false };
 const CARD =
@@ -184,8 +198,29 @@ function DishRow(props: {
     row,
     demo,
     showError,
-    onChange,
+    // A cleared comment can't stay shared (S10.2).
+    onChange: (next) => onChange(next.comment.trim() === '' ? { ...next, share: false } : next),
   });
+  const hasWords = row.comment.trim() !== '';
+  // F14 S10 (F19 1.4): under her comment, off until she turns it on; a comment from before
+  // sharing existed says who reads it instead.
+  let sharing: ReactNode = null;
+  if (!demo && row.commentOpen) {
+    sharing =
+      dish.share === 'unshareable' ? (
+        <p className="col-span-full text-body-5 text-neutral-3">{RATING_COPY.onlyTeam}</p>
+      ) : (
+        <ShareSwitch
+          id={`${idBase}-share-${dish.menuItemId}`}
+          about={dish.title}
+          className="col-span-full"
+          checked={hasWords && Boolean(row.share)}
+          disabled={!hasWords}
+          hint={hasWords ? shareHint(dish.title) : RATING_COPY.shareNeedsWords}
+          onChange={(share) => onChange({ ...row, share })}
+        />
+      );
+  }
   return (
     <RatingRowFrame
       media={
@@ -206,6 +241,7 @@ function DishRow(props: {
       stars={fields.stars}
     >
       {fields.extra}
+      {sharing}
     </RatingRowFrame>
   );
 }
@@ -281,6 +317,9 @@ export function RatingCard({
   const [empty, setEmpty] = useState(false);
   const [alert, setAlert] = useState<string | null>(null);
   const [pending, setPending] = useState<'send' | 'skip' | null>(null);
+  /** The review whose sharing is changing on the summary, and a refusal to show. */
+  const [shareBusy, setShareBusy] = useState<string | null>(null);
+  const [shareAlert, setShareAlert] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const focusNext = useRef<FocusTarget | null>(null);
   const sending = useRef(false);
@@ -463,6 +502,54 @@ export function RatingCard({
     announce(refusal.words, { assertive: true });
   }
 
+  async function changeShare(dish: RatingDishRow, share: boolean) {
+    if (!rating || !dish.reviewId || shareBusy) return;
+    if (!online) {
+      announce(RATING_COPY.offline);
+      return;
+    }
+    const reviewId = dish.reviewId;
+    setShareBusy(reviewId);
+    setShareAlert(null);
+    const outcome = await (client.share ?? ACTIONS.share)({ reviewId, share });
+    setShareBusy(null);
+    if (outcome.ok) {
+      const next = dishShareOf(outcome.data.state);
+      onChange({
+        ...rating,
+        dishes: rating.dishes.map((row) =>
+          row.reviewId === reviewId ? { ...row, share: next } : row,
+        ),
+      });
+      announce(shareStateLine(next));
+      return;
+    }
+    const words = shareRefusal(outcome.error);
+    setShareAlert(words);
+    announce(words, { assertive: true });
+  }
+
+  /** Summary (S11): where each comment stands; stopping works after the 7 days, sharing doesn't. */
+  function summaryShare(dish: RatingDishRow): ReactNode {
+    if (!rating || rating.demo || !dish.reviewId || !dish.comment || !dish.share) return null;
+    if (dish.share === 'unshareable') {
+      return <p className="mt-1 text-body-5 text-neutral-3">{RATING_COPY.onlyTeam}</p>;
+    }
+    const on = isShared(dish.share);
+    if (!editable && !on) return null;
+    return (
+      <ShareSwitch
+        id={`${idBase}-shared-${dish.menuItemId}`}
+        about={dish.title}
+        className="mb-2"
+        checked={on}
+        disabled={shareBusy !== null}
+        hint={on ? shareStateLine(dish.share) : shareHint(dish.title)}
+        onChange={(share) => void changeShare(dish, share)}
+      />
+    );
+  }
+
   let body: ReactNode;
   if (mode === 'closedLine') {
     body = (
@@ -522,12 +609,19 @@ export function RatingCard({
         </div>
         <ul aria-label={summaryListName(orderNumber)} className="mt-4 space-y-2">
           {rating.dishes.map((dish) => (
-            <SummaryItem key={dish.menuItemId} name={dish.title} stars={dish.stars} />
+            <SummaryItem key={dish.menuItemId} name={dish.title} stars={dish.stars}>
+              {summaryShare(dish)}
+            </SummaryItem>
           ))}
           {rating.courier ? (
             <SummaryItem name={rating.courier.firstName} stars={rating.courier.stars} />
           ) : null}
         </ul>
+        {shareAlert ? (
+          <FormAlert variant="error" className="mt-4">
+            {shareAlert}
+          </FormAlert>
+        ) : null}
         {helpLine &&
         [...rating.dishes.map((dish) => dish.stars), rating.courier?.stars ?? null].some(
           (stars) => stars !== null && stars <= 2,
@@ -696,15 +790,26 @@ export function RatingCard({
   return <div ref={rootRef}>{body}</div>;
 }
 
-function SummaryItem({ name, stars }: { name: string; stars: Stars | null }) {
+function SummaryItem({
+  name,
+  stars,
+  children,
+}: {
+  name: string;
+  stars: Stars | null;
+  children?: ReactNode;
+}) {
   return (
-    <li className="flex min-h-8 items-center justify-between gap-3">
-      <span className="min-w-0 text-body-4 text-neutral-1 [overflow-wrap:anywhere]">{name}</span>
-      {stars ? (
-        <StarsDisplay stars={stars} withWord className="shrink-0" />
-      ) : (
-        <span className="shrink-0 text-body-5 text-neutral-3">{RATING_COPY.notRated}</span>
-      )}
+    <li>
+      <div className="flex min-h-8 items-center justify-between gap-3">
+        <span className="min-w-0 text-body-4 text-neutral-1 [overflow-wrap:anywhere]">{name}</span>
+        {stars ? (
+          <StarsDisplay stars={stars} withWord className="shrink-0" />
+        ) : (
+          <span className="shrink-0 text-body-5 text-neutral-3">{RATING_COPY.notRated}</span>
+        )}
+      </div>
+      {children}
     </li>
   );
 }

@@ -12,6 +12,8 @@ import { expireMenuCache } from '@/server/modules/menu/cache';
 import { notify } from '@/server/modules/notifications/service';
 import { getStoreStatus } from '@/server/modules/menu/service';
 import { PRACTICE_RATINGS } from '@/server/modules/earnings/rules';
+import { authorSync } from '@/server/modules/reviews/repo';
+import { SHARE_DECISION_HOURS } from '@/server/modules/reviews/schema';
 import * as repo from './repo';
 import {
   courierShown,
@@ -31,6 +33,7 @@ import {
   isExcludeReason,
   isStars,
   isTag,
+  dishShareOf,
   type ModerationResult,
   type OrderRatingFlag,
   type OrderRatingView,
@@ -139,6 +142,8 @@ async function draftIn(
               tags: (rating?.tags ?? []).filter(isDishTag),
               comment: rating?.comment ?? null,
               editedAt: rating?.editedAt?.toISOString() ?? null,
+              reviewId: rating?.id ?? null,
+              share: rating ? dishShareOf(rating.shareState, rating.shareable) : null,
             };
           }),
     courier: null,
@@ -298,6 +303,16 @@ export async function rateOrder(
           comment: dish.comment ?? null,
           pool,
         });
+        // F14 S10.4 (F19 1.4): sharing rides on the send. Words can't be shared without words,
+        // and the stars count whatever the comment's answer (a row from before F14 says no).
+        if (dish.share !== undefined && pool === 'REAL') {
+          await authorSync(
+            ctx,
+            saved.id,
+            dish.share && Boolean(dish.comment),
+            new Date(now.getTime() + SHARE_DECISION_HOURS * 3_600_000),
+          );
+        }
         return saved.changed ? [...changed, dish.menuItemId] : changed;
       }, Promise.resolve([]));
       await changedDishes.reduce(
