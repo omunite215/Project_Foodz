@@ -1,5 +1,5 @@
 import 'server-only';
-import { failReplyStep, sendReplyStep } from '@/server/modules/contact/service';
+import { failReplyStep, sendReplyStep, sweepQueuedReplies } from '@/server/modules/contact/service';
 import { inngest } from '../client';
 import { contactReplyCancelled, contactReplyToSend } from '../inbox-events';
 
@@ -21,4 +21,10 @@ export const contactReplySend = inngest.createFunction(
     await step.sleepUntil('wait out the undo window', new Date(event.data.sendAfter));
     return step.run('send', () => sendReplyStep(event.data.replyId));
   },
+);
+
+/** F14 I2: every 5 minutes, a reply whose send event was lost is queued again. */
+export const contactReplySweep = inngest.createFunction(
+  { id: 'contact-reply-sweep', triggers: [{ cron: '*/5 * * * *' }], retries: 1 },
+  async ({ step }) => step.run('queue lost replies', () => sweepQueuedReplies()),
 );

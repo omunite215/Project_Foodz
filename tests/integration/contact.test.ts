@@ -519,6 +519,45 @@ describe('replies', () => {
   });
 });
 
+const sendsFor = (replyId: string) =>
+  mocks.send.mock.calls.flatMap(([event]) => (event.data.replyId === replyId ? [event] : []));
+
+describe('a lost send', () => {
+  it('queues a reply again a minute after its time, under its first event id', async () => {
+    const { id, version } = await newMessage();
+    mocks.send.mockRejectedValueOnce(new Error('jobs unreachable'));
+    switchBrowser(support.browser);
+    const reply = await actions.replyMessageAction({
+      messageId: id,
+      expectedVersion: version,
+      key: uuid(),
+      body: 'Thanks Ana, the bibimbap comes with a fried egg.',
+      after: 'keep',
+    });
+    const replyId = reply?.data?.replyId ?? '';
+    const sendAfter = reply?.data?.sendAfter ?? '';
+    expect(replyId).not.toBe('');
+    mocks.send.mockClear();
+
+    await service.sweepQueuedReplies();
+    expect(sendsFor(replyId)).toEqual([]);
+    await service.sweepQueuedReplies(new Date(Date.parse(sendAfter) + 61_000));
+    expect(sendsFor(replyId)).toEqual([
+      expect.objectContaining({
+        name: 'contact.reply-to-send',
+        id: `reply-${replyId}-${sendAfter}`,
+        data: expect.objectContaining({ replyId, messageId: id, sendAfter }),
+      }),
+    ]);
+
+    await makeDue(replyId);
+    expect(await service.sendReplyStep(replyId)).toBe('sent');
+    mocks.send.mockClear();
+    await service.sweepQueuedReplies(new Date(Date.now() + 3_600_000));
+    expect(sendsFor(replyId)).toEqual([]);
+  });
+});
+
 describe('the tables', () => {
   it('lets the app role read through policies only, and write through the functions only', async () => {
     const grants = await migrator.$queryRaw<{ privilege_type: string; table_name: string }[]>`
