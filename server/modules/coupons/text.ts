@@ -543,7 +543,7 @@ export function termsProblemWords(problem: TermsProblem): string {
 // ------------------------------------------------------------------ refusals and notices (design 6.9)
 
 export const COUPON_REFUSALS = {
-  taken: (code: string, status: string, endsAt: Date | null, now: Date, zone: string) => {
+  taken: (code: string, status: string, endsAt: Date | null, _now: Date, zone: string) => {
     const state =
       status === 'ended' && endsAt
         ? `ended ${new Intl.DateTimeFormat('en-US', { timeZone: zone, month: 'short', day: 'numeric' }).format(endsAt)}`
@@ -554,7 +554,6 @@ export const COUPON_REFUSALS = {
             : status === 'scheduled'
               ? 'scheduled'
               : 'on';
-    void now;
     return `${code} is already a code (${state}). Codes can't be reused, because old orders show them.`;
   },
   takenRace: (code: string, by: string | null) =>
