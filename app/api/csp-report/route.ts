@@ -28,8 +28,16 @@ function where(value: unknown): string | undefined {
   return url && url.origin !== 'null' ? url.origin : short(value.split(/[?#]/)[0]);
 }
 
-const pathOf = (value: unknown) =>
-  (typeof value === 'string' && URL.parse(value)?.pathname) || undefined;
+/** Pages whose address is itself a secret: the one-click unsubscribe link's token. */
+const SECRET_PATHS = ['/unsubscribe/', '/api/unsubscribe/'];
+
+/** The page's path, with a secret in it replaced, so no link that acts for someone is logged. */
+function pathOf(value: unknown): string | undefined {
+  const path = (typeof value === 'string' && URL.parse(value)?.pathname) || undefined;
+  if (!path) return undefined;
+  const secret = SECRET_PATHS.find((prefix) => path.toLowerCase().startsWith(prefix));
+  return secret ? `${secret}[token]` : short(path);
+}
 
 /** The report inside either format: `{"csp-report": {...}}` or Reporting API `[{"body": {...}}]`. */
 function reportOf(body: string): Record<string, unknown> | null {

@@ -75,6 +75,29 @@ describe('content security policy reports', () => {
     expect(logged).not.toMatch(/SECRET10|token=abc|document\.cookie/);
   });
 
+  it('never logs the token of an unsubscribe link the report came from', async () => {
+    // A stand-in for the signed token (a real-looking one would trip the secrets scan).
+    const token = `signed.${'link'.repeat(8)}`;
+    for (const page of [
+      `/unsubscribe/${token}`,
+      `/Unsubscribe/${token}`,
+      `/api/unsubscribe/${token}`,
+    ]) {
+      mocks.warn.mockReset();
+      const body = {
+        'csp-report': {
+          ...legacyReport['csp-report'],
+          'document-uri': `https://foodz.example${page}`,
+        },
+      };
+      expect((await report(body)).status).toBe(204);
+      expect(mocks.warn.mock.calls[0]?.[0]).toMatchObject({
+        page: expect.stringMatching(/\[token\]$/),
+      });
+      expect(JSON.stringify(mocks.warn.mock.calls)).not.toContain(token);
+    }
+  });
+
   it('reads the Reporting API format too, and keywords such as inline', async () => {
     const response = await report(
       [
