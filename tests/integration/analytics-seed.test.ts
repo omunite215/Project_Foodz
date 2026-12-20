@@ -96,6 +96,8 @@ describe('seed:analytics', () => {
         expect(second).toEqual(first);
         expect(await tx.order.count({ where: { id: kept.id } })).toBe(1);
 
+        // Only the history's own orders: other suites leave orders of theirs in the shared database.
+        const historyEmails = HISTORY_CUSTOMERS.map((c) => c.email);
         const [week] = await tx.$queryRaw<WeekFacts[]>`
           SELECT count(*) FILTER (WHERE f.state = 'counted')::int AS counted,
             count(*) FILTER (WHERE f.state = 'counted' AND f.payment_method = 'CARD')::int AS card,
@@ -111,9 +113,10 @@ describe('seed:analytics', () => {
             (SELECT count(DISTINCT oi.menu_item_id)::int FROM order_items oi
               JOIN analytics_order_facts g ON g.order_id = oi.order_id
               WHERE g.in_demo_scope AND g.ordered_at >= app_store_day_start(app_store_date(${at}::timestamp(3)) - 6)
-                AND g.user_id <> ${other}::uuid) AS dishes
+                AND g.user_id IN (SELECT id FROM users WHERE email = ANY (${historyEmails}::text[]))) AS dishes
           FROM analytics_order_facts f
-          WHERE f.in_demo_scope AND f.user_id <> ${other}::uuid
+          WHERE f.in_demo_scope
+            AND f.user_id IN (SELECT id FROM users WHERE email = ANY (${historyEmails}::text[]))
             AND f.ordered_at >= app_store_day_start(app_store_date(${at}::timestamp(3)) - 6)`;
         expect(week?.counted).toBeGreaterThan(50);
         expect(week?.card).toBeGreaterThan(0);
