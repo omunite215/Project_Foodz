@@ -208,8 +208,10 @@ describe('who may use site content', () => {
 
 describe('saving and publishing a page', () => {
   it('keeps changes private until publish, then shows them, once per key', async () => {
+    // A title no other suite has published, since the files share one database in turn.
+    const fresh = `About Foodz ${uuid().slice(-8)}`;
     const saved = await autosave(editor, 'about', {
-      title: 'About Foodz',
+      title: fresh,
       document: doc(heading('Our kitchen'), paragraph(words(45, 'kimchi'))),
       searchTitle: null,
       searchDescription: null,
@@ -217,7 +219,7 @@ describe('saving and publishing a page', () => {
     expect(saved?.serverError).toBeUndefined();
     expect(saved?.data?.hasChanges).toBe(true);
     const before = await publicReads.getPublicPage('about');
-    expect(before?.title).not.toBe('About Foodz');
+    expect(before?.title).not.toBe(fresh);
 
     const current = await item(editor, 'about');
     const key = uuid();
@@ -236,7 +238,7 @@ describe('saving and publishing a page', () => {
       path: '/about',
     });
     const after = await publicReads.getPublicPage('about');
-    expect(after).toMatchObject({ title: 'About Foodz', version: (current.liveVersion ?? 0) + 1 });
+    expect(after).toMatchObject({ title: fresh, version: (current.liveVersion ?? 0) + 1 });
     expect(after?.headings[0]).toMatchObject({ id: 'our-kitchen', text: 'Our kitchen' });
 
     // The same key again answers the first result and stores nothing more.

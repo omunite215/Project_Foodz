@@ -71,10 +71,13 @@ export async function listShared(
   const rows = await db(ctx).$queryRaw<ReviewRecord[]>`
     SELECT r.id::text AS id, r.share_state, r.share_version, r.rating, r.comment,
       r.status::text AS status, r.author_banned, r.shared_at, r.published_at, r.hidden_reason,
-      d.title AS dish, app_short_name(u.name) AS author, m.hidden_by_name, m.published_by_name,
+      COALESCE(d.title, 'A dish no longer on the menu') AS dish, app_short_name(u.name) AS author,
+      m.hidden_by_name, m.published_by_name,
       ${OPEN_REPORTS} AS open_reports
     FROM reviews r
-    JOIN menu_items d ON d.id = r.menu_item_id
+    -- A LEFT JOIN: staff outside the menu admin can't read a dish that left the menu, and its
+    -- shared reviews still need moderating (the tab counts include them).
+    LEFT JOIN menu_items d ON d.id = r.menu_item_id
     LEFT JOIN users u ON u.id = r.user_id
     LEFT JOIN review_moderation m ON m.review_id = r.id
     WHERE ${tabWhere(filter.tab)}

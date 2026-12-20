@@ -36,9 +36,13 @@ const orderIds: string[] = [];
 let dishIndex = 0;
 
 /** A delivered order with one dish, rated with words by `who`; answers the review's id. */
-async function reviewed(who: StaffMember, comment = 'The broth was rich and the noodles chewy.') {
-  const dishId = dishIds[dishIndex % dishIds.length] ?? '';
-  dishIndex += 1;
+async function reviewed(
+  who: StaffMember,
+  comment = 'The broth was rich and the noodles chewy.',
+  onDish?: string,
+) {
+  const dishId = onDish ?? dishIds[dishIndex % dishIds.length] ?? '';
+  if (!onDish) dishIndex += 1;
   const dish = await migrator.menuItem.findUniqueOrThrow({
     where: { id: dishId },
     select: { title: true, priceCents: true },
@@ -102,7 +106,13 @@ beforeAll(async () => {
   });
   await migrator.$transaction((tx) => seedCatalog(tx, { now: new Date() }), { timeout: 60_000 });
   dishIds = (
-    await migrator.menuItem.findMany({ take: 6, orderBy: { slug: 'asc' }, select: { id: true } })
+    await migrator.menuItem.findMany({
+      // Dishes on the menu: other suites add drafts, which staff outside the menu admin can't read.
+      where: { onMenu: true },
+      take: 6,
+      orderBy: { slug: 'asc' },
+      select: { id: true },
+    })
   ).map((dish) => dish.id);
   author = await staffMember(migrator, 'customer', { name: 'Priya Shah' });
   other = await staffMember(migrator, 'customer', { name: 'Maya Chen' });
@@ -122,6 +132,24 @@ afterAll(async () => {
 });
 
 describe('sharing', () => {
+  it('keeps a shared review in Waiting when its dish is off the menu', async () => {
+    const draft = await migrator.menuItem.create({
+      data: {
+        slug: `rm-off-menu-${Date.now()}`,
+        title: `Off-menu dish ${Date.now()}`,
+        description: 'A dish that is not on the menu.',
+        priceCents: 1200,
+        cuisine: 'THAI',
+      },
+      select: { id: true },
+    });
+    const reviewId = await reviewed(author, 'Lovely, shame it went off the menu.', draft.id);
+    expect((await share(author, reviewId))?.data).toMatchObject({ state: 'WAITING' });
+    const row = (await listed(support, 'waiting')).find((item) => item.id === reviewId);
+    expect(row).toMatchObject({ dish: 'A dish no longer on the menu', stars: 5 });
+    await share(author, reviewId, false);
+  });
+
   it("puts the author's words in Waiting, once, and takes them out when they stop", async () => {
     const reviewId = await reviewed(author);
     const shared = await share(author, reviewId);
