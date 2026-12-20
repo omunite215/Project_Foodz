@@ -58,6 +58,19 @@ const STEPS = {
   secrets: secretsScan(),
   'secrets-staged': ['node', 'scripts/staged-secrets.mjs', GITLEAKS_IMAGE],
   unit: npx('vitest', 'run', '--project', 'unit'),
+  // CI's infra job (types and tests of the AWS stack), so an infra type error fails here first.
+  // Its dependencies are installed once, when infra/node_modules is missing.
+  infra: [
+    'cd',
+    'infra',
+    '&&',
+    ...(existsSync('infra/node_modules')
+      ? []
+      : ['npm', 'install', '--no-audit', '--no-fund', '&&']),
+    ...npx('tsc', '--noEmit'),
+    '&&',
+    ...npx('vitest', 'run'),
+  ],
   integration: npx('vitest', 'run', '--project', 'integration'),
   build: npx('next', 'build'),
   storybook: npx('storybook', 'build', '--quiet'),
@@ -73,6 +86,7 @@ const DEFAULT = [
   'semgrep',
   'secrets',
   'unit',
+  'infra',
   'integration',
   'build',
   'storybook',
