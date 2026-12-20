@@ -8,6 +8,17 @@ import type { PrismaClient } from '@/server/db/generated/client';
 
 export const BULK_PREFIX = 'Scale Partner ';
 
+/**
+ * The store's date now, as the database decides it. A payout's paid-on date is checked against
+ * this, not the UTC date: from 7 pm in Boston the UTC date is already tomorrow.
+ */
+export async function storeToday(migrator: PrismaClient): Promise<string> {
+  const [row] = await migrator.$queryRaw<{ today: string }[]>`
+    SELECT app_store_date(app_now())::text AS today`;
+  if (!row) throw new Error('no store date');
+  return row.today;
+}
+
 /** `partners` approved partners, each with `days` days of figures ending today. */
 export async function seedBulkEarnings(migrator: PrismaClient, partners: number, days = 365) {
   await migrator.$executeRaw`
