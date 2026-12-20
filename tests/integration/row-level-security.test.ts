@@ -152,8 +152,9 @@ describe('row-level security on orders', () => {
 
 describe('audit log', () => {
   it('can be written but never changed or deleted by the app role', async () => {
+    // No RETURNING: the app role can't select an entry's network details (F18 security L2).
     await runAsSystem('audit test', (ctx) =>
-      db(ctx).auditLog.create({ data: { action: 'test.write', targetType: 'test' } }),
+      db(ctx).auditLog.createMany({ data: [{ action: 'test.write', targetType: 'test' }] }),
     );
     await expect(
       runAsSystem('audit tamper', (ctx) =>

@@ -255,6 +255,24 @@ export function StaffGate({
         </Button>
       ),
     },
+    adminOnlyNoAccess: {
+      media: (
+        <Disc tone="grey">
+          <Lock className="size-8" />
+        </Disc>
+      ),
+      description: 'Only an admin can open this page. Ask one if you need it.',
+      action: <BackButton />,
+    },
+    entryNotFound: {
+      illustration: 'pageEaten' as const,
+      description: 'It may be older than 13 months, or the number is wrong.',
+      action: (
+        <Button asChild size="touch">
+          <Link href="/admin/audit">Back to the audit log</Link>
+        </Button>
+      ),
+    },
     couponNotFound: {
       illustration: 'pageEaten' as const,
       description: 'It may have been deleted, or the address is wrong.',

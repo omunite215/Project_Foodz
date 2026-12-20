@@ -65,6 +65,19 @@ export const env = createEnv({
     ID_NUMBER_HASH_KEY: z
       .string()
       .refine((v) => Buffer.from(v, 'base64').length === 32, 'must be 32 bytes, base64-encoded'),
+    // F17: signs the one-click unsubscribe links in emails (no storage, no expiry).
+    UNSUBSCRIBE_TOKEN_KEY: z
+      .string()
+      .refine((v) => Buffer.from(v, 'base64').length === 32, 'must be 32 bytes, base64-encoded'),
+    // While rotating only: links signed with the old key keep working (verify only).
+    UNSUBSCRIBE_TOKEN_KEY_PREVIOUS: z
+      .string()
+      .refine((v) => Buffer.from(v, 'base64').length === 32, 'must be 32 bytes, base64-encoded')
+      .optional(),
+    // F17: keys the bounced-address list, so it holds no address.
+    EMAIL_ADDRESS_HASH_KEY: z
+      .string()
+      .refine((v) => Buffer.from(v, 'base64').length === 32, 'must be 32 bytes, base64-encoded'),
 
     // F14 §3.2: keyed hashes of a sender's network. Optional: derived from FIELD_ENCRYPTION_KEY
     // when unset; when set, it must differ from both keys above.
@@ -108,7 +121,9 @@ export const env = createEnv({
 
 // Checked when the server starts (instrumentation.ts imports this file).
 if (!hashKeyDistinct(process.env)) {
-  throw new Error('ID_NUMBER_HASH_KEY must differ from FIELD_ENCRYPTION_KEY.');
+  throw new Error(
+    'FIELD_ENCRYPTION_KEY, ID_NUMBER_HASH_KEY, EMAIL_ADDRESS_HASH_KEY and the unsubscribe keys must all differ.',
+  );
 }
 if (!contactKeyDistinct(process.env)) {
   throw new Error('CONTACT_HASH_KEY must differ from FIELD_ENCRYPTION_KEY and ID_NUMBER_HASH_KEY.');

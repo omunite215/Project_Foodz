@@ -377,6 +377,8 @@ export function findStoreSettings(ctx: DbContext) {
       deliveryRadiusKm: true,
       baseDeliveryFeeCents: true,
       perKmFeeCents: true,
+      ordersPausedUntil: true,
+      ordersPausedUntilClosing: true,
     },
   });
 }

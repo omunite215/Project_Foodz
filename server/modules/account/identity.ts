@@ -93,6 +93,18 @@ export function recordSignIn(user: AuthUser, method: 'password' | 'two-factor') 
   return record(actorFor(user), { action: 'auth.sign-in', targetId: user.id, data: { method } });
 }
 
+/**
+ * F18 §8.4: the account confirmed a new email, from the link sent to the new address. Written as
+ * the account itself; never either address.
+ */
+export function recordEmailChanged(user: AuthUser) {
+  return record(actorFor(user), {
+    action: 'account.email-changed',
+    targetId: user.id,
+    data: { confirmedFrom: 'new-address' },
+  });
+}
+
 /** Failed sign-ins name the account when the email has one, never the email itself. */
 export async function recordFailedSignIn(email: string, reason: 'password' | 'suspended') {
   const userId = await findUserId(email).catch(() => null);

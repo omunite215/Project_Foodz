@@ -82,6 +82,7 @@ import type { DeliveryChangedEvent, OrderChangedEvent } from '@/lib/realtime/eve
 import { isSitePath } from '@/lib/navigation';
 import { useMediaQuery } from '@/lib/use-media-query';
 import { cn } from '@/lib/utils';
+import { PauseButton, PausedBanner, useBoardPause } from './pause-control';
 import {
   BackOnlineBanner,
   ConnectionBannerRow,
@@ -145,6 +146,7 @@ export function OrderBoard({ initial }: { initial: BoardSnapshot }) {
   const searchParams = useSearchParams();
   const writer = useBoardWriter();
   const { cards, meta } = useBoard(initial);
+  const storePause = useBoardPause(meta.pause, meta.asOf);
   const timeZone = meta.store.timeZone;
   const offset = useMemo(
     () => serverOffset(meta.asOf, meta.receivedAt),
@@ -866,6 +868,9 @@ export function OrderBoard({ initial }: { initial: BoardSnapshot }) {
       }
       banners={
         <>
+          {storePause.pause ? (
+            <PausedBanner pause={storePause.pause} onChanged={storePause.changed} />
+          ) : null}
           {banner ? (
             <ConnectionBannerRow banner={banner} lastUpdate={lastUpdate} timeZone={timeZone} />
           ) : backOnline ? (
@@ -937,6 +942,9 @@ export function OrderBoard({ initial }: { initial: BoardSnapshot }) {
         <BoardFiltersBar filters={filters} onChange={setFilters} />
         {canSeeSheet ? (
           <SoldOutButton count={meta.soldOut.length} onOpen={() => setSheetOpen(true)} />
+        ) : null}
+        {storePause.pause ? (
+          <PauseButton pause={storePause.pause} onChanged={storePause.changed} />
         ) : null}
       </BoardToolbar>
       <SoldOutStrip

@@ -45,16 +45,36 @@ export function StoreClosedNotice({
   );
 }
 
+/** F18 A281: while the kitchen has paused new orders, the pill says until when. */
+function pausedText(status: Status): string | null {
+  if (!status.paused || !status.pause) return null;
+  if (status.pause.untilClosing) return 'New orders paused until closing';
+  const clock = new Intl.DateTimeFormat('en-US', {
+    timeZone: status.timeZone,
+    hour: 'numeric',
+    minute: '2-digit',
+  })
+    .format(new Date(status.pause.until))
+    .replace(/\u202f|\u00a0/g, ' ')
+    .replace(/ (AM|PM)$/, (_, meridiem: string) => ` ${meridiem.toLowerCase()}`);
+  return `New orders paused · back at ${clock}`;
+}
+
 export function StoreOpenPill({ status, className }: { status: Status; className?: string }) {
+  const paused = pausedText(status);
   return (
     <p
       className={cn(
-        'inline-flex h-8 items-center gap-2 rounded-full bg-brand-soft px-3 text-body-5 font-medium text-neutral-1',
+        'inline-flex h-8 items-center gap-2 rounded-full px-3 text-body-5 font-medium text-neutral-1',
+        paused ? 'bg-tag-6-bg' : 'bg-brand-soft',
         className,
       )}
     >
-      <span className="size-2 rounded-full bg-brand-strong" aria-hidden />
-      {storeStatusText(status)}
+      <span
+        className={cn('size-2 rounded-full', paused ? 'bg-tag-6' : 'bg-brand-strong')}
+        aria-hidden
+      />
+      {paused ?? storeStatusText(status)}
     </p>
   );
 }

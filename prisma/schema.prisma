@@ -45,40 +45,42 @@ model User {
   /// F11 (U22): written at most every 5 minutes per account.
   lastSeenAt           DateTime? @map("last_seen_at")
 
-  sessions          Session[]
-  accounts          Account[]
-  twoFactors        TwoFactor[]
-  addresses         Address[]
-  partner           DeliveryPartner?
-  favorites         Favorite[]
-  orders            Order[]
-  redemptions       CouponRedemption[]
-  reviews           Review[]
-  partnerRatings    PartnerRating[]
-  supportCases      SupportCase[]        @relation("CaseCustomer")
-  reportsFiled      PartnerReport[]      @relation("ReportReporter")
-  notifications     Notification[]
-  blogPosts         BlogPost[]
-  uploads           Upload[]
-  contentVersions   ContentVersion[]
-  soldOutDishes     MenuItem[]           @relation("MenuItemSoldOutBy")
-  bans              UserBan[]
-  accountEvents     UserAccountEvent[]
-  cardPrints        PaymentFingerprint[]
-  campaignsPaused   Campaign[]           @relation("CampaignPausedBy")
-  campaignsEnded    Campaign[]           @relation("CampaignEndedBy")
-  campaignsCreated  Campaign[]           @relation("CampaignCreatedBy")
-  campaignsUpdated  Campaign[]           @relation("CampaignUpdatedBy")
-  couponsCreated    Coupon[]             @relation("CouponCreatedBy")
-  couponsUpdated    Coupon[]             @relation("CouponUpdatedBy")
-  couponsDisabled   Coupon[]             @relation("CouponDisabledBy")
-  dishesHidden      MenuItem[]           @relation("MenuItemHiddenBy")
-  dishesCreated     MenuItem[]           @relation("MenuItemCreatedBy")
-  dishesUpdated     MenuItem[]           @relation("MenuItemUpdatedBy")
-  menuPhotosAdded   MenuItemPhoto[]      @relation("MenuPhotoAddedBy")
-  menuPhotosRemoved MenuItemPhoto[]      @relation("MenuPhotoRemovedBy")
-  oldSlugsReplaced  MenuItemOldSlug[]    @relation("MenuOldSlugReplacedBy")
-  menuOrdersSaved   MenuOrder[]          @relation("MenuOrderUpdatedBy")
+  sessions             Session[]
+  accounts             Account[]
+  twoFactors           TwoFactor[]
+  addresses            Address[]
+  partner              DeliveryPartner?
+  favorites            Favorite[]
+  orders               Order[]
+  redemptions          CouponRedemption[]
+  reviews              Review[]
+  partnerRatings       PartnerRating[]
+  supportCases         SupportCase[]         @relation("CaseCustomer")
+  reportsFiled         PartnerReport[]       @relation("ReportReporter")
+  notifications        Notification[]
+  notificationSettings NotificationSetting[]
+  emailLogs            EmailLog[]
+  blogPosts            BlogPost[]
+  uploads              Upload[]
+  contentVersions      ContentVersion[]
+  soldOutDishes        MenuItem[]            @relation("MenuItemSoldOutBy")
+  bans                 UserBan[]
+  accountEvents        UserAccountEvent[]
+  cardPrints           PaymentFingerprint[]
+  campaignsPaused      Campaign[]            @relation("CampaignPausedBy")
+  campaignsEnded       Campaign[]            @relation("CampaignEndedBy")
+  campaignsCreated     Campaign[]            @relation("CampaignCreatedBy")
+  campaignsUpdated     Campaign[]            @relation("CampaignUpdatedBy")
+  couponsCreated       Coupon[]              @relation("CouponCreatedBy")
+  couponsUpdated       Coupon[]              @relation("CouponUpdatedBy")
+  couponsDisabled      Coupon[]              @relation("CouponDisabledBy")
+  dishesHidden         MenuItem[]            @relation("MenuItemHiddenBy")
+  dishesCreated        MenuItem[]            @relation("MenuItemCreatedBy")
+  dishesUpdated        MenuItem[]            @relation("MenuItemUpdatedBy")
+  menuPhotosAdded      MenuItemPhoto[]       @relation("MenuPhotoAddedBy")
+  menuPhotosRemoved    MenuItemPhoto[]       @relation("MenuPhotoRemovedBy")
+  oldSlugsReplaced     MenuItemOldSlug[]     @relation("MenuOldSlugReplacedBy")
+  menuOrdersSaved      MenuOrder[]           @relation("MenuOrderUpdatedBy")
 
   @@index([phone])
   @@index([createdAt])
@@ -1862,32 +1864,40 @@ model ReviewEvent {
 }
 
 model SiteSettings {
-  id                   Int                                    @id @default(1)
-  storeName            String                                 @map("store_name")
-  addressText          String                                 @map("address_text")
-  lat                  Float
-  lng                  Float
-  location             Unsupported("geography(Point, 4326)")?
-  timezone             String                                 @default("America/New_York")
-  deliveryRadiusKm     Float                                  @default(8) @map("delivery_radius_km")
-  baseDeliveryFeeCents Int                                    @default(199) @map("base_delivery_fee_cents")
-  perKmFeeCents        Int                                    @default(50) @map("per_km_fee_cents")
-  taxRateBps           Int                                    @default(700) @map("tax_rate_bps")
-  openingHours         Json                                   @map("opening_hours")
-  contactEmail         String                                 @map("contact_email")
-  contactPhone         String                                 @map("contact_phone")
-  socialLinks          Json                                   @default("{}") @map("social_links")
-  footerLinks          Json                                   @default("[]") @map("footer_links")
-  seo                  Json                                   @default("{}")
+  id                       Int                                    @id @default(1)
+  storeName                String                                 @map("store_name")
+  addressText              String                                 @map("address_text")
+  lat                      Float
+  lng                      Float
+  location                 Unsupported("geography(Point, 4326)")?
+  timezone                 String                                 @default("America/New_York")
+  deliveryRadiusKm         Float                                  @default(8) @map("delivery_radius_km")
+  baseDeliveryFeeCents     Int                                    @default(199) @map("base_delivery_fee_cents")
+  perKmFeeCents            Int                                    @default(50) @map("per_km_fee_cents")
+  taxRateBps               Int                                    @default(700) @map("tax_rate_bps")
+  openingHours             Json                                   @map("opening_hours")
+  contactEmail             String                                 @map("contact_email")
+  contactPhone             String                                 @map("contact_phone")
+  socialLinks              Json                                   @default("{}") @map("social_links")
+  footerLinks              Json                                   @default("[]") @map("footer_links")
+  seo                      Json                                   @default("{}")
   /// F15: written only by `app_content_publish` (Contact and footer, Search and sharing).
-  contactLine          String                                 @default("") @map("contact_line")
-  hoursNote            String?                                @map("hours_note")
-  footerLine           String                                 @default("") @map("footer_line")
-  sharingUploadId      String?                                @map("sharing_upload_id") @db.Uuid
-  sharingAlt           String?                                @map("sharing_alt")
-  sharingCredit        Json?                                  @map("sharing_credit")
-  updatedById          String?                                @map("updated_by_id") @db.Uuid
-  updatedAt            DateTime                               @updatedAt @map("updated_at")
+  contactLine              String                                 @default("") @map("contact_line")
+  hoursNote                String?                                @map("hours_note")
+  footerLine               String                                 @default("") @map("footer_line")
+  sharingUploadId          String?                                @map("sharing_upload_id") @db.Uuid
+  sharingAlt               String?                                @map("sharing_alt")
+  sharingCredit            Json?                                  @map("sharing_credit")
+  updatedById              String?                                @map("updated_by_id") @db.Uuid
+  updatedAt                DateTime                               @updatedAt @map("updated_at")
+  /// F18: moved on by every save (`app_store_settings_save`), never by a pause.
+  storeVersion             Int                                    @default(1) @map("store_version")
+  /// F18: the idempotency key of the last save, so a repeated press replays it.
+  storeLastKey             String?                                @map("store_last_key") @db.Uuid
+  /// F18: new orders are paused until then (all three set or none).
+  ordersPausedUntil        DateTime?                              @map("orders_paused_until")
+  ordersPausedUntilClosing Boolean                                @default(false) @map("orders_paused_until_closing")
+  ordersPausedAt           DateTime?                              @map("orders_paused_at")
 
   @@index([location], type: Gist)
   @@map("site_settings")
@@ -2008,35 +2018,105 @@ model Upload {
 // ------------------------------------------------------------------ system
 
 model Notification {
-  id        String    @id @default(uuid(7)) @db.Uuid
-  userId    String    @map("user_id") @db.Uuid
-  type      String
-  title     String
-  body      String
-  link      String?
-  readAt    DateTime? @map("read_at")
-  createdAt DateTime  @default(now()) @map("created_at")
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id          String    @id @default(uuid(7)) @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  type        String
+  /// F17: the inbox that shows it (customer, partner, staff, account), from the type map.
+  audience    String
+  /// F17: its settings row and icon family, from the type map.
+  category    String
+  title       String
+  body        String
+  link        String?
+  /// F17: set once its email was sent.
+  alsoEmailed Boolean   @default(false) @map("also_emailed")
+  /// F17: a notice that must exist once per account (partial unique in the migration).
+  dedupeKey   String?   @map("dedupe_key")
+  readAt      DateTime? @map("read_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, readAt, createdAt])
+  @@index([userId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([createdAt, id])
   @@map("notifications")
 }
 
+/// F17: a notification switch someone changed; absent rows read as the default.
+model NotificationSetting {
+  userId    String   @map("user_id") @db.Uuid
+  audience  String
+  category  String
+  channel   String
+  on        Boolean
+  /// settings | form | unsubscribe | one-click
+  how       String
+  changedAt DateTime @default(now()) @map("changed_at")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, audience, category, channel])
+  @@map("notification_settings")
+}
+
+/// F17: one row per email to an account. Never a body, a link, a token or an address.
+model EmailLog {
+  id                String    @id @db.Uuid
+  userId            String    @map("user_id") @db.Uuid
+  kind              String
+  category          String
+  subject           String
+  maskedTo          String    @map("masked_to")
+  /// QUEUED | SENT | NOT_SENT
+  status            String    @default("QUEUED")
+  notSentReason     String?   @map("not_sent_reason")
+  queuedAt          DateTime  @default(now()) @map("queued_at")
+  sentAt            DateTime? @map("sent_at")
+  providerMessageId String?   @map("provider_message_id")
+  attempts          Int       @default(0)
+  refKind           String?   @map("ref_kind")
+  refId             String?   @map("ref_id")
+  idempotencyKey    String    @unique @map("idempotency_key")
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, queuedAt(sort: Desc)])
+  @@index([queuedAt, id])
+  @@map("email_log")
+}
+
+/// F17: addresses that bounced for good, as a keyed hash; the platform only.
+model EmailSuppression {
+  addressHash Bytes    @id @map("address_hash")
+  reason      String
+  firstAt     DateTime @default(now()) @map("first_at")
+  lastAt      DateTime @default(now()) @map("last_at")
+  reports     Int      @default(1)
+
+  @@map("email_suppressions")
+}
+
 model AuditLog {
-  id         BigInt   @id @default(autoincrement())
-  actorId    String?  @map("actor_id") @db.Uuid
-  actorRole  String?  @map("actor_role")
-  action     String
-  targetType String   @map("target_type")
-  targetId   String?  @map("target_id")
-  ip         String?
-  userAgent  String?  @map("user_agent")
-  data       Json?
-  createdAt  DateTime @default(now()) @map("created_at")
+  id          BigInt   @id @default(autoincrement())
+  actorId     String?  @map("actor_id") @db.Uuid
+  actorRole   String?  @map("actor_role")
+  action      String
+  targetType  String   @map("target_type")
+  targetId    String?  @map("target_id")
+  ip          String?
+  userAgent   String?  @map("user_agent")
+  data        Json?
+  createdAt   DateTime @default(now()) @map("created_at")
+  /// F18: the demo mark, set by the fill trigger on new rows (NULL on older ones).
+  isDemo      Boolean? @map("is_demo")
+  /// F18: the account the entry is about, from its target (trigger `audit_logs_fill`).
+  subjectId   String?  @map("subject_id") @db.Uuid
+  /// F18: the demo admin may read it (row-level security).
+  demoVisible Boolean  @default(false) @map("demo_visible")
 
   @@index([actorId, createdAt])
   @@index([targetType, targetId])
   @@index([action, createdAt])
+  @@index([createdAt, id])
+  @@index([action, targetId])
   @@map("audit_logs")
 }
 

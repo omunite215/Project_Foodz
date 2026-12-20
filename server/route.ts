@@ -3,8 +3,10 @@ import { type z, ZodError } from 'zod';
 import { isStaff, type Permission } from '@/server/auth/roles';
 import { getActor, getSession, requirePermission, type UserActor } from '@/server/auth/session';
 import { AppError, forbidden, unauthenticated } from '@/server/errors';
+import { networkOf } from '@/server/client-ip';
 import { logger } from '@/server/logger';
 import { PENDING_BAN_ROUTES } from '@/server/modules/users/rules';
+import { clientIp } from '@/server/request';
 import { enforceRateLimit, type RateLimitPolicy } from '@/server/security/rate-limit';
 import { isSameOrigin } from '@/server/security/origin';
 
@@ -338,4 +340,95 @@ export function fileResponse(file: {
       'x-content-type-options': 'nosniff',
     },
   });
+}
+
+// ------------------------------------------------------------------ public routes (F17 §5.4)
+
+/** What every public route answers with: never cached, never indexed, no referrer onwards. */
+export const PUBLIC_HEADERS = {
+  'cache-control': 'no-store',
+  'x-robots-tag': 'noindex',
+  'referrer-policy': 'no-referrer',
+  'x-content-type-options': 'nosniff',
+} as const;
+
+export interface PublicRouteContext {
+  /** The caller's network (an IPv6 /64 counts as one), for the route's own limits. */
+  network: string;
+  params: Record<string, string>;
+  /** The body as text, read with the cap; empty for GET. */
+  body: string;
+}
+
+const plainAnswer = (status: number, text: string, extra: Record<string, string> = {}) =>
+  new Response(text, {
+    status,
+    headers: { ...PUBLIC_HEADERS, 'content-type': 'text/plain; charset=utf-8', ...extra },
+  });
+
+/** The body as text, or null once it passes the cap (a missing length is no excuse). */
+async function readCappedText(request: Request, maxBytes: number): Promise<string | null> {
+  if (Number(request.headers.get('content-length') ?? '0') > maxBytes) return null;
+  if (!request.body) return '';
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    // oxlint-disable-next-line no-await-in-loop -- a stream is read one chunk at a time
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > maxBytes) {
+      // oxlint-disable-next-line no-await-in-loop -- stops the stream, then leaves the loop
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+/**
+ * The twin of `publicAction` for routes that serve signed-out people or machines (RFC 8058
+ * one-click, webhooks): no session and no cookie read, other methods refused with 405, the body
+ * capped (413), and every answer `no-store`, `noindex` and `no-referrer`. No same-origin check:
+ * these are cross-site by design and never act on a session. Errors answer a fixed body.
+ */
+export function publicRoute(options: {
+  name: string;
+  methods: readonly ('GET' | 'POST')[];
+  maxBodyBytes: number;
+  handler: (request: Request, context: PublicRouteContext) => Promise<Response>;
+}) {
+  return async function handle(request: Request, context?: HandlerContext): Promise<Response> {
+    const method = options.methods.find((allowed) => allowed === request.method);
+    if (!method) {
+      return plainAnswer(405, 'Method not allowed.', { allow: options.methods.join(', ') });
+    }
+    try {
+      const body = method === 'GET' ? '' : await readCappedText(request, options.maxBodyBytes);
+      if (body === null) return plainAnswer(413, 'Too large.');
+      const response = await options.handler(request, {
+        network: networkOf(clientIp(request.headers)),
+        params: await readParams(context),
+        body,
+      });
+      for (const [name, value] of Object.entries(PUBLIC_HEADERS)) response.headers.set(name, value);
+      return response;
+    } catch (error) {
+      if (error instanceof AppError) {
+        const extra: Record<string, string> =
+          error.retryAfterSeconds === undefined
+            ? {}
+            : { 'retry-after': String(error.retryAfterSeconds) };
+        return plainAnswer(
+          error.status,
+          error.status === 429 ? 'Too many requests.' : 'Refused.',
+          extra,
+        );
+      }
+      logger.error({ err: error, route: options.name }, 'public route failed');
+      return plainAnswer(500, 'Something went wrong.');
+    }
+  };
 }

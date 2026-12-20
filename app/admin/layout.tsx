@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import { cookies, headers } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
+import { getActor } from '@/server/auth/session';
+import { bellCount } from '@/server/modules/notifications/service';
 import type { StaffShell } from '@/server/modules/staff/schema';
 import { AdminPage } from '@/components/admin/admin-page';
 import { AdminShell } from '@/components/admin/admin-shell';
@@ -24,6 +26,13 @@ const SIDEBAR_COOKIE = 'sidebar_state';
 function frameOf(shell: Extract<StaffShell, { kind: 'staff' }>): ShellFrame {
   if (shell.sidebar) return 'sidebar';
   return shell.user.role === 'kitchen' ? 'kitchen' : 'editor';
+}
+
+/** F17 design 7.1: the bell's count in the first HTML; no badge when it can't be read. */
+async function staffBell(): Promise<StaffShellValue['bell']> {
+  const actor = await getActor();
+  if (actor.kind !== 'user') return null;
+  return { userId: actor.userId, count: await bellCount(actor, 'staff') };
 }
 
 /**
@@ -60,13 +69,15 @@ export default async function AdminLayout({ children }: { children: ReactNode })
   }
 
   const saved = (await cookies()).get(SIDEBAR_COOKIE)?.value;
+  const frame = frameOf(shell);
   const value: StaffShellValue = {
-    frame: frameOf(shell),
+    frame,
     user: shell.user,
     screens: shell.screens,
     readOnly: shell.readOnly,
     sessionExpiresAt: shell.sessionExpiresAt,
     timeZone: STORE_TIME_ZONE,
+    bell: frame === 'kitchen' ? null : await staffBell(),
   };
   return (
     <AdminShell

@@ -65,7 +65,6 @@ export function bootstrapStatements(database: string, passwords: RolePasswords):
     'GRANT USAGE ON SCHEMA public TO foodz_app, foodz_readonly',
     'ALTER DEFAULT PRIVILEGES FOR ROLE foodz_migrator IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO foodz_app',
     'ALTER DEFAULT PRIVILEGES FOR ROLE foodz_migrator IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO foodz_app',
-    'ALTER DEFAULT PRIVILEGES FOR ROLE foodz_migrator IN SCHEMA public GRANT SELECT ON TABLES TO foodz_readonly',
   ];
 }
 

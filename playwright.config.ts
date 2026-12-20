@@ -299,6 +299,31 @@ export default defineConfig({
           },
         ]
       : []),
+    // F17: the bell, the inboxes, the settings and the unsubscribe page, across the storefront,
+    // the staff tools and the partner app. They need the seeded staff and partners, so they run
+    // with E2E_ADMIN=1, at 1440 and then at 375 (they change rows and put them back).
+    ...(process.env.E2E_ADMIN === '1'
+      ? [
+          {
+            name: 'notifications-1440',
+            testMatch: /e2e\/notifications\/.*\.spec\.ts/,
+            timeout: 120_000,
+            use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+          },
+          {
+            name: 'notifications-375',
+            testMatch: /e2e\/notifications\/.*\.spec\.ts/,
+            dependencies: ['notifications-1440'],
+            timeout: 120_000,
+            use: {
+              ...devices['Desktop Chrome'],
+              viewport: { width: 375, height: 812 },
+              isMobile: true,
+              hasTouch: true,
+            },
+          },
+        ]
+      : []),
     // F12.5: the menu admin. `menu-setup` puts the menu fixtures back once
     // (`npm run seed:menu-admin`); the read-only specs run at the design's three widths, then the
     // flows that change dishes (and put them back) at 1440.

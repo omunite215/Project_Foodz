@@ -3,7 +3,7 @@ import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from 'b
 import { verifyJWT } from 'better-auth/crypto';
 import { NOTICE_COOKIES } from '@/lib/notices';
 import { landingFor, safeRedirectPath } from '@/lib/redirect';
-import { noteBreachCheckSkipped } from '@/server/modules/account/identity';
+import { noteBreachCheckSkipped, recordEmailChanged } from '@/server/modules/account/identity';
 import { checkPasswordBreach } from '@/server/security/breached-passwords';
 
 /*
@@ -154,7 +154,10 @@ async function afterVerifyEmail(ctx: Ctx) {
   if (!payload || typeof payload.userId !== 'string') return;
   // A change of email is confirmed by the link sent to the new address (S3.6).
   if (payload.requestType === 'change-email-verification') {
-    await ctx.context.internalAdapter.updateUser(payload.userId, { emailVerified: true });
+    const user = await ctx.context.internalAdapter.updateUser(payload.userId, {
+      emailVerified: true,
+    });
+    if (user) await recordEmailChanged(user);
   }
   if (location.includes('status=confirmed') && !location.includes('via=')) {
     ctx.setCookie(NOTICE_COOKIES.flash, 'email-confirmed', {

@@ -874,7 +874,7 @@ export async function sendReplyStep(replyId: string): Promise<'sent' | 'skipped'
     messageId: `<contact-reply-${replyId}@${site}>`,
   });
   await runAsSystem('contact reply sent', (ctx) =>
-    repo.replySent(ctx, replyId, sent.messageId ?? `contact-reply-${replyId}`),
+    repo.replySent(ctx, replyId, sent.providerMessageId ?? `contact-reply-${replyId}`),
   );
   return 'sent';
 }

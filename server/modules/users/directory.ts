@@ -772,7 +772,7 @@ export async function getUserHistory(
   const { timeZone } = await getStoreStatus(now);
   const loaded = await runAs(actor, async (ctx) => ({
     events: await repo.historyRows(ctx, input.userId),
-    attempts: await repo.attemptDays(ctx, input.userId, timeZone),
+    attempts: await repo.attemptDays(ctx, input.userId),
   }));
   const first = target.firstName;
   const entries: HistoryEntry[] = [];

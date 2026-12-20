@@ -283,6 +283,8 @@ export function Checkout({
   const [paymentAlert, setPaymentAlert] = useState<PaymentAlertState | null>(null);
   const [pressNotice, setPressNotice] = useState<PressNotice | null>(null);
   const [closedAtPress, setClosedAtPress] = useState<string | null>(null);
+  // F18: the kitchen paused new orders; the press can be tried again once the pause ends.
+  const [pausedAtPress, setPausedAtPress] = useState<string | null>(null);
   const [notSent, setNotSent] = useState<string | null>(null);
   const [duplicate, setDuplicate] = useState<{ orderId: string; number: string } | null>(null);
   const [limitUntil, setLimitUntil] = useState<number | null>(null);
@@ -654,6 +656,8 @@ export function Checkout({
   }
   if (closedAtPress) {
     pageNotices.push({ key: 'closed', variant: 'error', icon: Clock, text: closedAtPress });
+  } else if (pausedAtPress) {
+    pageNotices.push({ key: 'paused', variant: 'warning', icon: Clock, text: pausedAtPress });
   } else if (known && !known.store.isOpen) {
     pageNotices.push({
       key: 'closed',
@@ -1053,6 +1057,11 @@ export function Checkout({
         announce(error.message);
         focusSoon(pageNoticeRef.current);
         return;
+      case 'STORE_PAUSED':
+        setPausedAtPress(error.message);
+        announce(error.message);
+        focusSoon(pageNoticeRef.current);
+        return;
       case 'CASH_LIMIT':
         setMethod('card');
         alertPayment(
@@ -1181,6 +1190,7 @@ export function Checkout({
     if (pressing || press === 'slow') return;
     setNotSent(null);
     setPressNotice(null);
+    setPausedAtPress(null);
     setFailure(null);
     setDeliverError(null);
     if (paymentAlert?.key === 'decline' || paymentAlert?.key === 'card') setPaymentAlert(null);

@@ -18,7 +18,7 @@ import { type StaffMember, staffMember } from './support/staff';
 
 const mocks = vi.hoisted(() => ({
   send: vi.fn<(event: { name: string; data: Record<string, unknown> }) => Promise<unknown>>(),
-  email: vi.fn<(email: Record<string, unknown>) => Promise<{ messageId: string | null }>>(),
+  email: vi.fn<(email: Record<string, unknown>) => Promise<{ providerMessageId: string | null }>>(),
   turnstile: { result: 'passed' },
 }));
 vi.mock('next/headers', () => nextHeaders);
@@ -249,7 +249,7 @@ beforeAll(async () => {
 
   await clearLimits();
   mocks.send.mockResolvedValue({ ids: ['event'] });
-  mocks.email.mockResolvedValue({ messageId: '<provider@example.com>' });
+  mocks.email.mockResolvedValue({ providerMessageId: '<provider@example.com>' });
   // A real message from a signed-in customer, with a staff row, a reply, a note and events.
   ids.real = (await submit(sender.browser, form({ signedIn: true, email: '' }))).id;
   await reply(support, ids.real);
@@ -282,7 +282,7 @@ beforeEach(async () => {
   mocks.send.mockReset();
   mocks.send.mockResolvedValue({ ids: ['event'] });
   mocks.email.mockReset();
-  mocks.email.mockResolvedValue({ messageId: '<provider@example.com>' });
+  mocks.email.mockResolvedValue({ providerMessageId: '<provider@example.com>' });
   mocks.turnstile.result = 'passed';
   await clearLimits();
 });

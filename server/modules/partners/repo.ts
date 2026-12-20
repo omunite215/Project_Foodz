@@ -459,17 +459,11 @@ export function findKitchenPoint(ctx: DbContext) {
 }
 
 /** The `APPLICATION_GONE` tombstone (§3.2): the last withdrawal of this partner id. */
-export function findWithdrawal(ctx: DbContext, partnerId: string, since: Date) {
-  return db(ctx).auditLog.findFirst({
-    where: {
-      action: 'partner.withdrawn',
-      targetType: 'partner',
-      targetId: partnerId,
-      createdAt: { gte: since },
-    },
-    orderBy: { createdAt: 'desc' },
-    select: { createdAt: true, data: true },
-  });
+export async function findWithdrawal(ctx: DbContext, partnerId: string, since: Date) {
+  // F18 §7.3: the log is ADMIN's to read, so reviewers get this one fact through a function.
+  const rows = await db(ctx).$queryRaw<{ createdAt: Date; data: Prisma.JsonValue }[]>`
+    SELECT created_at AS "createdAt", data FROM app_partner_withdrawal(${partnerId}::uuid, ${since})`;
+  return rows[0] ?? null;
 }
 
 // ------------------------------------------------------------------ online state

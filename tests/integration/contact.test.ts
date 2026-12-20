@@ -14,7 +14,7 @@ import { type StaffMember, staffMember } from './support/staff';
 
 const mocks = vi.hoisted(() => ({
   send: vi.fn<(event: { name: string; data: Record<string, unknown> }) => Promise<unknown>>(),
-  email: vi.fn<(email: Record<string, unknown>) => Promise<{ messageId: string | null }>>(),
+  email: vi.fn<(email: Record<string, unknown>) => Promise<{ providerMessageId: string | null }>>(),
 }));
 vi.mock('next/headers', () => nextHeaders);
 vi.mock('next/headers.js', () => nextHeaders);
@@ -130,7 +130,7 @@ beforeEach(async () => {
   mocks.send.mockReset();
   mocks.send.mockResolvedValue({ ids: ['event'] });
   mocks.email.mockReset();
-  mocks.email.mockResolvedValue({ messageId: '<provider@example.com>' });
+  mocks.email.mockResolvedValue({ providerMessageId: '<provider@example.com>' });
   await clearLimits();
 });
 

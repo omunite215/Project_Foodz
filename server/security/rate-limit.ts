@@ -546,6 +546,74 @@ const POLICIES = {
     message: "You've switched a lot of coupons on or off this hour. Try again at {at}.",
   },
   'coupon.suggest': { points: 30, duration: 600 },
+  // F16: the overview's section reads; nine sections a page, each read again on every range.
+  'analytics.read': { points: 300, duration: 60 },
+  // F17: the inbox, its read marks, its settings and the staff Needs attention card.
+  'notifications.read': { points: 120, duration: 60 },
+  'notifications.mark': { points: 120, duration: 60 },
+  'notifications.settings': {
+    points: 60,
+    duration: 3600,
+    failClosed: true,
+    message: "You've changed a lot of settings this hour. Try again at {at}.",
+  },
+  'attention.read': { points: 120, duration: 60 },
+  // F17 §7.2: only bad unsubscribe tokens spend this, so guessing can't lock out a real link.
+  'unsubscribe.bad': {
+    points: 20,
+    duration: 600,
+    failClosed: true,
+    message: 'Too many tries. Try again at {at}.',
+  },
+  // Requests with a bad unsubscribe token, per network; open, so an outage never stops one.
+  'unsubscribe.ceiling': { points: 300, duration: 60 },
+  // F17 security review L2: a valid token's presses, per account. Open: a replay past it answers
+  // done and changes nothing, and an outage never stops an unsubscribe.
+  'unsubscribe.user': { points: 10, duration: 60 },
+  // F18 security review L3: a valid token's page loads, per account, apart from the presses, so
+  // mail scanners opening the link can't spend the limit a real one-click POST needs.
+  'unsubscribe.page': { points: 30, duration: 60 },
+  // F18 §16: the audit log viewer and the store settings, per staff account.
+  'audit.read': {
+    points: 120,
+    duration: 60,
+    message: "You're moving through the log quickly. Try again at {at}.",
+  },
+  'audit.search': {
+    points: 60,
+    duration: 60,
+    message: 'Too many searches in a minute. Try again at {at}.',
+  },
+  'audit.export': {
+    points: 5,
+    duration: 3600,
+    failClosed: true,
+    message: 'You can export again at {at}.',
+    unavailableMessage: 'Exports are paused for a moment. Try again in a minute.',
+  },
+  'settings.read': {
+    points: 120,
+    duration: 60,
+    message: 'Too many reads in a minute. Try again at {at}.',
+  },
+  'settings.preview': {
+    points: 60,
+    duration: 60,
+    message: 'Too many reviews in a minute. Try again at {at}.',
+  },
+  'settings.write': {
+    points: 30,
+    duration: 3600,
+    failClosed: true,
+    message: "You've saved a lot of changes this hour. You can save again at {at}.",
+    unavailableMessage: 'Saving store settings is paused for a moment. Try again in a minute.',
+  },
+  // Open on purpose (Lead decision 5): the kitchen's emergency control must work in an outage.
+  'orders.pause': {
+    points: 20,
+    duration: 3600,
+    message: "You've changed the pause a lot this hour. Try again at {at}.",
+  },
   // F12.5: the menu admin (§12). A "Save and put on the menu" counts once, under `menu.save`.
   'menu.read': { points: 120, duration: 60 },
   'menu.field-check': { points: 240, duration: 60 },

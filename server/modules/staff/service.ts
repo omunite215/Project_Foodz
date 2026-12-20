@@ -80,6 +80,11 @@ export function staffShellOf(
   // ADMIN and the demo admin.
   const campaigns = can(role, { campaign: ['read'] });
   const coupons = can(role, { coupon: ['read'] });
+  // F16 A214.1: the overview for ADMIN, the demo admin, SUPPORT and CONTENT_EDITOR.
+  const overview = can(role, { analytics: ['read'] });
+  // F18 §15: the audit log and the store settings for ADMIN and the demo admin.
+  const auditLog = can(role, { audit: ['read'] });
+  const storeSettings = can(role, { settings: ['read'] });
   // F12.5 (§11): the menu for CONTENT_EDITOR, ADMIN and the demo admin.
   const menu = can(role, { menu: ['read'] });
   // F13: the blog for CONTENT_EDITOR, ADMIN and the demo admin.
@@ -90,6 +95,7 @@ export function staffShellOf(
   const messages = can(role, { contact: ['read'] });
   const reviews = can(role, { review: ['moderate'] });
   const screens: StaffScreen[] = [
+    ...(overview ? (['overview'] as const) : []),
     ...(board ? (['orderBoard'] as const) : []),
     ...(support ? (['support'] as const) : []),
     ...(messages ? (['messages'] as const) : []),
@@ -102,6 +108,8 @@ export function staffShellOf(
     ...(coupons ? (['coupons'] as const) : []),
     ...(blog ? (['blog'] as const) : []),
     ...(content ? (['content'] as const) : []),
+    ...(auditLog ? (['auditLog'] as const) : []),
+    ...(storeSettings ? (['storeSettings'] as const) : []),
   ];
   return {
     kind: 'staff',
@@ -184,8 +192,9 @@ export function stepUpFreshUntilFor(actor: UserActor, now = new Date()): Promise
 
 /**
  * `action`: what the code is for: `refund` (F5), `partner` (F6: approve, suspend, reinstate),
- * `earnings` (F9: adjust, payout), `users` (F11), `promotions` (F12: coupons that give more away)
- * or `menu` (F12.5: price cuts).
+ * `earnings` (F9: adjust, payout), `users` (F11), `promotions` (F12: coupons that give more away),
+ * `menu` (F12.5: price cuts), `content` (F15: the legal pages), `audit` (F18: the log's export) or
+ * `settings` (F18: risky store settings).
  */
 export type StepUpAction =
   | 'refund'
@@ -194,7 +203,9 @@ export type StepUpAction =
   | 'users'
   | 'promotions'
   | 'menu'
-  | 'content';
+  | 'content'
+  | 'audit'
+  | 'settings';
 
 export const stepUpRequired = (action: StepUpAction = 'refund') =>
   new AppError('STEP_UP_REQUIRED', 'Enter a code from your authenticator app to continue.', 403, {
@@ -256,7 +267,7 @@ export async function passStepUp(
         action: 'staff.step-up',
         targetType: 'user',
         targetId: actor.userId,
-        data: { outcome, method },
+        data: { outcome, method, for: action },
       }),
     );
 
@@ -308,7 +319,7 @@ export async function passStepUp(
       action: 'staff.step-up',
       targetType: 'user',
       targetId: actor.userId,
-      data: { outcome: 'passed', method },
+      data: { outcome: 'passed', method, for: action },
     });
   });
   await attempt.refund();

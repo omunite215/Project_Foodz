@@ -26,6 +26,8 @@ export const ILLUSTRATIONS = {
   favorites: '/illustrations/order-food.svg',
   // F5's empty board and "Nothing here yet".
   noData: '/illustrations/no-data.svg',
+  // F17's empty inbox. Until unDraw's "Notify" is added, the shipped inbox picture stands in.
+  notify: '/illustrations/mobile-inbox.svg',
 } as const;
 
 export interface EmptyStateProps {

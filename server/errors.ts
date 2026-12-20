@@ -124,6 +124,14 @@ export type AppErrorCode =
   | 'COUPON_IN_USE'
   | 'COUPON_ENDED'
   | 'STORE_CREDIT_READ_ONLY'
+  // F16: the overview. `details`: RangeRefusal in lib/analytics/sections.ts.
+  | 'RANGE_INVALID'
+  | 'RANGE_TOO_LONG'
+  | 'RANGE_BEFORE_FIGURES'
+  | 'SECTION_NOT_ALLOWED'
+  | 'READ_TOO_SLOW'
+  // F17: a notification setting that reads "Always" or "Not sent".
+  | 'SETTING_LOCKED'
   // F12.5: the menu admin. `details`: DishRefusalDetails in dishes/schema.ts.
   | 'PRICE_NOT_ALLOWED'
   | 'FIELD_NOT_ALLOWED'
@@ -186,7 +194,13 @@ export type AppErrorCode =
   | 'CAPTCHA_FAILED'
   | 'CAPTCHA_UNAVAILABLE'
   | 'LINK_EXPIRED'
-  | 'SIGN_IN_EXPIRED';
+  | 'SIGN_IN_EXPIRED'
+  // F18: the audit log's export and the store settings.
+  | 'STORE_PAUSED'
+  | 'EXPORT_TOO_BIG'
+  | 'MOVE_TOO_FAR'
+  | 'MOVE_WHILE_OPEN'
+  | 'CONFIRM_REQUIRED';
 
 export interface AppErrorOptions {
   fieldErrors?: Record<string, string[]>;

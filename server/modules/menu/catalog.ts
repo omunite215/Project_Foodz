@@ -118,6 +118,9 @@ export interface CatalogSnapshot {
     deliveryRadiusKm: number;
     baseDeliveryFeeCents: number;
     perKmFeeCents: number;
+    /** F18: new orders paused until then (an ISO string once cached). */
+    ordersPausedUntil?: string | Date | null;
+    ordersPausedUntilClosing?: boolean;
   };
   dishes: SnapshotDish[];
   bestSellerIds: string[];
@@ -334,6 +337,8 @@ export function readCatalogSnapshot(at = new Date()): Promise<CatalogSnapshot> {
         deliveryRadiusKm: settings.deliveryRadiusKm,
         baseDeliveryFeeCents: settings.baseDeliveryFeeCents,
         perKmFeeCents: settings.perKmFeeCents,
+        ordersPausedUntil: settings.ordersPausedUntil?.toISOString() ?? null,
+        ordersPausedUntilClosing: settings.ordersPausedUntilClosing,
       },
       dishes: dishes.map(toSnapshotDish),
       bestSellerIds,

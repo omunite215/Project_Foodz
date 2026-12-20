@@ -56,6 +56,7 @@ export function RatingsScreen({
         <PartnerFrame
           header={
             <StatusHeader
+              userId={userId}
               online={online || Boolean(holding)}
               name={state.partner.name}
               photoUrl={state.partner.photo?.url ?? null}
