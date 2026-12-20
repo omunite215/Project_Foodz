@@ -5,6 +5,7 @@ import { seedCatalog } from '../../prisma/seeding';
 import { nextHeaders, switchBrowser } from './support/browser';
 import { fixtureOrderNumber } from './support/order-number';
 import { type StaffMember, staffMember } from './support/staff';
+import { seededDishOnMenu } from './support/seeded-dishes';
 
 /*
  * F14's review moderation (trimmed) through its Server Actions: the author shares a dish
@@ -107,8 +108,7 @@ beforeAll(async () => {
   await migrator.$transaction((tx) => seedCatalog(tx, { now: new Date() }), { timeout: 60_000 });
   dishIds = (
     await migrator.menuItem.findMany({
-      // Dishes on the menu: other suites add drafts, which staff outside the menu admin can't read.
-      where: { onMenu: true },
+      where: seededDishOnMenu,
       take: 6,
       orderBy: { slug: 'asc' },
       select: { id: true },

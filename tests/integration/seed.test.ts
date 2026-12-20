@@ -109,7 +109,12 @@ const addressCount = (userId: string) =>
 
 describe('seed', () => {
   it('adds the menu, store settings, pages, promotions and blog posts', async () => {
-    expect(await migrator.menuItem.count()).toBe(menuItems.length);
+    // Other suites add dishes of their own; count the seeded ones.
+    expect(
+      await migrator.menuItem.count({
+        where: { slug: { in: menuItems.map((item) => item.slug) } },
+      }),
+    ).toBe(menuItems.length);
     expect(await migrator.menuItem.count({ where: { isSpecial: true } })).toBeGreaterThan(0);
 
     const [store] = await migrator.$queryRaw<{ point: string }[]>`

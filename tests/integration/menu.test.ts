@@ -228,8 +228,10 @@ describe('menu reads', () => {
 
 describe('campaigns', () => {
   it('shows the seeded campaigns with their coupons and links', async () => {
-    const [carousel, ...otherCarousels] = await listActiveCampaigns('HOME_CAROUSEL');
-    expect(otherCarousels).toEqual([]);
+    // Other suites add live campaigns of their own to the shared database; find the seeded one.
+    const carousel = (await listActiveCampaigns('HOME_CAROUSEL')).find(
+      (campaign) => campaign.title === 'Korean BBQ weekend',
+    );
     expect(campaignBannerSchema.safeParse(carousel).success).toBe(true);
     expect(carousel).toMatchObject({
       title: 'Korean BBQ weekend',
@@ -251,14 +253,18 @@ describe('campaigns', () => {
       'yangnyeom-chicken',
     ]);
 
-    const [bar] = await listActiveCampaigns('ANNOUNCEMENT_BAR');
+    const bar = (await listActiveCampaigns('ANNOUNCEMENT_BAR')).find(
+      (campaign) => campaign.title === 'Free delivery on orders over $30',
+    );
     expect(bar).toMatchObject({
       title: 'Free delivery on orders over $30',
       cta: null,
       coupon: { code: 'FREEDELIVERY', type: 'FREE_DELIVERY', minSubtotalCents: 3000 },
     });
 
-    const [specials] = await listActiveCampaigns('MENU_TOP');
+    const specials = (await listActiveCampaigns('MENU_TOP')).find(
+      (campaign) => campaign.title === "Today's specials",
+    );
     expect(specials).toMatchObject({ title: "Today's specials", cta: null, coupon: null });
     expect(specials?.dishes.map((dish) => dish.slug)).toEqual(['gimbap', 'kimchi', 'korean-bbq']);
   });

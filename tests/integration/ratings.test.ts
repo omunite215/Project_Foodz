@@ -15,6 +15,7 @@ import {
 } from './support/dispatch';
 import { type StaffMember, staffMember } from './support/staff';
 import { fixtureOrderNumber } from './support/order-number';
+import { seededDishOnMenu } from './support/seeded-dishes';
 
 /*
  * F9's ratings against the real database (contract §6, §7): who may rate what and when, saving
@@ -148,6 +149,7 @@ beforeAll(async () => {
   });
   await migrator.$transaction((tx) => seedCatalog(tx, { now: new Date() }), { timeout: 60_000 });
   dishes = await migrator.menuItem.findMany({
+    where: seededDishOnMenu,
     take: 4,
     orderBy: { slug: 'asc' },
     select: { id: true, title: true, priceCents: true },

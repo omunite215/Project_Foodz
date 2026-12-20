@@ -8,6 +8,7 @@ import { seedCatalog } from '../../prisma/seeding';
 import { newBrowser, nextHeaders, switchBrowser } from './support/browser';
 import { fixtureOrderNumber } from './support/order-number';
 import { type StaffMember, staffMember } from './support/staff';
+import { seededDishOnMenu } from './support/seeded-dishes';
 
 /*
  * F14's contact and review side tables at the database, with the services bypassed (F14 security
@@ -144,6 +145,7 @@ async function failReply(replyId: string) {
 
 async function deliveredReview(who: StaffMember, pool: 'REAL' | 'DEMO') {
   const dish = await migrator.menuItem.findFirstOrThrow({
+    where: seededDishOnMenu,
     orderBy: { slug: 'asc' },
     select: { id: true, title: true, priceCents: true },
   });
@@ -399,6 +401,7 @@ describe('the review side tables, read raw as each role', () => {
   it('refuses a new review that presets its publish date (L4)', async () => {
     const order = orderIds[0] ?? '';
     const dish = await migrator.menuItem.findFirstOrThrow({
+      where: seededDishOnMenu,
       orderBy: { slug: 'asc' },
       select: { id: true },
     });
