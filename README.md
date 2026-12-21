@@ -22,7 +22,7 @@ Nothing is deployed. Everything below runs on your machine.
 
 ## Run it locally
 
-You need Node 24 and Docker.
+You need Node 26 and Docker.
 
 ```
 npm install
@@ -363,7 +363,7 @@ storage keys exist on AWS.
 
 ### Prerequisites
 
-- An AWS account, the AWS CLI, Node 24 and Docker.
+- An AWS account, the AWS CLI, Node 26 and Docker.
 - A Cloudflare Turnstile site (public key and secret).
 - SES: a verified sending identity, out of the sandbox, and SMTP credentials for it.
 - Optional: a domain and an ACM certificate for it in `us-east-1` (needed for TLS 1.2 minimum and
