@@ -592,6 +592,14 @@ describe('duplicate and restore (§5.3, §5.6)', () => {
       version: 3,
       content: { subtitle: 'v1 words' },
     });
+    // The database clock can step back between two saves, so v1 can be the newest by time; the
+    // history still reads newest version first. In one transaction, no other suite sees the
+    // trigger off.
+    await migrator.$transaction([
+      migrator.$executeRaw`ALTER TABLE campaign_versions DISABLE TRIGGER campaign_versions_immutable`,
+      migrator.$executeRaw`UPDATE campaign_versions SET at = now() + interval '1 minute' WHERE campaign_id = ${draft.id}::uuid AND version = 1`,
+      migrator.$executeRaw`ALTER TABLE campaign_versions ENABLE TRIGGER campaign_versions_immutable`,
+    ]);
     switchBrowser(taylor.browser);
     const history = await actions.campaignHistoryAction({ campaignId: draft.id });
     expect(history?.data?.entries.map((e) => e.sentence)).toEqual([

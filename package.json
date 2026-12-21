@@ -111,7 +111,7 @@
     "@tanstack/react-table-devtools": "9.3.2",
     "@testcontainers/postgresql": "12.2.3",
     "@testcontainers/redis": "12.2.3",
-    "@types/node": "24.19.2",
+    "@types/node": "26.6.12",
     "@types/nodemailer": "8.0.2",
     "@types/pg": "8.23.1",
     "@types/react": "19.3.4",
@@ -137,7 +137,7 @@
     "vitest": "5.1.2"
   },
   "engines": {
-    "node": ">=24"
+    "node": ">=26"
   },
   "allowScripts": {
     "esbuild@0.28.2": true,

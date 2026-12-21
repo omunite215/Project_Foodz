@@ -833,67 +833,66 @@ export async function getCampaignHistory(
     );
     const titles = new Map(duplicatedFrom.map((t) => [t.id, t.title]));
     type Item = { at: Date; id: string; entry: () => HistoryEntry };
-    const items: Item[] = [
-      ...versions.map((v) => ({
-        at: v.at,
-        id: v.id,
-        entry: (): HistoryEntry => {
-          const kind: HistoryKind =
-            v.kind === 'saved' ||
-            v.kind === 'created' ||
-            v.kind === 'duplicated' ||
-            v.kind === 'seeded'
-              ? v.kind
-              : 'saved';
-          const current = v.version === record.version;
-          const words = historyWords(
-            {
-              kind,
-              version: v.version,
-              actorName: nameFor(viewer, v.actorId, v.actorName),
-              actorKind: v.actorKind,
-              at: v.at,
-              changedFields: v.changedFields.filter((f): f is ChangedField => f in FIELD_LABELS),
-              restoredFrom: v.restoredFrom,
-              duplicatedFromTitle: v.duplicatedFrom ? (titles.get(v.duplicatedFrom) ?? null) : null,
-              data: {},
-              current,
-            },
-            now,
-            zone,
-          );
-          return entryOf(v.id, v.at, kind, words, v.version, current, now, zone);
-        },
-      })),
-      ...events.map((e) => ({
-        at: e.at,
-        id: e.id,
-        entry: (): HistoryEntry => {
-          const kind = HISTORY_KIND_SET.find((k) => k === e.kind) ?? 'saved';
-          const data =
-            typeof e.data === 'object' && e.data !== null && !Array.isArray(e.data)
-              ? (e.data as Record<string, unknown>)
-              : {};
-          const words = historyWords(
-            {
-              kind,
-              version: null,
-              actorName: nameFor(viewer, e.actorId, e.actorName),
-              actorKind: e.actorKind,
-              at: e.at,
-              changedFields: [],
-              restoredFrom: null,
-              duplicatedFromTitle: null,
-              data,
-              current: false,
-            },
-            now,
-            zone,
-          );
-          return entryOf(e.id, e.at, kind, words, null, false, now, zone);
-        },
-      })),
-    ].toSorted((a, b) => +b.at - +a.at || b.id.localeCompare(a.id));
+    const versionItems: Item[] = versions.map((v) => ({
+      at: v.at,
+      id: v.id,
+      entry: (): HistoryEntry => {
+        const kind: HistoryKind =
+          v.kind === 'saved' ||
+          v.kind === 'created' ||
+          v.kind === 'duplicated' ||
+          v.kind === 'seeded'
+            ? v.kind
+            : 'saved';
+        const current = v.version === record.version;
+        const words = historyWords(
+          {
+            kind,
+            version: v.version,
+            actorName: nameFor(viewer, v.actorId, v.actorName),
+            actorKind: v.actorKind,
+            at: v.at,
+            changedFields: v.changedFields.filter((f): f is ChangedField => f in FIELD_LABELS),
+            restoredFrom: v.restoredFrom,
+            duplicatedFromTitle: v.duplicatedFrom ? (titles.get(v.duplicatedFrom) ?? null) : null,
+            data: {},
+            current,
+          },
+          now,
+          zone,
+        );
+        return entryOf(v.id, v.at, kind, words, v.version, current, now, zone);
+      },
+    }));
+    const eventItems: Item[] = events.map((e) => ({
+      at: e.at,
+      id: e.id,
+      entry: (): HistoryEntry => {
+        const kind = HISTORY_KIND_SET.find((k) => k === e.kind) ?? 'saved';
+        const data =
+          typeof e.data === 'object' && e.data !== null && !Array.isArray(e.data)
+            ? (e.data as Record<string, unknown>)
+            : {};
+        const words = historyWords(
+          {
+            kind,
+            version: null,
+            actorName: nameFor(viewer, e.actorId, e.actorName),
+            actorKind: e.actorKind,
+            at: e.at,
+            changedFields: [],
+            restoredFrom: null,
+            duplicatedFromTitle: null,
+            data,
+            current: false,
+          },
+          now,
+          zone,
+        );
+        return entryOf(e.id, e.at, kind, words, null, false, now, zone);
+      },
+    }));
+    const items = mergeNewestFirst(versionItems, eventItems);
     const page = items.slice(0, PAGE);
     const more = items.length > PAGE;
     return {
@@ -901,6 +900,29 @@ export async function getCampaignHistory(
       nextCursor: more && page.length > 0 ? (page.at(-1)?.at.toISOString() ?? null) : null,
     };
   });
+}
+
+/**
+ * Two newest-first lists as one, by time, with each list keeping its own order: a version never
+ * reads above a later one, even when the database clock stepped back between the two saves.
+ */
+function mergeNewestFirst<T extends { at: Date; id: string }>(a: readonly T[], b: readonly T[]) {
+  const merged: T[] = [];
+  let i = 0;
+  let j = 0;
+  for (;;) {
+    const left = a[i];
+    const right = b[j];
+    if (left && (!right || (+left.at - +right.at || left.id.localeCompare(right.id)) >= 0)) {
+      merged.push(left);
+      i += 1;
+    } else if (right) {
+      merged.push(right);
+      j += 1;
+    } else {
+      return merged;
+    }
+  }
 }
 
 function entryOf(
