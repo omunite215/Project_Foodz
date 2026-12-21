@@ -385,7 +385,8 @@ export function versionsPage(
 ) {
   return db(ctx).campaignVersion.findMany({
     where: { campaignId, ...(before && { at: { lt: before } }) },
-    orderBy: [{ at: 'desc' }, { version: 'desc' }],
+    // Version order, not time: the database clock can step back between two saves.
+    orderBy: { version: 'desc' },
     take,
     select: versionFields,
   });
@@ -411,7 +412,8 @@ export type EventRow = Prisma.CampaignEventGetPayload<{ select: typeof eventFiel
 export function eventsPage(ctx: DbContext, campaignId: string, before: Date | null, take: number) {
   return db(ctx).campaignEvent.findMany({
     where: { campaignId, ...(before && { at: { lt: before } }) },
-    orderBy: [{ at: 'desc' }, { id: 'desc' }],
+    // Insertion order: ids are random, and the database clock can step back.
+    orderBy: { seq: 'desc' },
     take,
     select: eventFields,
   });

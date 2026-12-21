@@ -4,6 +4,7 @@ import { PrismaClient } from '@/server/db/generated/client';
 import { redis } from '@/server/redis';
 import { seedDatabase } from '../../prisma/seeding';
 import { type Browser, asBrowser, nextHeaders, newBrowser, switchBrowser } from './support/browser';
+import { storeToday } from './support/earnings';
 import { staffMember } from './support/staff';
 
 /*
@@ -57,6 +58,8 @@ const DEMO_PASSWORD = 'demo-password-for-the-limits';
 const nothing = () => {};
 let migrator: PrismaClient;
 let demoAdminId: string;
+/** The store's date, not the UTC one: from 7 pm in Boston the UTC date is already tomorrow. */
+let today: string;
 
 beforeAll(async () => {
   migrator = new PrismaClient({
@@ -72,6 +75,7 @@ beforeAll(async () => {
     where: { email: 'demo.admin@foodz.example' },
     select: { id: true },
   }));
+  today = await storeToday(migrator);
 }, 120_000);
 
 afterEach(() => {
@@ -101,8 +105,6 @@ const keyAs = (browser: Browser) => asBrowser(browser, () => limitKeyOf(demoCall
 async function useUp(policy: keyof typeof POLICIES, key: string) {
   for (let i = 0; i < POLICIES[policy].points; i++) await takeAttempt(policy, key);
 }
-
-const today = new Date().toISOString().slice(0, 10);
 
 describe('limit keys (F12.5 L3)', () => {
   it('counts an ordinary account per account', async () => {

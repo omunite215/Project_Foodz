@@ -285,7 +285,8 @@ export type CouponEventRow = Prisma.CouponEventGetPayload<{ select: typeof event
 export function eventsPage(ctx: DbContext, couponId: string, before: Date | null, take: number) {
   return db(ctx).couponEvent.findMany({
     where: { couponId, ...(before && { at: { lt: before } }) },
-    orderBy: [{ at: 'desc' }, { id: 'desc' }],
+    // Insertion order: ids are random, and the database clock can step back.
+    orderBy: { seq: 'desc' },
     take,
     select: eventFields,
   });
